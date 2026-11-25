@@ -1,17 +1,26 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:video_player/video_player.dart';
 
 import '../../app/theme.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../shared/widgets.dart';
+import 'autosave.dart';
+import 'captions_panel.dart';
+import 'edit_decisions.dart';
 import 'edit_plan.dart';
+import 'editor_doc.dart';
+import 'preview.dart';
+import 'story_panel.dart';
+import 'timeline.dart';
 
-/// Review-and-render editor: preview first, then a simple layered timeline and the
-/// review lists. Every AI proposal starts unreviewed and is applied only when accepted.
+/// The editor: portrait result preview, a timeline with draggable cut handles, and panels
+/// for cuts, captions and the transcript. Every change is one undoable step, saved on the
+/// device at once and synced to the server shortly after.
 class EditorScreen extends ConsumerStatefulWidget {
   const EditorScreen({super.key, required this.projectId});
   final String projectId;
@@ -21,50 +30,177 @@ class EditorScreen extends ConsumerStatefulWidget {
 }
 
 class _EditorScreenState extends ConsumerState<EditorScreen> {
-  final _player = GlobalKey<_PreviewState>();
-  final Map<String, bool?> _decisions = {}; // local view of cut decisions (server is the source of truth)
-  final Set<String> _saving = {};
+  final _preview = GlobalKey<EditorPreviewState>();
+  final _position = ValueNotifier<double>(0);
+  EditHistory? _history;
+  Autosave? _autosave;
+  bool _opening = false;
+  String? _selectedCut;
   AudioPreset _audio = AudioPreset.clean;
   bool _rendering = false;
   int _renderProgress = 0;
   String? _renderStage;
+  AnalysisResult? _fresh; // newer analysis fetched while the story job runs
+  Timer? _storyPoll;
 
   String get _id => widget.projectId;
+  EditorDoc get _doc => _history!.current;
 
-  bool? _accepted(CutProposal c) => _decisions.containsKey(c.id) ? _decisions[c.id] : c.accepted;
-
-  Future<void> _decide(CutProposal cut, bool accepted) async {
-    final before = _accepted(cut);
-    setState(() {
-      _decisions[cut.id] = accepted;
-      _saving.add(cut.id);
-    });
-    try {
-      await ref.read(apiProvider).reviewCut(_id, cut.id, accepted: accepted);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _decisions[cut.id] = before);
-      showSnack(context, e.toString());
-    } finally {
-      if (mounted) setState(() => _saving.remove(cut.id));
+  /// Poll while story analysis runs; stop when it finishes or fails.
+  void _watchStory(AnalysisResult a) {
+    final working = a.story?.isWorking ?? false;
+    if (working && _storyPoll == null) {
+      _storyPoll = Timer.periodic(const Duration(seconds: 4), (_) => _refreshAnalysis());
+    } else if (!working) {
+      _storyPoll?.cancel();
+      _storyPoll = null;
     }
   }
 
-  Future<void> _render(MediaAsset media, List<CutProposal> cuts) async {
-    final reviewed = [
-      for (final c in cuts)
-        CutProposal(
-          id: c.id,
-          start: c.start,
-          end: c.end,
-          reason: c.reason,
-          cutType: c.cutType,
-          confidence: c.confidence,
-          accepted: _accepted(c),
-        ),
-    ];
-    final keep = keepRanges(media.durationSeconds ?? 0, reviewed);
-    if (keep.isEmpty) {
+  Future<void> _refreshAnalysis() async {
+    final AnalysisResult a;
+    try {
+      a = await ref.read(apiProvider).getAnalysis(_id);
+    } catch (_) {
+      return; // transient: the next tick tries again
+    }
+    if (!mounted || _history == null) return;
+    final server = EditorDoc.fromAnalysis(a);
+    setState(() {
+      _fresh = a;
+      // New captions and removal suggestions join the edit without touching the user's edits.
+      if (_doc.lacksAnyOf(server)) {
+        _history!.absorb(server);
+        _autosave!.absorbServer(server);
+      }
+    });
+    _watchStory(a);
+  }
+
+  Future<void> _retryStory(StoryStatus s) async {
+    try {
+      await ref.read(apiProvider).retryJob(s.jobId);
+    } catch (e) {
+      if (mounted) showSnack(context, e.toString());
+      return;
+    }
+    await _refreshAnalysis();
+  }
+
+  @override
+  void dispose() {
+    _storyPoll?.cancel();
+    _autosave?.removeListener(_onSaveState);
+    _autosave?.dispose();
+    _position.dispose();
+    super.dispose();
+  }
+
+  void _onSaveState() {
+    if (mounted) setState(() {});
+  }
+
+  // --------------------------------------------------------------------------- open
+
+  Future<void> _open(AnalysisResult a) async {
+    _opening = true;
+    final server = EditorDoc.fromAnalysis(a);
+    final store = ref.read(draftStoreProvider);
+    Map<String, dynamic>? draft;
+    try {
+      draft = await store.load(_id);
+    } catch (_) {
+      draft = null; // an unreadable draft must not block the editor
+    }
+    if (!mounted) return;
+    final resolved = resolveDraft(server, draft);
+    final autosave = Autosave(api: ref.read(apiProvider), store: store, projectId: _id, synced: server)
+      ..addListener(_onSaveState);
+    setState(() {
+      _history = EditHistory(resolved.doc.restrictedTo(a));
+      _autosave = autosave;
+    });
+    if (resolved.restored) {
+      autosave.changed(_doc);
+      showSnack(context, 'Restored edits saved on this device');
+    }
+    _watchStory(a);
+  }
+
+  // --------------------------------------------------------------------------- edits
+
+  void _commit(EditorDoc next) {
+    if (_history!.push(next)) {
+      setState(() {});
+      _autosave!.changed(_doc);
+    }
+  }
+
+  void _undo() {
+    if (_history!.undo()) {
+      setState(() {});
+      _autosave!.changed(_doc);
+    }
+  }
+
+  void _redo() {
+    if (_history!.redo()) {
+      setState(() {});
+      _autosave!.changed(_doc);
+    }
+  }
+
+  CutEdit _cutEdit(CutProposal c) => _doc.cuts[c.id] ?? CutEdit(start: c.start, end: c.end, accepted: c.accepted);
+
+  void _decide(CutProposal c, bool accepted) => _commit(_doc.withCut(c.id, _cutEdit(c).copyWith(accepted: accepted)));
+
+  /// A handle drag sets the cut's bounds and applies it: you adjust what you are cutting.
+  void _adjust(String id, double start, double end) {
+    final e = _doc.cuts[id];
+    if (e == null) return;
+    _commit(_doc.withCut(id, CutEdit(start: start, end: end, accepted: true)));
+  }
+
+  void _nudge(CutProposal c, {required bool startEdge, required double delta, required double duration}) {
+    final e = _cutEdit(c);
+    final start = startEdge ? (e.start + delta).clamp(0.0, e.end - minCutSeconds) : e.start;
+    final end = startEdge ? e.end : (e.end + delta).clamp(e.start + minCutSeconds, duration);
+    _adjust(c.id, double.parse(start.toStringAsFixed(2)), double.parse(end.toStringAsFixed(2)));
+    _seek(startEdge ? start : end);
+  }
+
+  void _showCaption(EditorialCaption c, bool shown) => _commit(
+    _doc.withCaption(c.id, (_doc.captions[c.id] ?? CaptionEdit(text: c.text, shown: false)).copyWith(shown: shown)),
+  );
+
+  void _editCaption(EditorialCaption c, String text) => _commit(
+    _doc.withCaption(c.id, (_doc.captions[c.id] ?? CaptionEdit(text: c.text, shown: false)).copyWith(text: text)),
+  );
+
+  void _seek(double s) {
+    _position.value = s;
+    _preview.currentState?.seek(s);
+  }
+
+  // --------------------------------------------------------------------------- derived
+
+  // Laid out once per (text, size): the preview and the export manifest share these lines.
+  final _lineCache = <(String, double), List<String>>{};
+
+  /// The single set of decisions for the timeline, preview and export.
+  EditDecisions _decisions(AnalysisResult a, MediaAsset media) => EditDecisions.resolve(
+    doc: _doc,
+    analysis: a,
+    sourceDuration: media.durationSeconds ?? 0,
+    audio: _audio,
+    lineCache: _lineCache,
+  );
+
+  // --------------------------------------------------------------------------- export
+
+  Future<void> _render(MediaAsset media, AnalysisResult a) async {
+    final decisions = _decisions(a, media);
+    if (decisions.isEmpty) {
       showSnack(context, 'Every part of the video is cut. Reject a cut to keep something.');
       return;
     }
@@ -75,13 +211,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       _renderStage = 'Saving your edit';
     });
     try {
-      final manifest = buildManifest(projectId: _id, mediaId: media.id, keep: keep, audio: _audio);
+      await _autosave!.flush();
+      final manifest = decisions.toManifest(projectId: _id, mediaId: media.id);
       int version;
       try {
         version = await api.saveManifest(_id, manifest, expectedVersion: await api.latestManifestVersion(_id));
       } on ApiException catch (e) {
         if (!e.isConflict) rethrow;
-        // Another save landed first. This manifest is rebuilt from server state, so retry once on top.
+        // Another save landed first. The manifest is built from this editor's state, so save on top.
         version = await api.saveManifest(_id, manifest, expectedVersion: await api.latestManifestVersion(_id));
       }
       final job = await api.startRender(_id, manifestVersion: version, preset: 'preview');
@@ -114,28 +251,70 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     }
   }
 
+  // --------------------------------------------------------------------------- build
+
   @override
   Widget build(BuildContext context) {
-    final analysis = ref.watch(analysisProvider(_id));
+    final analysis = ref.watch(editorAnalysisProvider(_id));
     final media = ref.watch(mediaProvider(_id));
     final info = ref.watch(systemInfoProvider);
-
+    if (analysis case AsyncData(:final value) when _history == null && !_opening) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _history == null && !_opening) unawaited(_open(value));
+      });
+    }
+    final save = _autosave?.state;
     return Scaffold(
-      appBar: AppBar(title: const Text('Edit')),
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Edit'),
+            if (save != null)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  save.label,
+                  key: const Key('save-state'),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: switch (save) {
+                      SaveState.failed => SfColors.danger,
+                      SaveState.offline => SfColors.warning,
+                      _ => SfColors.textSecondary,
+                    },
+                  ),
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Undo',
+            onPressed: _history?.canUndo == true && !_rendering ? _undo : null,
+            icon: const Icon(Icons.undo_rounded),
+          ),
+          IconButton(
+            tooltip: 'Redo',
+            onPressed: _history?.canRedo == true && !_rendering ? _redo : null,
+            icon: const Icon(Icons.redo_rounded),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: switch ((analysis, media)) {
           (AsyncError(:final error), _) || (_, AsyncError(:final error)) => ErrorView(
             error: error,
             onRetry: () {
-              ref.invalidate(analysisProvider(_id));
+              ref.invalidate(editorAnalysisProvider(_id));
               ref.invalidate(mediaProvider(_id));
             },
           ),
-          (AsyncData(value: final a), AsyncData(value: final m)) => _buildEditor(
+          (AsyncData(value: final a), AsyncData(value: final m)) when _history != null => _buildEditor(
             context,
-            a,
+            _fresh ?? a,
             m.where((x) => x.isReady).lastOrNull,
-            info.value?.demoMode ?? false,
+            // The analysis says what produced it; older analyses fall back to the server mode.
+            a.provenance?.isDemo ?? (info.value?.demoMode ?? false),
           ),
           _ => const LoadingView(label: 'Loading your edit'),
         },
@@ -152,270 +331,234 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       );
     }
     final duration = media.durationSeconds ?? 0;
-    final keep = keepRanges(duration, [
-      for (final c in a.cuts)
-        CutProposal(
-          id: c.id,
-          start: c.start,
-          end: c.end,
-          reason: c.reason,
-          cutType: c.cutType,
-          confidence: c.confidence,
-          accepted: _accepted(c),
-        ),
-    ]);
-    final kept = keep.fold<double>(0, (s, r) => s + r.duration);
-    final pending = a.cuts.where((c) => _accepted(c) == null).length;
+    final decisions = _decisions(a, media);
+    final cuts = decisions.cuts;
+    final kept = decisions.resultDuration;
+    final pending = decisions.pendingCuts;
+    final selected = cuts.where((c) => c.id == _selectedCut).firstOrNull;
+    final t = Theme.of(context).textTheme;
 
-    return DefaultTabController(
-      length: 3,
-      child: Column(
-        children: [
-          Expanded(
-            child: NestedScrollView(
-              headerSliverBuilder:
-                  (context, _) => [
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(SfSpace.md, 0, SfSpace.md, 0),
-                      sliver: SliverList.list(
-                        children: [
-                          if (demo) ...[const DemoBanner(), const SizedBox(height: SfSpace.sm)],
-                          _Preview(key: _player, projectId: _id, media: media),
-                          const SizedBox(height: SfSpace.sm),
-                          _Timeline(
-                            duration: duration,
-                            cuts: a.cuts,
-                            accepted: _accepted,
-                            captions: a.captions,
-                            onSeek: (s) => _player.currentState?.seek(s),
+    return LayoutBuilder(
+      builder: (context, box) {
+        // Height budget: the panel below the tabs always gets room for a full cut card
+        // (Keep/Cut visible) before the preview takes the rest. Small phones get a smaller
+        // preview; scrolling the panel collapses the header and the tabs stay pinned.
+        final previewH = (box.maxHeight - _renderBarHeight - _headerChrome - _minPanelHeight).clamp(96.0, 440.0);
+        return DefaultTabController(
+          length: 4,
+          child: Column(
+            children: [
+              Expanded(
+                child: NestedScrollView(
+                  headerSliverBuilder:
+                      (context, _) => [
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(SfSpace.md, 0, SfSpace.md, 0),
+                          sliver: SliverList.list(
+                            children: [
+                              Center(
+                                child: EditorPreview(
+                                  key: _preview,
+                                  projectId: _id,
+                                  media: media,
+                                  height: previewH,
+                                  decisions: decisions,
+                                  position: _position,
+                                ),
+                              ),
+                              CutTimeline(
+                                duration: duration,
+                                cuts: cuts,
+                                captions: a.captions,
+                                isShown: (c) => _doc.captions[c.id]?.shown == true,
+                                position: _position,
+                                selectedCutId: _selectedCut,
+                                onSeek: _seek,
+                                onSelect: (id) => setState(() => _selectedCut = id),
+                                onAdjust: _adjust,
+                              ),
+                              const SizedBox(height: SfSpace.xs),
+                              SizedBox(
+                                height: _resultRowHeight,
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Result ${formatDuration(kept)} of ${formatDuration(duration)}'
+                                        '${pending > 0 ? ' \u00b7 $pending cut${pending == 1 ? '' : 's'} to review' : ''}',
+                                        style: t.bodyMedium,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    // Compact here; the full explanation is on the project screen.
+                                    if (demo)
+                                      Semantics(
+                                        label: 'Demo mode: suggestions are placeholder data, not real AI output.',
+                                        child: const ExcludeSemantics(
+                                          child: StatusPill('Demo data', tone: PillTone.warning),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              if (selected != null)
+                                _SelectedCutBar(
+                                  cut: selected,
+                                  onNudge:
+                                      (startEdge, delta) =>
+                                          _nudge(selected, startEdge: startEdge, delta: delta, duration: duration),
+                                  onClose: () => setState(() => _selectedCut = null),
+                                ),
+                            ],
                           ),
-                          const SizedBox(height: SfSpace.xs),
-                          Text(
-                            'Result ${formatDuration(kept)} of ${formatDuration(duration)}'
-                            '${pending > 0 ? ' \u00b7 $pending cut${pending == 1 ? '' : 's'} to review' : ''}',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                        ],
+                        ),
+                        const SliverPersistentHeader(pinned: true, delegate: _PinnedTabs()),
+                      ],
+                  body: TabBarView(
+                    children: [
+                      _CutsList(
+                        cuts: cuts,
+                        selectedId: _selectedCut,
+                        onDecide: _decide,
+                        onSelect: (c) {
+                          setState(() => _selectedCut = c.id);
+                          _seek(c.start);
+                        },
                       ),
-                    ),
-                    const SliverToBoxAdapter(
-                      child: TabBar(tabs: [Tab(text: 'Cuts'), Tab(text: 'Transcript'), Tab(text: 'Key points')]),
-                    ),
-                  ],
-              body: TabBarView(
-                children: [
-                  _CutsList(
-                    cuts: a.cuts,
-                    accepted: _accepted,
-                    saving: _saving,
-                    onDecide: _decide,
-                    onSeek: (s) => _player.currentState?.seek(s),
+                      CaptionsPanel(
+                        captions: a.captions,
+                        edits: _doc.captions,
+                        segments: a.segments,
+                        style: _doc.style,
+                        onStyle: (s) => _commit(_doc.withStyle(s)),
+                        onShow: _showCaption,
+                        onEdit: _editCaption,
+                        onSeek: _seek,
+                      ),
+                      StoryPanel(beats: a.beats, status: a.story, onSeek: _seek, onRetry: _retryStory),
+                      _TranscriptList(segments: a.segments, provenance: a.provenance, onSeek: _seek),
+                    ],
                   ),
-                  _TranscriptList(segments: a.segments, onSeek: (s) => _player.currentState?.seek(s)),
-                  _CaptionsList(captions: a.captions, segments: a.segments),
-                ],
+                ),
               ),
-            ),
+              _RenderBar(
+                audio: _audio,
+                onAudio: _rendering ? null : (v) => setState(() => _audio = v),
+                rendering: _rendering,
+                progress: _renderProgress,
+                stage: _renderStage,
+                onRender: () => _render(media, a),
+              ),
+            ],
           ),
-          _RenderBar(
-            audio: _audio,
-            onAudio: _rendering ? null : (v) => setState(() => _audio = v),
-            rendering: _rendering,
-            progress: _renderProgress,
-            stage: _renderStage,
-            onRender: () => _render(media, a.cuts),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
-// ---------------------------------------------------------------------------- preview
+// Editor height budget (dp). Header chrome = preview controls 52 + timeline 68 + gap 4 +
+// result row 28 + tabs 48. The minimum panel fits one full cut card with its Keep/Cut row.
+const _renderBarHeight = 76.0;
+const _resultRowHeight = 28.0;
+const _headerChrome = 52.0 + CutTimeline.height + 4 + _resultRowHeight + 48;
+const _minPanelHeight = 200.0;
 
-class _Preview extends ConsumerStatefulWidget {
-  const _Preview({super.key, required this.projectId, required this.media});
-  final String projectId;
-  final MediaAsset media;
+/// Panel tabs that stay on screen when the preview and timeline scroll away.
+class _PinnedTabs extends SliverPersistentHeaderDelegate {
+  const _PinnedTabs();
+
+  static const _tabs = TabBar(
+    labelPadding: EdgeInsets.symmetric(horizontal: 4),
+    tabs: [Tab(text: 'Cuts'), Tab(text: 'Captions'), Tab(text: 'Story'), Tab(text: 'Transcript')],
+  );
 
   @override
-  ConsumerState<_Preview> createState() => _PreviewState();
+  double get minExtent => _tabs.preferredSize.height;
+
+  @override
+  double get maxExtent => _tabs.preferredSize.height;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) =>
+      const ColoredBox(color: SfColors.canvas, child: _tabs);
+
+  @override
+  bool shouldRebuild(covariant _PinnedTabs oldDelegate) => false;
 }
 
-class _PreviewState extends ConsumerState<_Preview> {
-  VideoPlayerController? _c;
-  Object? _error;
+String _tenths(double s) {
+  final m = s ~/ 60;
+  final rest = s - m * 60;
+  return '$m:${rest.toStringAsFixed(1).padLeft(4, '0')}';
+}
 
-  @override
-  void initState() {
-    super.initState();
-    if (ref.read(videoPreviewEnabledProvider)) _load();
-  }
+// ---------------------------------------------------------------------------- selected cut
 
-  Future<void> _load() async {
-    try {
-      final url = await ref.read(apiProvider).mediaPreviewUrl(widget.projectId, widget.media.id);
-      final c = VideoPlayerController.networkUrl(url);
-      await c.initialize();
-      if (!mounted) return c.dispose();
-      c.addListener(() {
-        if (mounted) setState(() {});
-      });
-      setState(() => _c = c);
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
-    }
-  }
-
-  void seek(double seconds) {
-    final c = _c;
-    if (c == null) return;
-    c.seekTo(Duration(milliseconds: (seconds * 1000).round()));
-    c.play();
-  }
-
-  @override
-  void dispose() {
-    _c?.dispose();
-    super.dispose();
-  }
+class _SelectedCutBar extends StatelessWidget {
+  const _SelectedCutBar({required this.cut, required this.onNudge, required this.onClose});
+  final CutProposal cut;
+  final void Function(bool startEdge, double delta) onNudge;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
-    final c = _c;
-    final aspect = (widget.media.width ?? 9) / (widget.media.height ?? 16);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(SfRadius.md),
+    final t = Theme.of(context).textTheme;
+    Widget nudge(String label, bool startEdge) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: '$label earlier',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => onNudge(startEdge, -0.1),
+          icon: const Icon(Icons.chevron_left_rounded),
+        ),
+        Text(_tenths(startEdge ? cut.start : cut.end), style: t.labelLarge),
+        IconButton(
+          tooltip: '$label later',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => onNudge(startEdge, 0.1),
+          icon: const Icon(Icons.chevron_right_rounded),
+        ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: SfSpace.xs),
       child: Container(
-        height: 280,
-        color: Colors.black,
-        alignment: Alignment.center,
-        child:
-            c != null && c.value.isInitialized
-                ? GestureDetector(
-                  onTap: () => c.value.isPlaying ? c.pause() : c.play(),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
-                      if (!c.value.isPlaying)
-                        Semantics(
-                          button: true,
-                          label: 'Play preview',
-                          child: Container(
-                            padding: const EdgeInsets.all(SfSpace.sm),
-                            decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                            child: const Icon(Icons.play_arrow_rounded, size: 40),
-                          ),
-                        ),
-                    ],
-                  ),
-                )
-                : AspectRatio(
-                  aspectRatio: aspect,
-                  child: Center(
-                    child:
-                        _error != null
-                            ? Padding(
-                              padding: const EdgeInsets.all(SfSpace.md),
-                              child: Text('Preview unavailable', style: Theme.of(context).textTheme.bodyMedium),
-                            )
-                            : ref.read(videoPreviewEnabledProvider)
-                            ? const CircularProgressIndicator(strokeWidth: 2)
-                            : const Icon(Icons.movie_outlined, color: SfColors.textSecondary),
-                  ),
-                ),
+        key: const Key('selected-cut'),
+        padding: const EdgeInsets.symmetric(horizontal: SfSpace.xs),
+        decoration: BoxDecoration(
+          color: SfColors.surface,
+          borderRadius: BorderRadius.circular(SfRadius.sm),
+          border: Border.all(color: SfColors.outline),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(children: [nudge('Start', true), Text('\u2013', style: t.labelLarge), nudge('End', false)]),
+              ),
+            ),
+            IconButton(tooltip: 'Done', onPressed: onClose, icon: const Icon(Icons.check_rounded)),
+          ],
+        ),
       ),
     );
   }
-}
-
-// ---------------------------------------------------------------------------- timeline
-
-/// Source-time layers: video (kept/cut) and key-point caption markers. Tap to seek.
-class _Timeline extends StatelessWidget {
-  const _Timeline({
-    required this.duration,
-    required this.cuts,
-    required this.accepted,
-    required this.captions,
-    required this.onSeek,
-  });
-
-  final double duration;
-  final List<CutProposal> cuts;
-  final bool? Function(CutProposal) accepted;
-  final List<EditorialCaption> captions;
-  final void Function(double) onSeek;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    label: 'Timeline, ${formatDuration(duration)} long',
-    child: LayoutBuilder(
-      builder:
-          (context, box) => GestureDetector(
-            onTapDown: (d) => duration > 0 ? onSeek((d.localPosition.dx / box.maxWidth).clamp(0, 1) * duration) : null,
-            child: CustomPaint(
-              size: Size(box.maxWidth, 44),
-              painter: _TimelinePainter(duration: duration, cuts: cuts, accepted: accepted, captions: captions),
-            ),
-          ),
-    ),
-  );
-}
-
-class _TimelinePainter extends CustomPainter {
-  _TimelinePainter({required this.duration, required this.cuts, required this.accepted, required this.captions});
-  final double duration;
-  final List<CutProposal> cuts;
-  final bool? Function(CutProposal) accepted;
-  final List<EditorialCaption> captions;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (duration <= 0) return;
-    double x(double s) => (s / duration).clamp(0, 1) * size.width;
-    final r = const Radius.circular(6);
-    final video = Rect.fromLTWH(0, 0, size.width, 26);
-    canvas.drawRRect(RRect.fromRectAndRadius(video, r), Paint()..color = SfColors.surfaceRaised);
-    for (final c in cuts) {
-      final rect = Rect.fromLTRB(x(c.start), 0, x(c.end), 26);
-      final a = accepted(c);
-      if (a == true) {
-        canvas.drawRect(rect, Paint()..color = SfColors.danger.withValues(alpha: 0.55));
-      } else if (a == null) {
-        canvas.drawRect(rect, Paint()..color = SfColors.warning.withValues(alpha: 0.30));
-      }
-    }
-    final cap = Paint()..color = SfColors.accent;
-    for (final c in captions) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTRB(x(c.start), 32, x(c.end), 40), const Radius.circular(3)),
-        cap,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _TimelinePainter old) => true;
 }
 
 // ---------------------------------------------------------------------------- lists
 
 class _CutsList extends StatelessWidget {
-  const _CutsList({
-    required this.cuts,
-    required this.accepted,
-    required this.saving,
-    required this.onDecide,
-    required this.onSeek,
-  });
+  const _CutsList({required this.cuts, required this.selectedId, required this.onDecide, required this.onSelect});
 
   final List<CutProposal> cuts;
-  final bool? Function(CutProposal) accepted;
-  final Set<String> saving;
+  final String? selectedId;
   final void Function(CutProposal, bool) onDecide;
-  final void Function(double) onSeek;
+  final ValueChanged<CutProposal> onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -429,13 +572,23 @@ class _CutsList extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return ListView.separated(
       padding: const EdgeInsets.all(SfSpace.md),
-      itemCount: cuts.length,
+      itemCount: cuts.length + 1,
       separatorBuilder: (_, __) => const SizedBox(height: SfSpace.sm),
       itemBuilder: (_, i) {
+        if (i == cuts.length) {
+          return Text('Tap a cut on the timeline, then drag its handles to adjust it.', style: t.bodyMedium);
+        }
         final c = cuts[i];
-        final a = accepted(c);
+        final a = c.accepted;
         final lowConfidence = c.confidence < 0.6;
         return Card(
+          shape:
+              c.id == selectedId
+                  ? RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(SfRadius.md),
+                    side: const BorderSide(color: SfColors.textPrimary, width: 1.5),
+                  )
+                  : null,
           child: Padding(
             padding: const EdgeInsets.all(SfSpace.md),
             child: Column(
@@ -445,10 +598,12 @@ class _CutsList extends StatelessWidget {
                   children: [
                     Expanded(
                       child: InkWell(
-                        onTap: () => onSeek(c.start),
+                        onTap: () => onSelect(c),
                         child: Text(
-                          '${formatDuration(c.start)} \u2013 ${formatDuration(c.end)} \u00b7 ${c.cutType}',
+                          '${_tenths(c.start)} \u2013 ${_tenths(c.end)} \u00b7 ${cutTypeLabel(c.cutType)}',
                           style: t.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ),
@@ -467,24 +622,28 @@ class _CutsList extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: SfSpace.xs),
-                Text(c.reason, style: t.bodyMedium),
+                // One line each: a card's height must not depend on text width or font scale,
+                // so Keep/Cut stay where the layout budget expects them.
+                Text(c.reason, style: t.bodyMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
                 Text(
                   'Confidence ${(c.confidence * 100).round()}%${lowConfidence ? ' \u00b7 low, listen before cutting' : ''}',
                   style: t.bodyMedium?.copyWith(color: lowConfidence ? SfColors.warning : null),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: SfSpace.sm),
                 Row(
                   children: [
                     Expanded(
                       child: OutlinedButton(
-                        onPressed: saving.contains(c.id) || a == false ? null : () => onDecide(c, false),
+                        onPressed: a == false ? null : () => onDecide(c, false),
                         child: const Text('Keep'),
                       ),
                     ),
                     const SizedBox(width: SfSpace.sm),
                     Expanded(
                       child: FilledButton(
-                        onPressed: saving.contains(c.id) || a == true ? null : () => onDecide(c, true),
+                        onPressed: a == true ? null : () => onDecide(c, true),
                         child: const Text('Cut'),
                       ),
                     ),
@@ -499,9 +658,34 @@ class _CutsList extends StatelessWidget {
   }
 }
 
+/// Plain-language name for a cut proposal's type.
+String cutTypeLabel(String type) => switch (type) {
+  'pause' => 'pause',
+  'silence' => 'silence',
+  'filler' => 'filler word',
+  'removal' => 'suggested removal',
+  _ => type,
+};
+
+/// Who produced the analysis, in words a creator understands.
+String provenanceLine(AnalysisProvenance p) {
+  if (p.isDemo) return 'Demo data: placeholder text, not real AI output.';
+  String one(ProviderInfo i) =>
+      '${i.model ?? i.name} ${switch (i.runs) {
+            'local' => 'on your StoryForge server',
+            'cloud' => 'in the cloud',
+            _ => '',
+          }}'
+          .trim();
+  final story = p.story;
+  return 'Transcribed by ${one(p.transcription)}'
+      '${story == null ? '' : ' \u00b7 story by ${one(story)}'}';
+}
+
 class _TranscriptList extends StatelessWidget {
-  const _TranscriptList({required this.segments, required this.onSeek});
+  const _TranscriptList({required this.segments, required this.provenance, required this.onSeek});
   final List<TranscriptSegment> segments;
+  final AnalysisProvenance? provenance;
   final void Function(double) onSeek;
 
   @override
@@ -515,11 +699,23 @@ class _TranscriptList extends StatelessWidget {
       );
     }
     final t = Theme.of(context).textTheme;
+    final p = provenance;
+    final header = p == null ? 0 : 1;
     return ListView.builder(
       padding: const EdgeInsets.all(SfSpace.md),
-      itemCount: speech.length,
-      itemBuilder: (_, i) {
-        final s = speech[i];
+      itemCount: speech.length + header,
+      itemBuilder: (_, index) {
+        if (index < header) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: SfSpace.sm),
+            child: Text(
+              provenanceLine(p!),
+              key: const Key('provenance-line'),
+              style: t.bodyMedium?.copyWith(color: p.isDemo ? SfColors.warning : null),
+            ),
+          );
+        }
+        final s = speech[index - header];
         final low = (s.confidence ?? 1) < 0.6;
         return InkWell(
           onTap: () => onSeek(s.start),
@@ -551,61 +747,6 @@ class _TranscriptList extends StatelessWidget {
   }
 }
 
-class _CaptionsList extends StatelessWidget {
-  const _CaptionsList({required this.captions, required this.segments});
-  final List<EditorialCaption> captions;
-  final List<TranscriptSegment> segments;
-
-  @override
-  Widget build(BuildContext context) {
-    if (captions.isEmpty) {
-      return const MessageView(
-        icon: Icons.short_text_rounded,
-        title: 'No key points',
-        message: 'No editorial captions were suggested.',
-      );
-    }
-    final t = Theme.of(context).textTheme;
-    final byId = {for (final s in segments) s.id: s};
-    return ListView.separated(
-      padding: const EdgeInsets.all(SfSpace.md),
-      itemCount: captions.length + 1,
-      separatorBuilder: (_, __) => const SizedBox(height: SfSpace.sm),
-      itemBuilder: (_, i) {
-        if (i == captions.length) {
-          return Text(
-            'Key points are shown for review. Editing them and burning them into the export come in the next editor release.',
-            style: t.bodyMedium,
-          );
-        }
-        final c = captions[i];
-        final sources = [for (final id in c.segmentIds) byId[id]].whereType<TranscriptSegment>();
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(SfSpace.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(child: Text(c.text, style: t.titleMedium)),
-                    if (c.lowConfidence) const StatusPill('Needs review', tone: PillTone.warning),
-                  ],
-                ),
-                const SizedBox(height: SfSpace.sm),
-                Text('From the transcript', style: t.labelSmall?.copyWith(color: SfColors.textSecondary)),
-                for (final s in sources) Text('${formatDuration(s.start)}  \u201c${s.text}\u201d', style: t.bodyMedium),
-                if (sources.isEmpty)
-                  Text('Not linked to any transcript line', style: t.bodyMedium?.copyWith(color: SfColors.warning)),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
 // ---------------------------------------------------------------------------- render bar
 
 class _RenderBar extends StatelessWidget {
@@ -627,36 +768,14 @@ class _RenderBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.fromLTRB(SfSpace.md, SfSpace.sm, SfSpace.md, SfSpace.md),
+    key: const Key('render-bar'),
+    // Kept to one row (_renderBarHeight) so small screens keep room for the editing panel.
+    padding: const EdgeInsets.fromLTRB(SfSpace.md, SfSpace.sm, SfSpace.md, 12),
     decoration: const BoxDecoration(color: SfColors.surface, border: Border(top: BorderSide(color: SfColors.outline))),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Text('Audio', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(width: SfSpace.md),
-            Expanded(
-              child: DropdownButton<AudioPreset>(
-                value: audio,
-                isExpanded: true,
-                underline: const SizedBox.shrink(),
-                onChanged: onAudio == null ? null : (v) => onAudio!(v!),
-                items: [
-                  for (final p in AudioPreset.values)
-                    DropdownMenuItem(
-                      value: p,
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: Text(p.label, overflow: TextOverflow.ellipsis),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
         if (rendering) ...[
           Semantics(
             liveRegion: true,
@@ -676,7 +795,45 @@ class _RenderBar extends StatelessWidget {
           LinearProgressIndicator(value: progress > 0 ? progress / 100 : null),
           const SizedBox(height: SfSpace.sm),
         ],
-        PrimaryButton(label: 'Export video', icon: Icons.ios_share_rounded, busy: rendering, onPressed: onRender),
+        Row(
+          children: [
+            Expanded(
+              flex: 5,
+              child: Semantics(
+                label: 'Audio',
+                child: DropdownButton<AudioPreset>(
+                  value: audio,
+                  isExpanded: true,
+                  underline: const SizedBox.shrink(),
+                  onChanged: onAudio == null ? null : (v) => onAudio!(v!),
+                  items: [
+                    for (final p in AudioPreset.values)
+                      DropdownMenuItem(
+                        value: p,
+                        child: Row(
+                          children: [
+                            const Icon(Icons.graphic_eq_rounded, size: 18, color: SfColors.textSecondary),
+                            const SizedBox(width: SfSpace.xs),
+                            Expanded(child: Text(p.label, overflow: TextOverflow.ellipsis)),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: SfSpace.sm),
+            Expanded(
+              flex: 6,
+              child: PrimaryButton(
+                label: 'Export video',
+                icon: Icons.ios_share_rounded,
+                busy: rendering,
+                onPressed: onRender,
+              ),
+            ),
+          ],
+        ),
       ],
     ),
   );

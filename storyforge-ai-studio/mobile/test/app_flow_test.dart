@@ -188,6 +188,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(OutlinedButton, 'Keep').last);
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1)); // autosave debounce
+    await tester.pumpAndSettle();
     expect(api.reviewed, {'c1': true, 'c2': false});
     expect(find.textContaining('Result 0:18 of 0:20'), findsOneWidget);
 
@@ -226,7 +228,7 @@ void main() {
     expect(find.text('[DEMO] Hello everyone'), findsOneWidget);
     expect(find.text('Low confidence, check this line'), findsOneWidget);
 
-    await tester.tap(find.text('Key points'));
+    await tester.tap(find.text('Captions'));
     await tester.pumpAndSettle();
     expect(find.text('[DEMO CAPTION] Hello'), findsOneWidget);
     expect(find.textContaining('\u201c[DEMO] Hello everyone\u201d'), findsOneWidget);

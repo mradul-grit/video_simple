@@ -79,6 +79,15 @@ final analysisProvider = FutureProvider.autoDispose.family<AnalysisResult, Strin
   return ref.watch(apiProvider).getAnalysis(id);
 });
 
+/// The editor's own copy of the analysis. Nothing else watches it, so it is fetched fresh every
+/// time the editor opens and disposed when it closes. Sharing [analysisProvider] would hand a
+/// reopened editor the stale copy the project screen underneath is still holding, hiding edits
+/// the server already has.
+final editorAnalysisProvider = FutureProvider.autoDispose.family<AnalysisResult, String>((ref, id) async {
+  await ref.watch(sessionProvider.future);
+  return ref.watch(apiProvider).getAnalysis(id);
+});
+
 final exportsProvider = FutureProvider.autoDispose.family<List<RenderJob>, String>((ref, id) async {
   await ref.watch(sessionProvider.future);
   return ref.watch(apiProvider).listExports(id);
