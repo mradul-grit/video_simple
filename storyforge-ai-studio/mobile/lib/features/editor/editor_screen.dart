@@ -563,10 +563,12 @@ class _CutsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (cuts.isEmpty) {
-      return const MessageView(
-        icon: Icons.check_circle_outline_rounded,
-        title: 'No cuts suggested',
-        message: 'No long pauses or filler words were found. Your video is kept as recorded.',
+      return const ScrollableFill(
+        child: MessageView(
+          icon: Icons.check_circle_outline_rounded,
+          title: 'No cuts suggested',
+          message: 'No long pauses or filler words were found. Your video is kept as recorded.',
+        ),
       );
     }
     final t = Theme.of(context).textTheme;
@@ -692,10 +694,12 @@ class _TranscriptList extends StatelessWidget {
   Widget build(BuildContext context) {
     final speech = segments.where((s) => s.isSpeech && s.text.trim().isNotEmpty).toList();
     if (speech.isEmpty) {
-      return const MessageView(
-        icon: Icons.hearing_disabled_outlined,
-        title: 'No speech found',
-        message: 'The transcript is empty.',
+      return const ScrollableFill(
+        child: MessageView(
+          icon: Icons.hearing_disabled_outlined,
+          title: 'No speech found',
+          message: 'The transcript is empty.',
+        ),
       );
     }
     final t = Theme.of(context).textTheme;

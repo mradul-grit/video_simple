@@ -33,10 +33,12 @@ class CaptionsPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (captions.isEmpty) {
-      return const MessageView(
-        icon: Icons.short_text_rounded,
-        title: 'No captions',
-        message: 'No key-point captions were suggested for this video.',
+      return const ScrollableFill(
+        child: MessageView(
+          icon: Icons.short_text_rounded,
+          title: 'No captions',
+          message: 'No key-point captions were suggested for this video.',
+        ),
       );
     }
     final t = Theme.of(context).textTheme;

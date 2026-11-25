@@ -92,10 +92,12 @@ class StoryPanel extends StatelessWidget {
       return _StoryState(status: s, onRetry: onRetry, hasOlderResults: beats.isNotEmpty);
     }
     if (beats.isEmpty) {
-      return const MessageView(
-        icon: Icons.account_tree_outlined,
-        title: 'No story structure yet',
-        message: 'Analyse the video to find its hook, key points and conclusion.',
+      return const ScrollableFill(
+        child: MessageView(
+          icon: Icons.account_tree_outlined,
+          title: 'No story structure yet',
+          message: 'Analyse the video to find its hook, key points and conclusion.',
+        ),
       );
     }
     final t = Theme.of(context).textTheme;

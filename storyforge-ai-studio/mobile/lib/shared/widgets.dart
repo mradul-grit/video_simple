@@ -75,6 +75,19 @@ class MessageView extends StatelessWidget {
   }
 }
 
+/// For a [MessageView] in a box that can be shorter than the message, such as an editor tab
+/// under the expanded header: centred when there is room, scrollable when there is not.
+/// Inside a NestedScrollView it uses the primary controller, so scrolling it collapses the
+/// header like the panels' lists do.
+class ScrollableFill extends StatelessWidget {
+  const ScrollableFill({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomScrollView(slivers: [SliverFillRemaining(hasScrollBody: false, child: child)]);
+}
+
 class ErrorView extends StatelessWidget {
   const ErrorView({super.key, required this.error, this.onRetry});
   final Object error;
