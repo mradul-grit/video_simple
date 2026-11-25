@@ -43,3 +43,12 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Media3 Transformer proof of concept (on-device export). Debug builds only: the
+    // implementation is in src/debug, profile/release get a no-op stub, so release is unchanged.
+    // 1.5.1 = the Media3 version video_player_android already uses (no version conflict).
+    debugImplementation("androidx.media3:media3-transformer:1.5.1")
+    debugImplementation("androidx.media3:media3-effect:1.5.1")
+    debugImplementation("androidx.media3:media3-common:1.5.1")
+}
