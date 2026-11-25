@@ -53,9 +53,17 @@ abstract interface class StoryForgeApi {
   });
 
   Future<JobStatus> getJob(String jobId);
+
+  /// Re-run a failed job (same id) when the server says it is retryable.
+  Future<JobStatus> retryJob(String jobId);
   Future<JobStatus> startAnalysis(String projectId, {required String idempotencyKey});
   Future<AnalysisResult> getAnalysis(String projectId);
-  Future<CutProposal> reviewCut(String projectId, String cutId, {required bool accepted});
+
+  /// Accept or reject a cut, optionally with adjusted bounds (source seconds).
+  Future<CutProposal> reviewCut(String projectId, String cutId, {required bool accepted, double? start, double? end});
+
+  /// Change a caption's wording and/or whether it is shown in the export.
+  Future<EditorialCaption> editCaption(String projectId, String captionId, {String? text, bool? accepted});
 
   /// Latest saved manifest version, or 0 when none exists.
   Future<int> latestManifestVersion(String projectId);
@@ -216,6 +224,10 @@ class DioStoryForgeApi implements StoryForgeApi {
       _guard(() async => JobStatus.fromJson(_map(await _dio.get('/jobs/$jobId', options: _auth))));
 
   @override
+  Future<JobStatus> retryJob(String jobId) =>
+      _guard(() async => JobStatus.fromJson(_map(await _dio.post('/jobs/$jobId/retry', options: _auth))));
+
+  @override
   Future<JobStatus> startAnalysis(String projectId, {required String idempotencyKey}) => _guard(
     () async => JobStatus.fromJson(
       _map(await _dio.post('/projects/$projectId/analysis', data: {'idempotency_key': idempotencyKey}, options: _auth)),
@@ -228,9 +240,33 @@ class DioStoryForgeApi implements StoryForgeApi {
   );
 
   @override
-  Future<CutProposal> reviewCut(String projectId, String cutId, {required bool accepted}) => _guard(
-    () async => CutProposal.fromJson(
-      _map(await _dio.patch('/projects/$projectId/cuts/$cutId', data: {'accepted': accepted}, options: _auth)),
+  Future<CutProposal> reviewCut(String projectId, String cutId, {required bool accepted, double? start, double? end}) =>
+      _guard(
+        () async => CutProposal.fromJson(
+          _map(
+            await _dio.patch(
+              '/projects/$projectId/cuts/$cutId',
+              data: {
+                'accepted': accepted,
+                if (start != null) 'start_seconds': start,
+                if (end != null) 'end_seconds': end,
+              },
+              options: _auth,
+            ),
+          ),
+        ),
+      );
+
+  @override
+  Future<EditorialCaption> editCaption(String projectId, String captionId, {String? text, bool? accepted}) => _guard(
+    () async => EditorialCaption.fromJson(
+      _map(
+        await _dio.patch(
+          '/projects/$projectId/captions/$captionId',
+          data: {if (text != null) 'text': text, if (accepted != null) 'accepted': accepted},
+          options: _auth,
+        ),
+      ),
     ),
   );
 

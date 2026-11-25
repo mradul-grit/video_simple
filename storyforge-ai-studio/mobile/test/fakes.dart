@@ -6,6 +6,7 @@ import 'package:storyforge_mobile/app/app.dart';
 import 'package:storyforge_mobile/core/api_client.dart';
 import 'package:storyforge_mobile/core/models.dart';
 import 'package:storyforge_mobile/core/providers.dart';
+import 'package:storyforge_mobile/features/editor/autosave.dart';
 import 'package:storyforge_mobile/features/projects/project_screen.dart';
 
 class MemoryTokenStore implements TokenStore {
@@ -124,23 +125,83 @@ class FakeApi implements StoryForgeApi {
   Future<JobStatus> startAnalysis(String projectId, {required String idempotencyKey}) async =>
       JobStatus(id: 'analysis-job', status: 'queued', progress: 0);
 
+  final retried = <String>[];
+
+  /// Called by retryJob; lets a test decide what the analysis looks like after a retry.
+  void Function(String jobId)? onRetry;
+
+  @override
+  Future<JobStatus> retryJob(String jobId) async {
+    retried.add(jobId);
+    onRetry?.call(jobId);
+    return JobStatus(id: jobId, status: 'queued', progress: 0);
+  }
+
   @override
   Future<AnalysisResult> getAnalysis(String projectId) async =>
       analysis[projectId] ?? AnalysisResult(segments: [], cuts: [], captions: []);
 
+  /// Cut bounds sent with reviews (cutId -> [start, end]).
+  final cutBounds = <String, List<double>>{};
+
+  /// Caption PATCH bodies in order (captionId, text, accepted).
+  final captionEdits = <(String, String?, bool?)>[];
+
+  /// When set, edits fail with this status (null = network error).
+  int? failEditsWith;
+  bool failEdits = false;
+
+  void _maybeFail() {
+    if (failEdits) throw ApiException('offline', statusCode: failEditsWith);
+  }
+
   @override
-  Future<CutProposal> reviewCut(String projectId, String cutId, {required bool accepted}) async {
+  Future<CutProposal> reviewCut(
+    String projectId,
+    String cutId, {
+    required bool accepted,
+    double? start,
+    double? end,
+  }) async {
+    _maybeFail();
     reviewed[cutId] = accepted;
-    final c = analysis[projectId]!.cuts.firstWhere((c) => c.id == cutId);
-    return CutProposal(
+    if (start != null && end != null) cutBounds[cutId] = [start, end];
+    final a = analysis[projectId]!;
+    final c = a.cuts.firstWhere((c) => c.id == cutId);
+    final updated = c.copyWith(accepted: accepted, start: start, end: end);
+    // Like the real server: the stored proposal changes, so a later GET returns the edit.
+    analysis[projectId] = AnalysisResult(
+      segments: a.segments,
+      cuts: [for (final x in a.cuts) x.id == cutId ? updated : x],
+      captions: a.captions,
+      language: a.language,
+    );
+    return updated;
+  }
+
+  @override
+  Future<EditorialCaption> editCaption(String projectId, String captionId, {String? text, bool? accepted}) async {
+    _maybeFail();
+    captionEdits.add((captionId, text, accepted));
+    final a = analysis[projectId]!;
+    final c = a.captions.firstWhere((c) => c.id == captionId);
+    final updated = EditorialCaption(
       id: c.id,
       start: c.start,
       end: c.end,
-      reason: c.reason,
-      cutType: c.cutType,
-      confidence: c.confidence,
-      accepted: accepted,
+      text: c.originalText,
+      editedText: text ?? c.editedText,
+      segmentIds: c.segmentIds,
+      lowConfidence: c.lowConfidence,
+      accepted: accepted ?? c.accepted,
     );
+    analysis[projectId] = AnalysisResult(
+      segments: a.segments,
+      cuts: a.cuts,
+      captions: [for (final x in a.captions) x.id == captionId ? updated : x],
+      language: a.language,
+    );
+    return updated;
   }
 
   @override
@@ -186,6 +247,7 @@ Future<void> pumpApp(
   required FakeApi api,
   MemoryTokenStore? tokens,
   Future<VideoPick?> Function()? picker,
+  MemoryDraftStore? drafts,
 }) async {
   // 360 dp wide (small Android phone) catches horizontal overflow; tall so lazy lists stay built.
   tester.view.physicalSize = const Size(1080, 4800);
@@ -199,6 +261,7 @@ Future<void> pumpApp(
         tokenStoreProvider.overrideWithValue(tokens ?? MemoryTokenStore('existing-token')),
         apiBaseUrlProvider.overrideWithValue('http://localhost:8000'),
         videoPreviewEnabledProvider.overrideWithValue(false),
+        draftStoreProvider.overrideWithValue(drafts ?? MemoryDraftStore()),
         if (picker != null) videoPickerProvider.overrideWithValue(picker),
       ],
       child: const StoryForgeApp(),

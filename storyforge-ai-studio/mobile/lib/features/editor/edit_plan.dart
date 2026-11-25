@@ -82,7 +82,29 @@ enum AudioPreset {
   final Map<String, Object>? settings;
 }
 
+/// One caption to burn into the export, in source seconds, linked to transcript segments.
+class CaptionItem {
+  const CaptionItem({required this.start, required this.end, required this.text, required this.segmentIds, this.lines});
+  final double start;
+  final double end;
+  final String text;
+  final List<String> segmentIds;
+
+  /// Line breaks from caption_layout.dart. The preview draws exactly these and the manifest
+  /// sends them to the renderer, so preview and export break lines identically.
+  final List<String>? lines;
+}
+
+/// Server-side limit (manifest rule and caption edit API).
+const maxCaptionChars = 120;
+
+double _ms(double s) => double.parse(s.toStringAsFixed(3));
+
 /// Build a schema-valid EditManifest v1.0 for one source video.
+///
+/// [captions] become an `editorial_caption` track. Ungrounded or empty captions are left
+/// out (the server would reject them). [captionY] is the block centre as a fraction of
+/// the frame height (null = bottom safe-zone anchor); [captionScale] scales the text.
 Map<String, dynamic> buildManifest({
   required String projectId,
   required String mediaId,
@@ -90,8 +112,31 @@ Map<String, dynamic> buildManifest({
   AudioPreset audio = AudioPreset.off,
   String quality = 'preview',
   double fps = 30,
+  List<CaptionItem> captions = const [],
+  double? captionY,
+  double captionScale = 1.0,
+  double? sourceDuration,
 }) {
   if (keep.isEmpty) throw ArgumentError('Nothing left to render: every part of the video is cut.');
+  final limit = sourceDuration ?? double.infinity;
+  final captionItems = [
+    for (final c in captions)
+      if (c.segmentIds.isNotEmpty &&
+          c.text.trim().isNotEmpty &&
+          c.text.length <= maxCaptionChars &&
+          min(c.end, limit) > max(c.start, 0))
+        {
+          'id': newUuid(),
+          'start': _ms(max(c.start, 0)),
+          'end': _ms(min(c.end, limit)),
+          'text': c.text.trim(),
+          'source_segment_ids': c.segmentIds,
+          'accepted_by_user': true,
+          if (c.lines != null && c.lines!.isNotEmpty) 'lines': c.lines,
+          if (captionY != null) 'position': {'x': 0.5, 'y': captionY},
+          if (captionScale != 1.0) 'scale': captionScale,
+        },
+  ];
   return {
     'schema_version': '1.0',
     'project_id': projectId,
@@ -115,11 +160,12 @@ Map<String, dynamic> buildManifest({
               'id': newUuid(),
               'source_media_id': mediaId,
               // Rounded to milliseconds: stable JSON, well under one frame.
-              'start': double.parse(r.start.toStringAsFixed(3)),
-              'end': double.parse(r.end.toStringAsFixed(3)),
+              'start': _ms(r.start),
+              'end': _ms(r.end),
             },
         ],
       },
+      if (captionItems.isNotEmpty) {'id': newUuid(), 'type': 'editorial_caption', 'items': captionItems},
     ],
     if (audio.settings != null) 'audio_adjustments': audio.settings,
   };

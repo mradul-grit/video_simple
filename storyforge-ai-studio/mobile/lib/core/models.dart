@@ -145,6 +145,16 @@ class CutProposal {
 
   /// null = not reviewed yet. Nothing is cut unless the user accepts it.
   final bool? accepted;
+
+  CutProposal copyWith({double? start, double? end, bool? accepted, bool clearAccepted = false}) => CutProposal(
+    id: id,
+    start: start ?? this.start,
+    end: end ?? this.end,
+    reason: reason,
+    cutType: cutType,
+    confidence: confidence,
+    accepted: clearAccepted ? null : (accepted ?? this.accepted),
+  );
 }
 
 class EditorialCaption {
@@ -152,42 +162,175 @@ class EditorialCaption {
     required this.id,
     required this.start,
     required this.end,
-    required this.text,
+    required String text,
+    this.editedText,
     required this.segmentIds,
     required this.lowConfidence,
-  });
+    this.accepted,
+  }) : originalText = text;
 
   factory EditorialCaption.fromJson(Map<String, dynamic> j) => EditorialCaption(
     id: j['id'] as String,
     start: _dbl(j['start_seconds'])!,
     end: _dbl(j['end_seconds'])!,
-    text: (j['edited_text'] as String?) ?? j['text'] as String,
+    text: j['text'] as String,
+    editedText: j['edited_text'] as String?,
     segmentIds: _ids(j['transcript_segment_ids']),
     lowConfidence: j['low_confidence'] as bool,
+    accepted: j['accepted'] as bool?,
   );
 
   final String id;
   final double start;
   final double end;
-  final String text;
+
+  /// The AI suggestion; never changed by editing.
+  final String originalText;
+
+  /// The user's wording, or null when they kept the suggestion.
+  final String? editedText;
   final List<String> segmentIds;
   final bool lowConfidence;
+
+  /// true = shown in the exported video. Only grounded captions can be shown.
+  final bool? accepted;
+
+  String get text => editedText ?? originalText;
+  bool get isGrounded => segmentIds.isNotEmpty;
+}
+
+/// A section of the story: its role (hook, key point, ...) and the transcript it covers.
+class StoryBeat {
+  StoryBeat({
+    required this.id,
+    required this.start,
+    required this.end,
+    this.role,
+    this.topic,
+    this.summary,
+    this.segmentIds = const [],
+    this.visualIdeas = const [],
+  });
+
+  factory StoryBeat.fromJson(Map<String, dynamic> j) => StoryBeat(
+    id: j['id'] as String,
+    start: _dbl(j['start_seconds'])!,
+    end: _dbl(j['end_seconds'])!,
+    role: j['role'] as String?,
+    topic: j['topic'] as String?,
+    summary: j['summary'] as String?,
+    segmentIds: _ids(j['transcript_segment_ids']),
+    visualIdeas: _ids(j['visual_query_terms']),
+  );
+
+  final String id;
+  final double start;
+  final double end;
+  final String? role;
+  final String? topic;
+  final String? summary;
+  final List<String> segmentIds;
+  final List<String> visualIdeas;
+}
+
+class ProviderInfo {
+  ProviderInfo({required this.name, required this.runs, required this.isDemo, this.model});
+
+  factory ProviderInfo.fromJson(Map<String, dynamic> j) => ProviderInfo(
+    name: j['name'] as String,
+    model: j['model'] as String?,
+    runs: j['runs'] as String,
+    isDemo: j['is_demo'] as bool,
+  );
+
+  final String name;
+  final String? model;
+
+  /// local | cloud | demo
+  final String runs;
+  final bool isDemo;
+}
+
+/// Which providers produced an analysis. isDemo = placeholder data, not real AI output.
+class AnalysisProvenance {
+  AnalysisProvenance({required this.transcription, required this.isDemo, this.story});
+
+  factory AnalysisProvenance.fromJson(Map<String, dynamic> j) => AnalysisProvenance(
+    transcription: ProviderInfo.fromJson(j['transcription'] as Map<String, dynamic>),
+    story: j['story'] == null ? null : ProviderInfo.fromJson(j['story'] as Map<String, dynamic>),
+    isDemo: j['is_demo'] as bool,
+  );
+
+  final ProviderInfo transcription;
+
+  /// Null until a story analysis has completed.
+  final ProviderInfo? story;
+  final bool isDemo;
+}
+
+/// State of the story analysis, which runs after the transcript and is retried on its own.
+class StoryStatus {
+  StoryStatus({
+    required this.jobId,
+    required this.status,
+    this.stage,
+    this.message,
+    this.errorCode,
+    this.retryable = false,
+  });
+
+  factory StoryStatus.fromJson(Map<String, dynamic> j) => StoryStatus(
+    jobId: j['job_id'] as String,
+    status: j['status'] as String,
+    stage: j['stage'] as String?,
+    message: j['message'] as String?,
+    errorCode: j['error_code'] as String?,
+    retryable: j['retryable'] as bool? ?? false,
+  );
+
+  final String jobId;
+  final String status;
+  final String? stage;
+  final String? message;
+  final String? errorCode;
+  final bool retryable;
+
+  bool get isWorking => status == 'queued' || status == 'running' || status == 'created';
+  bool get failed => status == 'failed';
 }
 
 class AnalysisResult {
-  AnalysisResult({required this.segments, required this.cuts, required this.captions, this.language});
+  AnalysisResult({
+    required this.segments,
+    required this.cuts,
+    required this.captions,
+    this.beats = const [],
+    this.language,
+    this.provenance,
+    this.story,
+  });
 
   factory AnalysisResult.fromJson(Map<String, dynamic> j) => AnalysisResult(
     segments: [for (final s in j['transcript_segments'] as List) TranscriptSegment.fromJson(s as Map<String, dynamic>)],
     cuts: [for (final c in j['cut_proposals'] as List) CutProposal.fromJson(c as Map<String, dynamic>)],
     captions: [for (final c in j['editorial_captions'] as List) EditorialCaption.fromJson(c as Map<String, dynamic>)],
+    beats: [for (final b in (j['story_beats'] as List? ?? const [])) StoryBeat.fromJson(b as Map<String, dynamic>)],
     language: j['language_detected'] as String?,
+    provenance: j['provenance'] == null ? null : AnalysisProvenance.fromJson(j['provenance'] as Map<String, dynamic>),
+    story: j['story'] == null ? null : StoryStatus.fromJson(j['story'] as Map<String, dynamic>),
   );
 
   final List<TranscriptSegment> segments;
   final List<CutProposal> cuts;
   final List<EditorialCaption> captions;
+  final List<StoryBeat> beats;
   final String? language;
+
+  /// Null for analyses made before provenance was recorded.
+  final AnalysisProvenance? provenance;
+
+  /// Null when no story analysis was started (e.g. no speech).
+  final StoryStatus? story;
 
   bool get isEmpty => segments.isEmpty;
 }
