@@ -26,3 +26,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    # Same file the renderer burns into exports (backend/app/services/captions.py), so preview
+    # line breaks and widths match the exported video. See THIRD_PARTY_NOTICES.md.
+    - family: StoryForgeCaption
+      fonts:
+        - asset: assets/fonts/DejaVuSans-Bold.ttf

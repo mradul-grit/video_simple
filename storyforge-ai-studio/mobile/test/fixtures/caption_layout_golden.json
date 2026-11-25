@@ -1,0 +1,789 @@
+{
+ "app_limit": 876,
+ "samples": [
+  {
+   "text": "Washers stop the drip",
+   "scale": 0.8,
+   "lines": [
+    "Washers stop the drip"
+   ],
+   "widths": [
+    643.9
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 51,
+     "step": 83,
+     "first_y": 1357
+    },
+    {
+     "y": 0.22,
+     "size": 51,
+     "step": 83,
+     "first_y": 381
+    },
+    {
+     "y": 0.5,
+     "size": 51,
+     "step": 83,
+     "first_y": 918
+    }
+   ]
+  },
+  {
+   "text": "Washers stop the drip",
+   "scale": 1.0,
+   "lines": [
+    "Washers stop the drip"
+   ],
+   "widths": [
+    806.5
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 64,
+     "step": 104,
+     "first_y": 1336
+    },
+    {
+     "y": 0.22,
+     "size": 64,
+     "step": 104,
+     "first_y": 370
+    },
+    {
+     "y": 0.5,
+     "size": 64,
+     "step": 104,
+     "first_y": 908
+    }
+   ]
+  },
+  {
+   "text": "Washers stop the drip",
+   "scale": 1.25,
+   "lines": [
+    "Washers stop the",
+    "drip"
+   ],
+   "widths": [
+    797.37,
+    187.41
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 80,
+     "step": 130,
+     "first_y": 1180
+    },
+    {
+     "y": 0.22,
+     "size": 80,
+     "step": 130,
+     "first_y": 292
+    },
+    {
+     "y": 0.5,
+     "size": 80,
+     "step": 130,
+     "first_y": 830
+    }
+   ]
+  },
+  {
+   "text": "Replace the worn washer first, then tighten the valve seat gently so the drip stops",
+   "scale": 0.8,
+   "lines": [
+    "Replace the worn",
+    "washer first, then",
+    "tighten the valve…"
+   ],
+   "widths": [
+    507.48,
+    519.96,
+    550.71
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 51,
+     "step": 83,
+     "first_y": 1191
+    },
+    {
+     "y": 0.22,
+     "size": 51,
+     "step": 83,
+     "first_y": 298
+    },
+    {
+     "y": 0.5,
+     "size": 51,
+     "step": 83,
+     "first_y": 836
+    }
+   ]
+  },
+  {
+   "text": "Replace the worn washer first, then tighten the valve seat gently so the drip stops",
+   "scale": 1.0,
+   "lines": [
+    "Replace the worn",
+    "washer first, then",
+    "tighten the valve…"
+   ],
+   "widths": [
+    635.31,
+    650.97,
+    689.56
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 64,
+     "step": 104,
+     "first_y": 1128
+    },
+    {
+     "y": 0.22,
+     "size": 64,
+     "step": 104,
+     "first_y": 266
+    },
+    {
+     "y": 0.5,
+     "size": 64,
+     "step": 104,
+     "first_y": 804
+    }
+   ]
+  },
+  {
+   "text": "Replace the worn washer first, then tighten the valve seat gently so the drip stops",
+   "scale": 1.25,
+   "lines": [
+    "Replace the worn",
+    "washer first, then",
+    "tighten the valve…"
+   ],
+   "widths": [
+    792.64,
+    812.21,
+    860.45
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 80,
+     "step": 130,
+     "first_y": 1050
+    },
+    {
+     "y": 0.22,
+     "size": 80,
+     "step": 130,
+     "first_y": 248
+    },
+    {
+     "y": 0.5,
+     "size": 80,
+     "step": 130,
+     "first_y": 765
+    }
+   ]
+  },
+  {
+   "text": "WWWWWWWWWWW MMMMMMMMMMM WWWWWWWWWWWWWWWWWWWWWW",
+   "scale": 0.8,
+   "lines": [
+    "WWWWWWWWWWW",
+    "MMMMMMMMMMM",
+    "WWWWWWWWWWWWWW…"
+   ],
+   "widths": [
+    624.8,
+    564.26,
+    844.56
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 51,
+     "step": 83,
+     "first_y": 1191
+    },
+    {
+     "y": 0.22,
+     "size": 51,
+     "step": 83,
+     "first_y": 298
+    },
+    {
+     "y": 0.5,
+     "size": 51,
+     "step": 83,
+     "first_y": 836
+    }
+   ]
+  },
+  {
+   "text": "WWWWWWWWWWW MMMMMMMMMMM WWWWWWWWWWWWWWWWWWWWWW",
+   "scale": 1.0,
+   "lines": [
+    "WWWWWWWWWWW",
+    "MMMMMMMMMMM",
+    "WWWWWWWWWWW…"
+   ],
+   "widths": [
+    782.53,
+    706.56,
+    846.53
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 64,
+     "step": 104,
+     "first_y": 1128
+    },
+    {
+     "y": 0.22,
+     "size": 64,
+     "step": 104,
+     "first_y": 266
+    },
+    {
+     "y": 0.5,
+     "size": 64,
+     "step": 104,
+     "first_y": 804
+    }
+   ]
+  },
+  {
+   "text": "WWWWWWWWWWW MMMMMMMMMMM WWWWWWWWWWWWWWWWWWWWWW",
+   "scale": 1.25,
+   "lines": [
+    "WWWWWWWWW",
+    "WW",
+    "MMMMMMMMM…"
+   ],
+   "widths": [
+    800.18,
+    182.48,
+    802.48
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 80,
+     "step": 130,
+     "first_y": 1050
+    },
+    {
+     "y": 0.22,
+     "size": 80,
+     "step": 130,
+     "first_y": 248
+    },
+    {
+     "y": 0.5,
+     "size": 80,
+     "step": 130,
+     "first_y": 765
+    }
+   ]
+  },
+  {
+   "text": "Café — naïve “quotes” 100% {pts} \\ : ' é ñ ü",
+   "scale": 0.8,
+   "lines": [
+    "Café — naïve “quotes”",
+    "100% {pts} \\ : ' é ñ ü"
+   ],
+   "widths": [
+    659.14,
+    613.54
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 51,
+     "step": 83,
+     "first_y": 1274
+    },
+    {
+     "y": 0.22,
+     "size": 51,
+     "step": 83,
+     "first_y": 339
+    },
+    {
+     "y": 0.5,
+     "size": 51,
+     "step": 83,
+     "first_y": 877
+    }
+   ]
+  },
+  {
+   "text": "Café — naïve “quotes” 100% {pts} \\ : ' é ñ ü",
+   "scale": 1.0,
+   "lines": [
+    "Café — naïve “quotes”",
+    "100% {pts} \\ : ' é ñ ü"
+   ],
+   "widths": [
+    825.62,
+    768.41
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 64,
+     "step": 104,
+     "first_y": 1232
+    },
+    {
+     "y": 0.22,
+     "size": 64,
+     "step": 104,
+     "first_y": 318
+    },
+    {
+     "y": 0.5,
+     "size": 64,
+     "step": 104,
+     "first_y": 856
+    }
+   ]
+  },
+  {
+   "text": "Café — naïve “quotes” 100% {pts} \\ : ' é ñ ü",
+   "scale": 1.25,
+   "lines": [
+    "Café — naïve",
+    "“quotes” 100%",
+    "{pts} \\ : ' é ñ ü"
+   ],
+   "widths": [
+    588.23,
+    695.45,
+    684.01
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 80,
+     "step": 130,
+     "first_y": 1050
+    },
+    {
+     "y": 0.22,
+     "size": 80,
+     "step": 130,
+     "first_y": 248
+    },
+    {
+     "y": 0.5,
+     "size": 80,
+     "step": 130,
+     "first_y": 765
+    }
+   ]
+  },
+  {
+   "text": "Start early, keep costs low, and let time do the work",
+   "scale": 0.8,
+   "lines": [
+    "Start early, keep",
+    "costs low, and let",
+    "time do the work"
+   ],
+   "widths": [
+    490.43,
+    512.31,
+    496.9
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 51,
+     "step": 83,
+     "first_y": 1191
+    },
+    {
+     "y": 0.22,
+     "size": 51,
+     "step": 83,
+     "first_y": 298
+    },
+    {
+     "y": 0.5,
+     "size": 51,
+     "step": 83,
+     "first_y": 836
+    }
+   ]
+  },
+  {
+   "text": "Start early, keep costs low, and let time do the work",
+   "scale": 1.0,
+   "lines": [
+    "Start early, keep",
+    "costs low, and let",
+    "time do the work"
+   ],
+   "widths": [
+    613.91,
+    641.38,
+    622.03
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 64,
+     "step": 104,
+     "first_y": 1128
+    },
+    {
+     "y": 0.22,
+     "size": 64,
+     "step": 104,
+     "first_y": 266
+    },
+    {
+     "y": 0.5,
+     "size": 64,
+     "step": 104,
+     "first_y": 804
+    }
+   ]
+  },
+  {
+   "text": "Start early, keep costs low, and let time do the work",
+   "scale": 1.25,
+   "lines": [
+    "Start early, keep",
+    "costs low, and let",
+    "time do the work"
+   ],
+   "widths": [
+    765.88,
+    800.22,
+    776.04
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 80,
+     "step": 130,
+     "first_y": 1050
+    },
+    {
+     "y": 0.22,
+     "size": 80,
+     "step": 130,
+     "first_y": 248
+    },
+    {
+     "y": 0.5,
+     "size": 80,
+     "step": 130,
+     "first_y": 765
+    }
+   ]
+  },
+  {
+   "text": "iiiiiiiiiiiiiiiiiiiiii llllllllllllllllllll",
+   "scale": 0.8,
+   "lines": [
+    "iiiiiiiiiiiiiiiiiiiiii",
+    "llllllllllllllllllll"
+   ],
+   "widths": [
+    390.59,
+    355.63
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 51,
+     "step": 83,
+     "first_y": 1274
+    },
+    {
+     "y": 0.22,
+     "size": 51,
+     "step": 83,
+     "first_y": 339
+    },
+    {
+     "y": 0.5,
+     "size": 51,
+     "step": 83,
+     "first_y": 877
+    }
+   ]
+  },
+  {
+   "text": "iiiiiiiiiiiiiiiiiiiiii llllllllllllllllllll",
+   "scale": 1.0,
+   "lines": [
+    "iiiiiiiiiiiiiiiiiiiiii",
+    "llllllllllllllllllll"
+   ],
+   "widths": [
+    488.62,
+    444.75
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 64,
+     "step": 104,
+     "first_y": 1232
+    },
+    {
+     "y": 0.22,
+     "size": 64,
+     "step": 104,
+     "first_y": 318
+    },
+    {
+     "y": 0.5,
+     "size": 64,
+     "step": 104,
+     "first_y": 856
+    }
+   ]
+  },
+  {
+   "text": "iiiiiiiiiiiiiiiiiiiiii llllllllllllllllllll",
+   "scale": 1.25,
+   "lines": [
+    "iiiiiiiiiiiiiiiiiiiiii",
+    "llllllllllllllllllll"
+   ],
+   "widths": [
+    609.28,
+    554.44
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 80,
+     "step": 130,
+     "first_y": 1180
+    },
+    {
+     "y": 0.22,
+     "size": 80,
+     "step": 130,
+     "first_y": 292
+    },
+    {
+     "y": 0.5,
+     "size": 80,
+     "step": 130,
+     "first_y": 830
+    }
+   ]
+  },
+  {
+   "text": "A",
+   "scale": 0.8,
+   "lines": [
+    "A"
+   ],
+   "widths": [
+    45.47
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 51,
+     "step": 83,
+     "first_y": 1357
+    },
+    {
+     "y": 0.22,
+     "size": 51,
+     "step": 83,
+     "first_y": 381
+    },
+    {
+     "y": 0.5,
+     "size": 51,
+     "step": 83,
+     "first_y": 918
+    }
+   ]
+  },
+  {
+   "text": "A",
+   "scale": 1.0,
+   "lines": [
+    "A"
+   ],
+   "widths": [
+    55.53
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 64,
+     "step": 104,
+     "first_y": 1336
+    },
+    {
+     "y": 0.22,
+     "size": 64,
+     "step": 104,
+     "first_y": 370
+    },
+    {
+     "y": 0.5,
+     "size": 64,
+     "step": 104,
+     "first_y": 908
+    }
+   ]
+  },
+  {
+   "text": "A",
+   "scale": 1.25,
+   "lines": [
+    "A"
+   ],
+   "widths": [
+    67.91
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 80,
+     "step": 130,
+     "first_y": 1310
+    },
+    {
+     "y": 0.22,
+     "size": 80,
+     "step": 130,
+     "first_y": 357
+    },
+    {
+     "y": 0.5,
+     "size": 80,
+     "step": 130,
+     "first_y": 895
+    }
+   ]
+  },
+  {
+   "text": "Listening beats building. Talk to users before you write code.",
+   "scale": 0.8,
+   "lines": [
+    "Listening beats",
+    "building. Talk to",
+    "users before you…"
+   ],
+   "widths": [
+    449.91,
+    475.48,
+    541.92
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 51,
+     "step": 83,
+     "first_y": 1191
+    },
+    {
+     "y": 0.22,
+     "size": 51,
+     "step": 83,
+     "first_y": 298
+    },
+    {
+     "y": 0.5,
+     "size": 51,
+     "step": 83,
+     "first_y": 836
+    }
+   ]
+  },
+  {
+   "text": "Listening beats building. Talk to users before you write code.",
+   "scale": 1.0,
+   "lines": [
+    "Listening beats",
+    "building. Talk to",
+    "users before you…"
+   ],
+   "widths": [
+    563.06,
+    595.16,
+    678.53
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 64,
+     "step": 104,
+     "first_y": 1128
+    },
+    {
+     "y": 0.22,
+     "size": 64,
+     "step": 104,
+     "first_y": 266
+    },
+    {
+     "y": 0.5,
+     "size": 64,
+     "step": 104,
+     "first_y": 804
+    }
+   ]
+  },
+  {
+   "text": "Listening beats building. Talk to users before you write code.",
+   "scale": 1.25,
+   "lines": [
+    "Listening beats",
+    "building. Talk to",
+    "users before you…"
+   ],
+   "widths": [
+    702.33,
+    742.45,
+    846.66
+   ],
+   "geometry": [
+    {
+     "y": null,
+     "size": 80,
+     "step": 130,
+     "first_y": 1050
+    },
+    {
+     "y": 0.22,
+     "size": 80,
+     "step": 130,
+     "first_y": 248
+    },
+    {
+     "y": 0.5,
+     "size": 80,
+     "step": 130,
+     "first_y": 765
+    }
+   ]
+  }
+ ]
+}
