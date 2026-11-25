@@ -189,7 +189,14 @@ class PrimaryButton extends StatelessWidget {
                         else if (icon != null)
                           Icon(icon, color: SfColors.onAccent),
                         const SizedBox(width: SfSpace.sm),
-                        Text(label, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: SfColors.onAccent)),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelLarge?.copyWith(color: SfColors.onAccent),
+                          ),
+                        ),
                       ],
                     ),
                   ),
