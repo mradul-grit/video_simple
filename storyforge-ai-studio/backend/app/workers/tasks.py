@@ -9,7 +9,6 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 from celery import Task
 
@@ -54,16 +53,17 @@ def run_analysis(self: Task, job_id: str, project_id: str, media_asset_id: str) 
     the job is still active: a job cancelled at any point leaves no partial results and
     is never flipped back to `completed`.
     """
+    from app.ai.base import ProviderError
     from app.config import settings
-    from app.db.models import JobStatus
+    from app.db.models import JobStatus, JobType, Project
     from app.domain.timeline import bound_items
     from app.repositories.analysis_repo import (
+        MEASURED_CUT_TYPES,
         save_cut_proposals,
-        save_editorial_captions,
         save_story_beats,
         save_transcript_segments,
     )
-    from app.repositories.project_repo import get_media_asset
+    from app.repositories.project_repo import create_job, get_media_asset
     from app.services.job_state import advance
     from app.storage.factory import get_storage
 
@@ -86,18 +86,18 @@ def run_analysis(self: Task, job_id: str, project_id: str, media_asset_id: str) 
             raise ValueError(f"Media asset {media_asset_id} not found or has no storage key")
         duration = asset.duration_seconds
         media_path = get_storage().get_path(asset.storage_key)
+        project = db.get(Project, project_id)
+        pref = (project.language_preference if project else None) or "auto"
+        language = None if pref in ("auto", "") else pref
 
         if not step(stage="transcribing", progress=20):
             return {"status": "cancelled", "job_id": job_id}
-        segments = bound_items(
-            _transcribe(media_path, project_id, media_asset_id, settings, duration), duration
-        )
+        transcript = _transcribe(media_path, settings, duration, language)
+        segments = bound_items([dict(s) for s in transcript.segments], duration)
         for i, seg in enumerate(segments):
             seg["sequence"], seg["media_asset_id"] = i, media_asset_id
 
-        if not step(stage="analysing", progress=55):
-            return {"status": "cancelled", "job_id": job_id}
-        analysis = _analyse_story(segments, settings)
+        provenance = _provenance(settings, transcript)
 
         pause_cuts: list[dict] = []
         if asset.has_audio and duration:
@@ -114,28 +114,13 @@ def run_analysis(self: Task, job_id: str, project_id: str, media_asset_id: str) 
         def cite(item: dict) -> list[str]:
             return [seg_ids[i] for i in item.get("segment_sequences", []) if i in seg_ids]
 
-        save_story_beats(
-            db,
-            project_id,
-            [
-                {**b, "transcript_segment_ids": cite(b)}
-                for b in bound_items(analysis.get("beats", []), duration)
-            ],
-        )
+        # Measured cuts only: pauses from the audio, fillers from word timestamps.
+        from app.ai.fillers import filler_cut_proposals
+
         cuts = [{**c, "media_asset_id": media_asset_id} for c in pause_cuts]
-        # Pause cuts come from the measured audio; the language model may only add filler cuts.
-        for c in bound_items(analysis.get("cuts", []), duration):
-            if c.get("cut_type") == "filler":
-                cuts.append(
-                    {**c, "media_asset_id": media_asset_id, "transcript_segment_ids": cite(c)}
-                )
-        save_cut_proposals(db, project_id, cuts)
-        captions = []
-        for cap in bound_items(analysis.get("captions", []), duration):
-            cited = cite(cap)
-            low = not cited or cap.get("confidence", 1.0) < 0.6
-            captions.append({**cap, "transcript_segment_ids": cited, "low_confidence": low})
-        save_editorial_captions(db, project_id, captions)
+        for c in bound_items(filler_cut_proposals(segments), duration):
+            cuts.append({**c, "media_asset_id": media_asset_id, "transcript_segment_ids": cite(c)})
+        save_cut_proposals(db, project_id, cuts, only_types=MEASURED_CUT_TYPES)
 
         if not advance(
             db,
@@ -143,12 +128,35 @@ def run_analysis(self: Task, job_id: str, project_id: str, media_asset_id: str) 
             status=JobStatus.completed,
             stage="completed",
             progress=100,
-            message="Analysis complete",
+            message="Transcript ready (demo data)" if provenance["is_demo"] else "Transcript ready",
+            result=provenance,
             completed_at=datetime.now(UTC),
         ):
             db.rollback()  # cancelled while we worked: keep the previous results untouched
             return {"status": "cancelled", "job_id": job_id}
+        # The transcript is saved now. Story analysis runs as its own job, so its failure can
+        # never undo this work, and it can be retried on its own.
+        story_job = None
+        if any(s.get("is_speech") and str(s.get("text", "")).strip() for s in segments):
+            story_job = create_job(
+                db,
+                project_id=project_id,
+                job_type=JobType.story_analyse.value,
+                media_asset_id=media_asset_id,
+            )
+            story_job.status, story_job.celery_task_id = JobStatus.queued, story_job.id
+        else:
+            save_story_beats(db, project_id, [])  # no speech: no story to show
         db.commit()
+        if story_job is not None:
+            run_story_analysis.apply_async(args=[story_job.id, project_id], task_id=story_job.id)
+    except ProviderError as exc:
+        # A real provider could not run. Say so; never substitute demo output.
+        logger.warning("analysis job %s: %s (%s)", job_id, exc, exc.code)
+        db.rollback()
+        advance(db, job_id, status=JobStatus.failed, message=exc.message, error_code=exc.code)
+        db.commit()
+        return {"status": "failed", "job_id": job_id, "error_code": exc.code}
     except Exception:
         logger.exception("run_analysis failed for job %s", job_id)
         db.rollback()
@@ -412,273 +420,145 @@ def scaffold_health_task(self: Task) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Provider implementations (mock + real adapters)
+# Providers (see app/ai). Thin wrappers keep one seam for tests to replace.
 # ---------------------------------------------------------------------------
 
 
-def _transcribe(
-    media_path: Path, project_id: str, media_asset_id: str, settings, duration: float | None = None
-) -> list[dict]:
-    """Return transcript segments. Uses real Faster-Whisper or mock provider."""
-    if settings.transcription_provider == "mock":
-        return _mock_transcript(media_asset_id, duration)
-    elif settings.transcription_provider == "faster_whisper":
-        return _whisper_transcribe(media_path, settings)
-    else:
-        logger.warning(
-            "Unknown transcription provider %s, using mock", settings.transcription_provider
-        )
-        return _mock_transcript(media_asset_id, duration)
+def _transcribe(media_path: Path, settings, duration: float | None, language: str | None):
+    """Real transcription or labelled demo data; raises ProviderError, never falls back."""
+    from app.ai.registry import get_transcriber
+
+    return get_transcriber(settings).transcribe(media_path, duration=duration, language=language)
 
 
-def _mock_transcript(media_asset_id: str, duration: float | None = None) -> list[dict]:
-    """
-    DEMO DATA — clearly labelled as mock output.
-    This is returned when transcription_provider=mock.
-    Not real transcription output.
-    """
-    # The demo script spans 25 s; squeeze it into shorter clips so nothing passes the end.
-    scale = min(1.0, duration / 25.0) if duration else 1.0
-    segments: list[dict[str, Any]] = [
-        {
-            "sequence": 0,
-            "start_seconds": 0.0,
-            "end_seconds": 4.5,
-            "text": "[DEMO] Hello everyone and welcome to this tutorial.",
-            "language": "en",
-            "confidence": 0.92,
-            "is_speech": True,
-            "media_asset_id": media_asset_id,
-        },
-        {
-            "sequence": 1,
-            "start_seconds": 4.5,
-            "end_seconds": 9.2,
-            "text": "[DEMO] Today we are going to explore a fascinating topic.",
-            "language": "en",
-            "confidence": 0.89,
-            "is_speech": True,
-            "media_asset_id": media_asset_id,
-        },
-        {
-            "sequence": 2,
-            "start_seconds": 9.2,
-            "end_seconds": 11.0,
-            "text": "",
-            "language": "en",
-            "confidence": None,
-            "is_speech": False,
-            "media_asset_id": media_asset_id,
-        },
-        {
-            "sequence": 3,
-            "start_seconds": 11.0,
-            "end_seconds": 18.5,
-            "text": "[DEMO] The key insight is that visual context helps the audience understand complex ideas much more quickly.",  # noqa: E501
-            "language": "en",
-            "confidence": 0.95,
-            "is_speech": True,
-            "media_asset_id": media_asset_id,
-        },
-        {
-            "sequence": 4,
-            "start_seconds": 18.5,
-            "end_seconds": 25.0,
-            "text": "[DEMO] So let me show you how to do that step by step.",
-            "language": "en",
-            "confidence": 0.91,
-            "is_speech": True,
-            "media_asset_id": media_asset_id,
-        },
-    ]
-    for seg in segments:
-        seg["start_seconds"] = round(seg["start_seconds"] * scale, 3)
-        seg["end_seconds"] = round(seg["end_seconds"] * scale, 3)
-    return segments
+def _analyse_story(segments: list[dict], settings) -> dict:
+    """Beats, removal suggestions and captions; raises ProviderError, never falls back."""
+    from app.ai.registry import get_story_analyser
+
+    return dict(get_story_analyser(settings).analyse(segments, language=None))
 
 
-def _whisper_transcribe(media_path: Path, settings) -> list[dict]:
-    """Transcribe using Faster-Whisper (real provider)."""
-    try:
-        from faster_whisper import WhisperModel  # type: ignore[import-not-found]
-    except ImportError as exc:
-        raise RuntimeError(
-            "faster_whisper is not installed. "
-            "Install with: pip install faster-whisper  "
-            "or switch TRANSCRIPTION_PROVIDER=mock for development."
-        ) from exc
+def _provenance(settings, transcript) -> dict:
+    """Which transcription provider and model produced this transcript, stored with the job."""
+    from app.ai.registry import get_transcriber
 
-    model = WhisperModel(
-        settings.whisper_model,
-        device=settings.whisper_device,
-        compute_type=settings.whisper_compute_type,
+    t = get_transcriber(settings).info.as_dict()
+    t.update(
+        language=transcript.language,
+        language_probability=transcript.language_probability,
+        processing_seconds=round(transcript.processing_seconds, 2),
     )
-    segments, info = model.transcribe(str(media_path), beam_size=5, word_timestamps=True)
-
-    rows = []
-    for i, seg in enumerate(segments):
-        words = None
-        if hasattr(seg, "words") and seg.words:
-            words = [
-                {"word": w.word, "start": w.start, "end": w.end, "prob": w.probability}
-                for w in seg.words
-            ]
-        rows.append(
-            {
-                "sequence": i,
-                "start_seconds": seg.start,
-                "end_seconds": seg.end,
-                "text": seg.text.strip(),
-                "language": info.language,
-                "confidence": float(seg.avg_logprob) if hasattr(seg, "avg_logprob") else None,
-                "is_speech": True,
-                "media_asset_id": "",  # caller sets this
-                "words": words,
-            }
-        )
-    return rows
+    return {"transcription": t, "is_demo": bool(t["is_demo"])}
 
 
-def _analyse_story(transcript_segments: list[dict], settings) -> dict:
-    """Return story beats, cut proposals and editorial captions."""
-    if settings.llm_provider == "mock":
-        return _mock_story_analysis(transcript_segments)
-    elif settings.llm_provider == "ollama":
-        return _ollama_story_analysis(transcript_segments, settings)
-    else:
-        return _mock_story_analysis(transcript_segments)
+# ---------------------------------------------------------------------------
+# Story analysis task (runs after the transcript is saved; retried on its own)
+# ---------------------------------------------------------------------------
 
 
-def _mock_story_analysis(segments: list[dict]) -> dict:
+@celery_app.task(
+    bind=True,
+    name="app.workers.tasks.run_story_analysis",
+    autoretry_for=(OSError,),
+    retry_backoff=True,
+    max_retries=3,
+    acks_late=True,
+)
+def run_story_analysis(self: Task, job_id: str, project_id: str) -> dict:
+    """Beats, editorial captions and removal suggestions from the saved transcript.
+
+    Never touches the transcript, pauses or filler cuts. Results and `completed` are written
+    in one transaction while the job is active; a failure leaves earlier results as they were.
     """
-    DEMO DATA — mock story analysis.
-    Real output requires llm_provider=ollama with a configured model.
-    """
-    speech_segs = [s for s in segments if s.get("is_speech") and s.get("text", "").strip()]
-    if not speech_segs:
-        return {"beats": [], "cuts": [], "captions": []}
-
-    beats = []
-    # Group into ~2 beats for demo
-    mid = max(1, len(speech_segs) // 2)
-    for idx, group in enumerate([speech_segs[:mid], speech_segs[mid:]]):
-        if not group:
-            continue
-        seq_nums = [s["sequence"] for s in group]
-        beats.append(
-            {
-                "sequence": idx,
-                "start_seconds": group[0]["start_seconds"],
-                "end_seconds": group[-1]["end_seconds"],
-                "topic": f"[DEMO] Topic {idx + 1}",
-                "summary": " ".join(s["text"][:50] for s in group[:2]),
-                "segment_sequences": seq_nums,
-                "visual_query_terms": ["education", "tutorial", "concept"],
-                "visual_query_rationale": "[DEMO] Mock visual query based on topic keywords.",
-                "confidence": 0.75,
-            }
-        )
-
-    # Pause cuts are measured from the audio (app.media.pauses), not invented here.
-    cuts: list[dict] = []
-
-    # Editorial captions grounded in speech segments
-    captions = []
-    for i, seg in enumerate(speech_segs[:3]):
-        captions.append(
-            {
-                "sequence": i,
-                "start_seconds": seg["start_seconds"],
-                "end_seconds": seg["end_seconds"],
-                "text": f"[DEMO CAPTION] {seg['text'][:60]}",
-                "segment_sequences": [seg["sequence"]],
-                "confidence": 0.70,
-            }
-        )
-
-    return {"beats": beats, "cuts": cuts, "captions": captions}
-
-
-def _ollama_story_analysis(segments: list[dict], settings) -> dict:
-    """Call Ollama for story analysis with strict JSON output."""
-    import json as _json
-
-    try:
-        import httpx
-    except ImportError as exc:
-        raise RuntimeError("httpx required for Ollama provider") from exc
-
-    speech_text = "\n".join(
-        f"[{s['sequence']}] {s['start_seconds']:.1f}s-{s['end_seconds']:.1f}s: {s['text']}"  # noqa: E501
-        for s in segments
-        if s.get("is_speech") and s.get("text", "").strip()
+    from app.ai.base import ProviderError
+    from app.ai.registry import get_story_analyser
+    from app.config import settings
+    from app.db.models import JobStatus, MediaAsset
+    from app.domain.timeline import bound_items
+    from app.repositories.analysis_repo import (
+        STORY_CUT_TYPES,
+        list_transcript_segments,
+        save_cut_proposals,
+        save_editorial_captions,
+        save_story_beats,
     )
+    from app.services.job_state import advance
 
-    prompt = f"""You are a video editing assistant. Analyse this transcript; return JSON only.
-
-Transcript:
-{speech_text}
-
-Return JSON with this exact structure:
-{{
-  "beats": [
-    {{
-      "sequence": 0,
-      "start_seconds": 0.0,
-      "end_seconds": 10.0,
-      "topic": "topic phrase",
-      "summary": "one sentence summary",
-      "segment_sequences": [0, 1],
-      "visual_query_terms": ["term1", "term2"],
-      "visual_query_rationale": "why these terms",
-      "confidence": 0.85
-    }}
-  ],
-  "cuts": [
-    {{
-      "start_seconds": 5.0,
-      "end_seconds": 6.5,
-      "reason": "long pause",
-      "cut_type": "pause",
-      "confidence": 0.9,
-      "segment_sequences": []
-    }}
-  ],
-  "captions": [
-    {{
-      "sequence": 0,
-      "start_seconds": 0.0,
-      "end_seconds": 4.0,
-      "text": "concise key point, max 8 words",
-      "segment_sequences": [0],
-      "confidence": 0.8
-    }}
-  ]
-}}
-
-Rules:
-- editorial captions must cite segment_sequences (non-empty list of integers)
-- captions must be concise and grounded in transcript text, do not add facts
-- confidence is 0.0-1.0
-- return only the JSON object, no commentary"""
-
+    db, job = _get_db_and_job(job_id)
+    if job is None:
+        logger.error("run_story_analysis: job %s not found", job_id)
+        return {"status": "not_found"}
     try:
-        resp = httpx.post(
-            f"{settings.ollama_base_url}/api/generate",
-            json={"model": settings.ollama_model, "prompt": prompt, "stream": False},
-            timeout=120,
-        )
-        resp.raise_for_status()
-        raw = resp.json().get("response", "")
-        # Extract JSON from response
-        start = raw.find("{")
-        end = raw.rfind("}") + 1
-        if start >= 0 and end > start:
-            return _json.loads(raw[start:end])
-    except Exception as exc:
-        logger.warning("Ollama story analysis failed: %s — falling back to mock", exc)
+        if not advance(db, job_id, status=JobStatus.running, stage="analysing", progress=10):
+            db.commit()
+            return {"status": "cancelled", "job_id": job_id}
+        db.commit()
+        rows = list_transcript_segments(db, project_id)
+        segments = [
+            {"sequence": r.sequence, "start_seconds": r.start_seconds, "end_seconds": r.end_seconds,
+             "text": r.text, "is_speech": r.is_speech}
+            for r in rows
+        ]  # fmt: skip
+        seg_ids = {r.sequence: r.id for r in rows}
+        asset = db.get(MediaAsset, job.media_asset_id) if job.media_asset_id else None
+        duration = asset.duration_seconds if asset else None
 
-    return _mock_story_analysis(segments)
+        analysis = _analyse_story(segments, settings)
+
+        def cite(item: dict) -> list[str]:
+            return [seg_ids[i] for i in item.get("segment_sequences", []) if i in seg_ids]
+
+        save_story_beats(
+            db,
+            project_id,
+            [
+                {**b, "transcript_segment_ids": cite(b)}
+                for b in bound_items(analysis.get("beats", []), duration)
+            ],
+        )
+        removals = [
+            {**c, "media_asset_id": job.media_asset_id, "transcript_segment_ids": cite(c)}
+            for c in bound_items(analysis.get("cuts", []), duration)
+            if c.get("cut_type") == "removal"
+        ]
+        save_cut_proposals(db, project_id, removals, only_types=STORY_CUT_TYPES)
+        captions = []
+        for cap in bound_items(analysis.get("captions", []), duration):
+            cited = cite(cap)
+            low = not cited or cap.get("confidence", 1.0) < 0.6
+            captions.append({**cap, "transcript_segment_ids": cited, "low_confidence": low})
+        save_editorial_captions(db, project_id, captions)
+
+        info = get_story_analyser(settings).info.as_dict()
+        if not advance(
+            db, job_id, status=JobStatus.completed, stage="completed", progress=100,
+            message="Story analysis complete" + (" (demo data)" if info["is_demo"] else ""),
+            result={"story": info}, completed_at=datetime.now(UTC),
+        ):  # fmt: skip
+            db.rollback()
+            return {"status": "cancelled", "job_id": job_id}
+        db.commit()
+    except ProviderError as exc:
+        logger.warning("story job %s: %s (%s)", job_id, exc, exc.code)
+        db.rollback()
+        advance(db, job_id, status=JobStatus.failed, message=exc.message, error_code=exc.code)
+        db.commit()
+        return {"status": "failed", "job_id": job_id, "error_code": exc.code}
+    except Exception:
+        logger.exception("run_story_analysis failed for job %s", job_id)
+        db.rollback()
+        try:
+            advance(
+                db, job_id, status=JobStatus.failed,
+                message="Story analysis failed. Please retry.", error_code="ANALYSIS_ERROR",
+            )  # fmt: skip
+            db.commit()
+        except Exception:
+            logger.exception("could not mark job %s failed", job_id)
+        raise
+    finally:
+        db.close()
+    return {"status": "completed", "job_id": job_id}
 
 
 def _search_visuals(beat, settings) -> list[dict]:

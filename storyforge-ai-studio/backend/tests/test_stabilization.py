@@ -149,16 +149,16 @@ def test_cancel_during_run_keeps_previous_results(
     _analyse(client, alice, pid, "ok")
     previous = _result(client, alice, pid)
 
-    real = tasks._analyse_story
+    real = tasks._transcribe
 
-    def cancel_midway(segments, settings):
+    def cancel_midway(media_path, settings, duration, language):
         with session_factory() as other:  # the user cancels from another request
             job = other.query(Job).filter(Job.idempotency_key == "mid").one()
             job.status = JobStatus.cancelled
             other.commit()
-        return real(segments, settings)
+        return real(media_path, settings, duration, language)
 
-    monkeypatch.setattr(tasks, "_analyse_story", cancel_midway)
+    monkeypatch.setattr(tasks, "_transcribe", cancel_midway)
     job = _analyse(client, alice, pid, "mid")
     assert client.get(f"/api/v1/jobs/{job['id']}", headers=alice).json()["status"] == "cancelled"
     now = _result(client, alice, pid)
@@ -262,15 +262,23 @@ def test_retry_failed_analysis_reuses_the_job(
 
     monkeypatch.setattr(tasks, "_analyse_story", flaky)
     job = _analyse(client, alice, pid, "flaky")
-    failed = client.get(f"/api/v1/jobs/{job['id']}", headers=alice).json()
-    assert failed["status"] == "failed" and failed["retryable"] is True
+    # The transcript is kept; only the separate story job failed, and it can be retried.
+    assert client.get(f"/api/v1/jobs/{job['id']}", headers=alice).json()["status"] == "completed"
+    result = _result(client, alice, pid)
+    assert result["transcript_segments"]
+    story = result["story"]
+    assert story["status"] == "failed" and story["retryable"] is True
 
-    r = client.post(f"/api/v1/jobs/{job['id']}/retry", headers=alice)
+    r = client.post(f"/api/v1/jobs/{story['job_id']}/retry", headers=alice)
     assert r.status_code == 202, r.text
-    assert r.json()["id"] == job["id"]
-    done = client.get(f"/api/v1/jobs/{job['id']}", headers=alice).json()
+    assert r.json()["id"] == story["job_id"]
+    done = client.get(f"/api/v1/jobs/{story['job_id']}", headers=alice).json()
     assert done["status"] == "completed" and done["retryable"] is False
-    assert _result(client, alice, pid)["transcript_segments"]
+    after = _result(client, alice, pid)
+    assert after["story"]["status"] == "completed" and after["editorial_captions"]
+    assert [s["id"] for s in after["transcript_segments"]] == [
+        s["id"] for s in result["transcript_segments"]
+    ]
 
 
 def test_retry_rules(client: TestClient, alice, bob, short_project, make_project) -> None:
@@ -312,9 +320,10 @@ def test_retries_are_bounded(client: TestClient, alice, short_project, monkeypat
         raise RuntimeError("down")
 
     monkeypatch.setattr(tasks, "_analyse_story", always_fails)
-    job = _analyse(client, alice, pid, "doomed")
+    _analyse(client, alice, pid, "doomed")
+    story_id = _result(client, alice, pid)["story"]["job_id"]
     codes = [
-        client.post(f"/api/v1/jobs/{job['id']}/retry", headers=alice).status_code for _ in range(5)
+        client.post(f"/api/v1/jobs/{story_id}/retry", headers=alice).status_code for _ in range(5)
     ]
     assert codes == [202, 202, 202, 409, 409]  # max_retries = 3
 

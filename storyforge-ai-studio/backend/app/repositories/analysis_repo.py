@@ -90,11 +90,47 @@ def save_story_beats(db: Session, project_id: str, beats: list[dict]) -> list[St
             visual_query_terms=beat.get("visual_query_terms", []),
             visual_query_rationale=beat.get("visual_query_rationale"),
             confidence=beat.get("confidence"),
+            role=beat.get("role"),
         )
         db.add(row)
         rows.append(row)
     db.flush()
     return rows
+
+
+def _latest_job(db: Session, project_id: str, job_type, *, completed: bool):
+    from app.db.models import Job, JobStatus
+
+    stmt = select(Job).where(Job.project_id == project_id, Job.job_type == job_type)
+    if completed:
+        stmt = stmt.where(Job.status == JobStatus.completed)
+    return db.scalar(stmt.order_by(Job.created_at.desc(), Job.updated_at.desc()).limit(1))
+
+
+def latest_story_job(db: Session, project_id: str):
+    from app.db.models import JobType
+
+    return _latest_job(db, project_id, JobType.story_analyse, completed=False)
+
+
+def latest_analysis_provenance(db: Session, project_id: str) -> dict | None:
+    """Providers behind the current transcript and the current story analysis."""
+    from app.db.models import JobType
+
+    t_job = _latest_job(db, project_id, JobType.transcribe, completed=True)
+    t = t_job.result if t_job is not None and isinstance(t_job.result, dict) else None
+    if t is None:
+        return None
+    s_job = _latest_job(db, project_id, JobType.story_analyse, completed=True)
+    story = (
+        (s_job.result or {}).get("story")
+        if s_job is not None and isinstance(s_job.result, dict)
+        else None
+    )
+    story = story or t.get("story")  # analyses made before the split stored both together
+    transcription = t.get("transcription", t)
+    is_demo = bool(transcription.get("is_demo") or (story or {}).get("is_demo"))
+    return {"transcription": transcription, "story": story, "is_demo": is_demo}
 
 
 def list_story_beats(db: Session, project_id: str) -> list[StoryBeat]:
@@ -115,17 +151,37 @@ def get_story_beat(db: Session, beat_id: str, project_id: str) -> StoryBeat | No
 # ---------------------------------------------------------------------------
 
 
-def save_cut_proposals(db: Session, project_id: str, proposals: list[dict]) -> list[CutProposal]:
+MEASURED_CUT_TYPES = frozenset({"pause", "silence", "filler"})  # from audio and word timestamps
+STORY_CUT_TYPES = frozenset({"removal"})  # suggested by story analysis
+
+
+def save_cut_proposals(
+    db: Session,
+    project_id: str,
+    proposals: list[dict],
+    only_types: frozenset[str] | None = None,
+) -> list[CutProposal]:
     """Merge new proposals into existing ones without touching anything the user reviewed.
 
     - A reviewed cut (accepted or rejected, possibly with adjusted bounds) is kept as is.
     - An unreviewed cut matching a new proposal (same type, >= 50% overlap) is updated
       in place, so its id is stable.
     - Unreviewed cuts with no match are removed; unmatched new proposals are added.
+    - With *only_types*, unreviewed cuts of other types are left alone, so transcription
+      (pauses, fillers) and story analysis (removals) can be saved independently.
     """
     existing = list(db.query(CutProposal).filter(CutProposal.project_id == project_id))
     reviewed = [c for c in existing if c.accepted is not None]
-    unreviewed = [c for c in existing if c.accepted is None]
+    unreviewed = [
+        c
+        for c in existing
+        if c.accepted is None and (only_types is None or c.cut_type in only_types)
+    ]
+    untouched = [
+        c
+        for c in existing
+        if c.accepted is None and only_types is not None and c.cut_type not in only_types
+    ]
 
     def matches(c: CutProposal, prop: dict) -> bool:
         return (
@@ -136,7 +192,7 @@ def save_cut_proposals(db: Session, project_id: str, proposals: list[dict]) -> l
             >= 0.5
         )
 
-    rows: list[CutProposal] = list(reviewed)
+    rows: list[CutProposal] = list(reviewed) + untouched
     for prop in proposals:
         if any(matches(c, prop) for c in reviewed):
             continue  # the user already decided on this cut

@@ -48,15 +48,23 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     rate_limit_backend: str = "redis"
 
-    # AI providers (mock = safe demo/test mode — never real output)
-    transcription_provider: str = "mock"
+    # AI providers. "mock" = labelled demo output for development and tests, never real AI.
+    # Real providers fail with an explicit error; they never fall back to demo output.
+    transcription_provider: str = "mock"  # mock | faster_whisper
     whisper_model: str = "small"
+    whisper_model_dir: str = ""  # models downloaded into <dir>/<name> are used offline
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
+    whisper_cpu_threads: int = 0  # 0 = library default
+    whisper_keep_fillers: bool = True  # prompt Whisper to keep "um"/"uh" for filler cuts
+    whisper_vad_filter: bool = True  # skip non-speech (prevents words "heard" in silence/music)
 
-    llm_provider: str = "mock"
+    llm_provider: str = "mock"  # mock | ollama
     ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "qwen3:8b"
+    ollama_model: str = "llama3.2:3b"
+    ollama_timeout_seconds: int = 300
+    ollama_num_ctx: int = 4096  # prompts are ~500-1,500 tokens; output ~600
+    story_window_segments: int = 60  # transcript segments per model call (long videos)
 
     visual_search_provider: str = "openverse"
     image_generation_provider: str = "disabled"

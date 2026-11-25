@@ -25,12 +25,14 @@ def _owned_job(db, job_id: str, owner_id: str) -> Job:
 
 def _dispatch(job: Job) -> None:
     """Queue the worker task for *job* under its own id (one logical job, many attempts)."""
-    from app.workers.tasks import run_analysis, run_media_validation
+    from app.workers.tasks import run_analysis, run_media_validation, run_story_analysis
 
     if job.job_type == JobType.media_validate:
         run_media_validation.apply_async(args=[job.id, job.media_asset_id], task_id=job.id)
     elif job.job_type == JobType.transcribe:
         run_analysis.apply_async(args=[job.id, job.project_id, job.media_asset_id], task_id=job.id)
+    elif job.job_type == JobType.story_analyse:
+        run_story_analysis.apply_async(args=[job.id, job.project_id], task_id=job.id)
     else:  # pragma: no cover - guarded by Job.retryable
         raise ValueError(f"cannot dispatch {job.job_type}")
 

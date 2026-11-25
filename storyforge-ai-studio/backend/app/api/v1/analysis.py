@@ -9,6 +9,7 @@ from app.api.ratelimit import per_user
 from app.db.models import JobStatus, JobType
 from app.domain.schemas import (
     AnalysisEnqueueRequest,
+    AnalysisProvenance,
     AnalysisResultResponse,
     CaptionEditRequest,
     CutProposalOut,
@@ -16,12 +17,15 @@ from app.domain.schemas import (
     EditorialCaptionOut,
     JobStatusResponse,
     StoryBeatOut,
+    StoryStatusOut,
     TranscriptSegmentOut,
 )
 from app.repositories.analysis_repo import (
     edit_caption,
     get_cut_proposal,
     get_editorial_caption,
+    latest_analysis_provenance,
+    latest_story_job,
     list_cut_proposals,
     list_editorial_captions,
     list_story_beats,
@@ -129,9 +133,13 @@ def get_analysis_result(
     cuts = list_cut_proposals(db, project_id)
     captions = list_editorial_captions(db, project_id)
 
-    # Detect language from first segment
     lang = next((s.language for s in segments if s.language), None)
-    lang_conf = next((s.confidence for s in segments if s.confidence), None)
+    provenance = latest_analysis_provenance(db, project_id) if segments else None
+    story_job = latest_story_job(db, project_id) if segments else None
+    # Language confidence is the recogniser's language probability, not a segment's score.
+    lang_conf = (
+        (provenance.get("transcription") or {}).get("language_probability") if provenance else None
+    )
 
     return AnalysisResultResponse(
         transcript_segments=[TranscriptSegmentOut.model_validate(s) for s in segments],
@@ -140,6 +148,17 @@ def get_analysis_result(
         editorial_captions=[EditorialCaptionOut.model_validate(c) for c in captions],
         language_detected=lang,
         language_confidence=lang_conf,
+        provenance=AnalysisProvenance.model_validate(provenance) if provenance else None,
+        story=StoryStatusOut(
+            job_id=story_job.id,
+            status=story_job.status.value,
+            stage=story_job.stage,
+            message=story_job.message,
+            error_code=story_job.error_code,
+            retryable=story_job.retryable,
+        )
+        if story_job is not None
+        else None,  # fmt: skip
     )
 
 

@@ -239,8 +239,35 @@ class StoryBeatOut(BaseModel):
     visual_query_terms: list[str]
     visual_query_rationale: str | None
     confidence: float | None
+    role: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class ProviderInfoOut(BaseModel):
+    name: str
+    model: str | None
+    runs: str  # local | cloud | demo
+    is_demo: bool
+
+
+class AnalysisProvenance(BaseModel):
+    """Which providers produced this analysis. is_demo=True means placeholder data, not AI."""
+
+    transcription: ProviderInfoOut
+    story: ProviderInfoOut | None = None  # None until a story analysis has completed
+    is_demo: bool
+
+
+class StoryStatusOut(BaseModel):
+    """State of the latest story analysis (runs after the transcript; retried on its own)."""
+
+    job_id: str
+    status: str  # queued | running | completed | failed | cancelled
+    stage: str | None = None
+    message: str | None = None
+    error_code: str | None = None
+    retryable: bool = False
 
 
 class AnalysisResultResponse(BaseModel):
@@ -248,6 +275,9 @@ class AnalysisResultResponse(BaseModel):
     story_beats: list[StoryBeatOut]
     cut_proposals: list[CutProposalOut]
     editorial_captions: list[EditorialCaptionOut]
+    # None for analyses made before provenance was recorded.
+    provenance: AnalysisProvenance | None = None
+    story: StoryStatusOut | None = None
     language_detected: str | None
     language_confidence: float | None
 

@@ -64,3 +64,8 @@ check_untyped_defs = true
 [[tool.mypy.overrides]]
 module = ["celery", "celery.*"]  # no type stubs published
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Optional "ai" extra: installed in the worker image, not needed to type-check the API.
+module = ["faster_whisper", "faster_whisper.*", "numpy", "numpy.*"]
+ignore_missing_imports = true

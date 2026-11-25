@@ -82,8 +82,10 @@ class JobStatus(enum.StrEnum):
 
 # Failures that retrying cannot fix: the file itself is unusable.
 PERMANENT_ERROR_CODES = frozenset(
-    {"INVALID_MEDIA", "TOO_LARGE", "TOO_LONG", "NO_VIDEO", "NO_DURATION", "UPLOAD_MISSING"}
-)
+    {"INVALID_MEDIA", "TOO_LARGE", "TOO_LONG", "NO_VIDEO", "NO_DURATION", "UPLOAD_MISSING",
+     # AI provider not set up on this server: retrying cannot help until an operator fixes it.
+     "AI_NOT_CONFIGURED", "AI_MODEL_MISSING"}
+)  # fmt: skip
 
 
 class CaptionType(enum.StrEnum):
@@ -246,6 +248,8 @@ class Job(Base):
     # Safe user-facing message; never include stack traces or secrets
     message: Mapped[str | None] = mapped_column(String(500))
     error_code: Mapped[str | None] = mapped_column(String(100))
+    # Provenance of a completed analysis: providers, models, demo flag (see workers/tasks.py).
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     retry_count: Mapped[int] = mapped_column(Integer, default=0)
     max_retries: Mapped[int] = mapped_column(Integer, default=3)
     celery_task_id: Mapped[str | None] = mapped_column(String(200))
@@ -264,7 +268,7 @@ class Job(Base):
         """Failed for a fixable reason, of a type that can re-run, with retries left."""
         return (
             self.status == JobStatus.failed
-            and self.job_type in (JobType.media_validate, JobType.transcribe)
+            and self.job_type in (JobType.media_validate, JobType.transcribe, JobType.story_analyse)
             and self.error_code not in PERMANENT_ERROR_CODES
             and self.retry_count < self.max_retries
         )
@@ -319,6 +323,8 @@ class StoryBeat(Base):
     visual_query_terms: Mapped[list] = mapped_column(JSON, default=list)
     visual_query_rationale: Mapped[str | None] = mapped_column(Text)
     confidence: Mapped[float | None] = mapped_column(Float)
+    # hook | context | key_point | example | transition | conclusion | call_to_action | tangent
+    role: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     project: Mapped[Project] = relationship("Project", back_populates="story_beats")
 
