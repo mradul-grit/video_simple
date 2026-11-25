@@ -425,3 +425,206 @@ AI is still 2 and the editing experience still 2.
 1. Fix the deletion-during-render leak (small, privacy).
 2. Confirm CI with a read-only token.
 3. Start the functional Android video editor milestone (§0 of the next spec).
+
+---
+
+## 12. Feature-completion matrix (product directive, audited 2026-11-18)
+
+**States:** `NI` not implemented · `PI` partially implemented · `IM` implemented · `TE` tested (automated test asserts it)
+· `E2E` end-to-end verified (real device or live stack, evidence recorded). Mock, `[DEMO]` and placeholder output never
+counts above `PI`. A row is only as high as the evidence in the right-hand column.
+
+### 1. Editing engine
+
+| Feature | State | Evidence / gap |
+|---|---|---|
+| Import video from device | PI | System file picker + signed upload works; E2E replaced the picker with a downloaded clip, so the real picker is unverified. No audio-only import, no gallery-specific source. |
+| Multiple clips / tracks | PI | Manifest schema and renderer accept several source ranges and sources; the app handles one clip per project. No multi-track UI. |
+| Trim (cut handles) | TE | Handle drag incl. sub-slop drags, nudge, clamping: `editor_test.dart`. Seen working on device in the 2026-11-18 run (screenshot 10) but that run failed later, so not counted as E2E. |
+| Split / merge / reorder / delete clips | NI | |
+| Frame-accurate seek and edit | NI | 0.1 s timeline resolution; `video_player` seeks in ms. |
+| Crop / resize / rotate / aspect conversion | NI | Renderer letterboxes everything to 1080x1920; schema pins that size. |
+| Overlay image / video / text | NI | Renderer: "visual overlays/cutaways NOT implemented". Only captions are drawn. |
+| Picture-in-picture, cutaways | NI | Schema and DB fields exist; no renderer, no UI. |
+| Transitions, animation | NI | |
+| Timeline zoom, snapping | NI | Handles exist (see Trim). |
+| Undo / redo | TE | Cuts, captions, style; bounded history: `editor_doc_test.dart`, `editor_test.dart`. |
+| Non-destructive editing | TE | Original and AI text never overwritten; caption edit stored separately (`test_captions.py`). |
+| Autosave, recovery after reopening the editor | E2E | Fixed the stale-cache bug (editor owns its analysis copy); regression test; Android E2E 2026-11-19 exit 0, screenshot `12_reopened_with_edits`. App-restart recovery (process kill) not yet tested on device. |
+
+### 2. Speech and story intelligence
+
+| Feature | State | Evidence / gap |
+|---|---|---|
+| Speech-to-text with timestamps | E2E (API, not device) | `app/ai/transcription.py`; worker image has faster-whisper 1.2.1; models on D:. Benchmarked: small 5.74% WER, RTF 0.64 (see benchmarks). FFmpeg decode replaces PyAV (PyAV 19 broke faster-whisper). Confidence now 0..1. Live stack 2026-11-19: 137.7 s of real speech (303 words) -> 24 segments, 300 word timestamps, **WER 5.61%**, 115 s; provenance real (`is_demo=false`). Whole analysis 17 min, of which story 15m17s. |
+| Speaker identification | NI | |
+| Silence / pause detection | E2E | Real ffmpeg `silencedetect` (`media/pauses.py`); 8 tests; found the 6-8 s silence on the emulator at M1. |
+| Filler-word detection | TE | Deterministic, from Whisper word timestamps (`app/ai/fillers.py`), clamped to neighbouring words; unit-tested. Whisper prompted to keep fillers; filler recall on real disfluent speech **not measured** (benchmark audio has none). |
+| Story moments, hooks, structure | TE (quality limited) | Replaceable provider (`app/ai/story.py`), segment-index output, validation, windows for long videos; Story tab in the editor. llama3.2:3b: hooks 3/3, conclusions 2/3, 6-9 min per transcript on CPU, removal list never used. |
+| Removal suggestions | PI | Cut proposals work end to end with pause data; AI-driven ones are mock. |
+| Original video and transcript preserved | TE | Privacy and deletion tests (`test_render_deletion.py`, `test_stabilization*.py`). |
+| Editorial captions + transcript | PI | Data model, API and UI tested; caption *content* is `[DEMO CAPTION]` unless a real LLM runs. |
+| Review / accept / reject suggestions | TE | Cuts and captions (API + widget tests). Transcript text is not editable. |
+
+### 3. Visual storytelling
+
+| Feature | State | Evidence / gap |
+|---|---|---|
+| B-roll search (Openverse) | PI | Backend endpoint + worker task + licence normalisation; never called live; no backend test file for it. |
+| Alternatives, timestamps, licence info | PI | Fields exist in DB/API. |
+| Mobile UI for suggestions | NI | No screen. |
+| Insert as full-screen / PiP, edit position and duration | NI | |
+| Local asset cache | NI | |
+| Relevance filtering ("no filler visuals") | NI | |
+
+### 4. Captions
+
+| Feature | State | Evidence / gap |
+|---|---|---|
+| Editable, linked to transcript segments | TE | API, ownership, validation, widget tests. |
+| Burned into export, safe zones, timing | E2E (backend) | Real 1080x1920 renders inspected: ffprobe, frame-exact timing on the frame grid, lossless diff (150/150 frames identical outside the caption band), pixel-width wrapping, safe zones. Android-to-export path still unverified. |
+| Fonts / colours / backgrounds | NI | One font (DejaVu Sans Bold), fixed white-on-translucent-black. |
+| Size / vertical position | TE | S/M/L and top/middle/bottom; manifest `scale` and `position.y`; clamped to the safe zone. |
+| Alignment, word highlight, animation | NI | |
+| Unicode / multilingual | PI | Latin with accents works. Devanagari and anything outside the font is **rejected with an error** (no glyphs); needs a Noto font in the worker image. |
+| Editor preview matches export (captions) | TE | One layout: same font file (SHA-256 identical), Dart port of the renderer layout, lines sent in the manifest and re-checked by the renderer. Golden test: 24 cases, identical lines and geometry, widths within 2 px. |
+
+### 5. Camera and effects
+
+| Feature | State | Evidence / gap |
+|---|---|---|
+| Colour correction (exposure, contrast, saturation) | PI | Renderer filter exists and is used by presets; no editor controls. |
+| Contextual zoom, camera movement, manual zoom | NI | |
+| Stabilisation | NI | |
+
+### 6. Audio
+
+| Feature | State | Evidence / gap |
+|---|---|---|
+| Noise reduction, voice clarity, loudness, limiter | TE | Renderer audio chain, `test_render.py`; UI exposes two presets. |
+| Background music, ducking, fades | NI | |
+| Compare original vs enhanced | NI | |
+| A/V sync | TE | Silent-source and cut tests keep audio length exact. |
+
+### 7. Export
+
+| Feature | State | Evidence / gap |
+|---|---|---|
+| 9:16 1080x1920 H.264/AAC | E2E | ffprobe of exports on emulator runs and live API runs. |
+| 16:9 and 1:1, social presets | NI | Only quality presets (preview/balanced/high). |
+| Progress, failure messages | TE | Polling, cancel-safe state machine. |
+| Failure recovery (resume/retry from UI) | PI | Job retry endpoint exists; no UI. |
+| Gallery save, share | NI | |
+| Preview of result before export | PI | In-editor preview skips cuts and shows captions; the real export can be played from Exports. |
+
+### 8-9. Product UX and architecture
+
+| Area | State | Evidence / gap |
+|---|---|---|
+| 360 dp layouts, no overflow | TE | Editor tested at 786 / 640 / 480 dp (caught and fixed a 39 px overflow); other screens only at 360 dp. |
+| Accessibility, memory, battery | NI | No audit, no profiling. |
+| Replaceable AI providers | TE | `app/ai` protocols + registry; unknown provider and provider failures are explicit job errors (`AI_*` codes), never demo output; provenance stored per analysis and shown in the app. 12 tests. |
+| Optional cloud processing with consent | NI | |
+| Secrets out of source | not re-audited | No keys in config defaults; full scan still to do. |
+
+### Test evidence on record (nothing below is inferred)
+
+| Suite | Last result | Notes |
+|---|---|---|
+| Backend full suite | 119/119 (2026-11-17) | Before caption work. |
+| Backend caption/render/manifest/deletion | 62/62 + ruff + mypy clean (2026-11-18) | |
+| Flutter | `editor_test`, `app_flow_test`, `editor_doc_test` 35/35, analyzer clean (2026-11-18) | Reopen regression test and its fix added after this run: **unrun**. |
+| Live caption export | 1080x1920 H.264/AAC, 240 frames, edited text visible | `C:\Temp\capqa\e2e` |
+| Android E2E, 2026-11-18 | **FAILED** (exit 1, 332 s) at draft recovery | Cut-drag, undo/redo, caption edit/show/style passed first; reopen showed stale captions. Server held the edits (checked via API). |
+
+### AI model benchmarks (2026-11-19, measured; raw results in `D:\storyforge\bench\results*`)
+
+Machine: Ryzen 5 3500U (4C/8T, AVX2), 13.9 GB RAM, Vega 8 (no CUDA; Ollama Vulkan off). CPU only.
+
+**Whisper** (faster-whisper 1.2.1, int8, 4 threads, beam 5, word timestamps; 524.8 s of LibriSpeech
+dev-clean, 1,150 reference words, one speaker; simple normaliser, numbers not spelled out):
+
+| Model | Disk | WER | Real-time factor | Peak RAM | Load |
+|---|---|---|---|---|---|
+| base | 148 MB | 7.57% | 0.40 (2.5x faster than real time) | 631 MB | 3.8 s |
+| small | 486 MB | 5.74% | 0.64 (1.6x) | 804 MB | 10.2 s |
+| large-v3-turbo | 1,622 MB | 3.13% | 2.08 (0.48x, slower than real time) | 1,640 MB | 34.7 s |
+
+Not yet measured: the product settings (filler prompt, VAD), noisy talking-head audio, Hindi/Hinglish.
+
+**Story analysis, Ollama llama3.2:3b** (Q4_K_M, ctx 8192, CPU; production `OllamaStoryAnalyser`,
+3 annotated transcripts x 2 runs):
+
+| Measure | Result |
+|---|---|
+| Latency per transcript (10-14 segments) | 340-565 s; output 1,134-1,239 tokens (~2-3 tokens/s) |
+| Memory | Runner peak working set 2,991 MB; host free RAM fell to 897 MB at load |
+| Valid JSON | 6/6 first time (schema-constrained), identical output across runs (seed fixed) |
+| Hook found | 3/3 |
+| Conclusion found | 2/3 (founder story's close labelled key_point) |
+| Off-topic found | 2/3 transcripts; missed the DIY cat aside and false start |
+| `remove` list used | 0/6: tangents only come back as beat roles, so **no removal cuts reach the user** |
+| Captions | Too many (one per step); some caption tangents; validator dropped 3-5 per run (numbers: transcript spells "one hundred", caption writes "100", so some drops are false positives) |
+
+Consequences found:
+- `ollama_timeout_seconds` defaults to 300 s, but every call took 340-565 s, so with product defaults
+  real story analysis on this machine **fails with AI_TIMEOUT**. Explicit failure, but unusable.
+- Story analysis is the slowest step by far and the first candidate for a GPU server or opt-in cloud provider.
+
+### Live real-AI run (API, 2026-11-19; `D:\storyforge\bench\e2e_speech\live_result.json`)
+- Transcript: WER 5.61%, confidences 0.78-0.99 (0..1 scale), language en p=1.0.
+- Story (llama3.2:3b): 14 beats with plausible roles; 12 captions, but most **copy a whole transcript sentence** rather than summarise (several over 10 words). Removal suggestions: none. Editorial caption quality is not acceptable yet.
+- Caption export geometry: boxes at rows 230-343, 360-473, 490-604 = line tops 248/378/508 minus 18 px padding, exactly `captionGeometry(scale: 1.25, y: 0.22, lines: 3)`. The renderer correctly **rejected** deliberately unsafe editor lines (a line ~1,000 px wide at size L) and used its own layout; the accept path is covered by unit tests only.
+- The device E2E still asserts `Demo mode`, so with real providers as the dev default it needs updating before the next device run.
+
+### Story analysis v2 (2026-11-19, same model llama3.2:3b, same 3 transcripts; `results_ollama_llama32_3b_v2.json`)
+Changes: compact schema (caption on the beat it summarises; off-topic beats become removal suggestions), context 4,096,
+caption validator accepts spelled-out numbers and rejects captions that copy their sentence.
+
+| | v1 | v2 |
+|---|---|---|
+| Time per transcript (CPU) | 416-565 s | 164-291 s (2.3x faster) |
+| Output tokens | 1,134-1,239 | 720-963 |
+| Removal suggestions reaching the user (recall) | 0 / 0 / 0 | 0.5 / 1.0 / 0.5; 0 wrong removals |
+| Captions on parts that should be cut | 0 / 1 / 2 | 0 / 0 / 0 |
+| Captions copying their sentence | 0-17% | 0% |
+| Hook found | 3/3 | 3/3 |
+| Conclusion found | 2/3 | 1/3 (regression) |
+| Runner memory | 2,991 MB peak | 2,790 MB |
+Alternative models (qwen2.5:3b, llama3.2:1b, cloud) are **not measured**: they need a download or a cloud account.
+
+### Reliability (2026-11-19)
+Transcript, word timestamps, pauses and filler cuts are saved by the analysis job; story analysis is a separate
+`story_analyse` job with its own status, explicit error and retry. A story failure can no longer remove a transcript
+(test `test_story_failure_keeps_the_transcript_and_is_retryable_on_its_own`; backend full suite 150/150). The editor
+shows story progress, the failure reason and a Retry button, and merges new results without touching user edits or
+undo history (widget test).
+
+### Unified edit decisions (2026-11-19)
+`mobile/lib/features/editor/edit_decisions.dart` is the one object the timeline, preview and export read (cuts, keep
+ranges, captions with line breaks, caption style, audio). Caption visibility in the preview now follows the renderer's
+rules (pieces per kept range, < 0.2 s fragments dropped, one caption at a time); the renderer's own test cases are
+replayed in `edit_decisions_test.dart`. Not yet covered: B-roll, effects, crop and aspect ratio (none implemented).
+### Media3 Transformer proof of concept (2026-11-21; `D:\storyforge\bench\poc`)
+Same edit for both: 10 s sync clip (flash + beep at 1/3/7/9 s), cuts keep [0-4] + [6-10], one caption at size L / top,
+lines `["Device export","matches the","server"]` computed once by `caption_layout.dart`.
+
+| | Media3 Transformer (API 35 emulator) | FFmpeg production renderer (worker) |
+|---|---|---|
+| Export ran | 3/3 runs ok, exit 0, emulator stayed healthy | ok |
+| Time | 48.7-66.9 s for 8 s of output (software `c2.android.avc.encoder`; emulator has no hardware encoder) | 8.05 s (`high` preset, laptop CPU) |
+| Output | 7.978 s, 533 KB (from the export result only) | 8.000 s, 240 frames, H.264 High 1080x1920 30 fps, AAC 48 kHz stereo, 68 KB |
+| Cut accuracy (flashes at 1/3/5/7 s) | **not measured: files lost** | 0 / 0 / 0 / 0 ms |
+| A/V offset | **not measured** | 3 / 8 / 19 / 3 ms = identical to the source (0 ms added) |
+| Caption rows (glyph extents) | **not measured** | 248-325, 378-439, 508-553 = geometry tops 248/378/508 |
+| Editor line breaks used by renderer | (drew them itself) | yes (`lines_accepted=True`), first live confirmation |
+| SSIM device vs server | **not measured** | |
+The device files were written to the app cache and deleted when `flutter drive` uninstalled the app. Fixed (debug-only
+Kotlin now copies each export to `Download/StoryForgePoc` via MediaStore); needs one approved re-run with a rebuild.
+### Known external blockers for the AI milestones
+
+- **Real transcription** needs a Whisper model download (small ~460 MB) into the worker and about 1-2 GB RAM while running.
+- **Real story analysis** needs an Ollama model. The configured `qwen3:8b` (~5 GB) will not run alongside Docker and the
+  emulator on a 13.9 GB machine that often has ~1.3 GB free; a smaller model must be chosen and its quality measured.
+- **Docker Desktop** has stopped three times; each restart loses the engine until relaunched.
+- **B-roll** needs outbound network (Openverse is keyless); Pexels/Pixabay need keys that are not set.
