@@ -14,7 +14,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY pyproject.toml ./
 COPY app ./app
-RUN pip install --upgrade pip && pip install -e ".[dev]"
+# Optional dependency groups. The worker adds "ai" (faster-whisper); the API does not need it.
+ARG EXTRAS=dev
+RUN pip install --upgrade pip && pip install -e ".[${EXTRAS}]"
 
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
