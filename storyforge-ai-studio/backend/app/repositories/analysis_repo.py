@@ -298,3 +298,23 @@ def get_visual_suggestion(
         VisualSuggestion.project_id == project_id,
     )
     return db.scalar(stmt)
+
+
+def get_editorial_caption(db: Session, caption_id: str, project_id: str) -> EditorialCaption | None:
+    stmt = select(EditorialCaption).where(
+        EditorialCaption.id == caption_id, EditorialCaption.project_id == project_id
+    )
+    return db.scalar(stmt)
+
+
+def edit_caption(
+    db: Session, caption: EditorialCaption, *, text: str | None, accepted: bool | None
+) -> EditorialCaption:
+    """Non-destructive: `text` (the AI suggestion) is never overwritten. Saving the original
+    text again clears the user's edit."""
+    if text is not None:
+        caption.edited_text = None if text == caption.text else text
+    if accepted is not None:
+        caption.accepted = accepted
+    db.flush()
+    return caption

@@ -2,8 +2,9 @@
 
 Implemented: source cuts (concatenated in manifest order), 9:16 scale/pad,
 colour adjustments, audio filters (high-pass, denoise, loudness, limiter),
-guaranteed audio track (silence is synthesised for sources without audio).
-NOT implemented yet: visual overlays/cutaways, caption burn-in, motion.
+guaranteed audio track (silence is synthesised for sources without audio),
+editorial caption burn-in in the safe zone (see app/services/captions.py).
+NOT implemented yet: visual overlays/cutaways, motion.
 
 SECURITY
 - argv arrays only, never a shell. Every number placed in a filtergraph is formatted
@@ -20,10 +21,12 @@ import logging
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from app.services import captions as caption_layout
 
 logger = logging.getLogger(__name__)
 
@@ -109,8 +112,13 @@ def build_command(
     sources: Mapping[str, SourceMedia],
     output_path: Path,
     preset: str,
+    captions: Sequence[caption_layout.RenderedCaption] = (),
 ) -> list[str]:
-    """Return the ffmpeg argv for *manifest*. Pure function, unit-testable."""
+    """Return the ffmpeg argv for *manifest*. Pure function, unit-testable.
+
+    Caption filters reference relative files (cap*.txt, font.ttf): run FFmpeg with the
+    render temp dir as its working directory (render_manifest does).
+    """
     items = video_items(manifest)
     if not items:
         raise RenderError("The edit has no video to render.")
@@ -164,7 +172,8 @@ def build_command(
     graph.append(f"{''.join(labels)}concat=n={len(items)}:v=1:a=1[vcat][acat]")
     af = audio_filter(manifest.get("audio_adjustments"))
     graph.append(f"[acat]{af if af else 'anull'}[aout]")
-    graph.append("[vcat]null[vout]")
+    chain = caption_layout.drawtext_chain(captions, fps)
+    graph.append(f"[vcat]{chain if chain else 'null'}[vout]")
 
     cmd += ["-filter_complex", ";".join(graph), "-map", "[vout]", "-map", "[aout]"]
     cmd += [
@@ -227,11 +236,25 @@ def render_manifest(
     try:
         output = tmpdir / "output.mp4"
         notify(15, "building")
-        cmd = build_command(manifest_json, sources, output, preset)
+        captions: list[caption_layout.RenderedCaption] = []
+        if caption_layout.caption_items(manifest_json):
+            try:
+                font = caption_layout.resolve_font()
+                metrics = caption_layout.font_metrics(str(font))
+                captions = caption_layout.layout(manifest_json, video_items(manifest_json), metrics)
+                caption_layout.write_inputs(tmpdir, captions, font)
+            except caption_layout.CaptionFontError as exc:
+                raise RenderError(str(exc)) from exc
+        cmd = build_command(manifest_json, sources, output, preset, captions)
         notify(25, "rendering")
         try:
             result = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=timeout_seconds, check=False
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout_seconds,
+                check=False,
+                cwd=tmpdir,  # caption filters use relative filenames
             )
         except subprocess.TimeoutExpired as exc:
             raise RenderError("The render took too long and was stopped.") from exc

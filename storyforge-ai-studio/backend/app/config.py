@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     default_media_retention_days: int = 7
     max_concurrent_jobs_per_user: int = 1
     ffprobe_timeout_seconds: int = 60
+    # TTF used to burn in captions; empty = first installed of captions.FONT_CANDIDATES
+    caption_font_path: str = ""
 
     # Rate limiting (fixed window). Backend: redis (shared) or memory (tests, single process).
     rate_limit_enabled: bool = True

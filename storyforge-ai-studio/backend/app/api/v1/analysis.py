@@ -10,6 +10,7 @@ from app.db.models import JobStatus, JobType
 from app.domain.schemas import (
     AnalysisEnqueueRequest,
     AnalysisResultResponse,
+    CaptionEditRequest,
     CutProposalOut,
     CutProposalReviewRequest,
     EditorialCaptionOut,
@@ -18,7 +19,9 @@ from app.domain.schemas import (
     TranscriptSegmentOut,
 )
 from app.repositories.analysis_repo import (
+    edit_caption,
     get_cut_proposal,
+    get_editorial_caption,
     list_cut_proposals,
     list_editorial_captions,
     list_story_beats,
@@ -172,3 +175,33 @@ def review_cut(
     db.commit()
     db.refresh(cut)
     return CutProposalOut.model_validate(cut)
+
+
+@router.patch("/captions/{caption_id}", response_model=EditorialCaptionOut)
+def edit_caption_endpoint(
+    project_id: str,
+    caption_id: str,
+    body: CaptionEditRequest,
+    current_user: CurrentUser,
+    db: DbSession,
+) -> EditorialCaptionOut:
+    """Edit a key-point caption's wording and/or whether it is shown in the export."""
+    _assert_project(db, project_id, current_user.id)
+    caption = get_editorial_caption(db, caption_id, project_id)
+    if caption is None:
+        raise HTTPException(404, "Caption not found")
+    text = None
+    if body.text is not None:
+        text = " ".join(body.text.split())  # collapse whitespace and line breaks
+        if not text:
+            raise HTTPException(422, "Caption text can't be empty.")
+    if text is None and body.accepted is None:
+        raise HTTPException(422, "Nothing to change.")
+    if body.accepted and not caption.transcript_segment_ids:
+        raise HTTPException(
+            409, "This caption isn't linked to the transcript, so it can't be shown."
+        )
+    edit_caption(db, caption, text=text, accepted=body.accepted)
+    db.commit()
+    db.refresh(caption)
+    return EditorialCaptionOut.model_validate(caption)

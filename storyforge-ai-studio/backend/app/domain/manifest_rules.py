@@ -18,6 +18,8 @@ from typing import Any
 
 import jsonschema
 
+from app.services.captions import MAX_CAPTION_CHARS
+
 SCHEMA_FILENAME = "EDIT_MANIFEST.schema.json"
 
 
@@ -107,6 +109,10 @@ def validate_semantics(
                     errors.append(f"{loc}: cites unknown transcript segment ids")
                 if not (item.get("text") or "").strip():
                     errors.append(f"{loc}: editorial caption text is empty")
+                if len(item.get("text") or "") > MAX_CAPTION_CHARS:
+                    errors.append(
+                        f"{loc}: editorial caption text is longer than {MAX_CAPTION_CHARS}"
+                    )
 
             if ttype == "visual":
                 if not item.get("asset_id") and not item.get("source_media_id"):

@@ -257,6 +257,13 @@ class AnalysisResultResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class CaptionEditRequest(BaseModel):
+    """Edit an editorial caption. The AI's original text is kept; transcript links never change."""
+
+    text: str | None = Field(default=None, max_length=120)
+    accepted: bool | None = None  # True = show in the exported video
+
+
 class CutProposalReviewRequest(BaseModel):
     accepted: bool
     start_seconds: float | None = None  # allow user to adjust handles
