@@ -35,7 +35,14 @@ services:
       DATABASE_URL: postgresql+psycopg://storyforge:storyforge_dev_only@postgres:5432/storyforge
       REDIS_URL: redis://redis:6379/0
       LOCAL_STORAGE_ROOT: /app/media_data
+      MANIFEST_SCHEMA_PATH: /schema/EDIT_MANIFEST.schema.json
       OLLAMA_BASE_URL: http://host.docker.internal:11434
+      # Real AI providers (see app/ai). Set both to "mock" for labelled demo data instead.
+      TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-faster_whisper}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_CPU_THREADS: ${WHISPER_CPU_THREADS:-4}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:3b}
       COMFYUI_BASE_URL: http://host.docker.internal:8188
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -43,28 +50,45 @@ services:
       - "8000:8000"
     volumes:
       - ./backend:/app
+      - ./EDIT_MANIFEST.schema.json:/schema/EDIT_MANIFEST.schema.json:ro
       - media_data:/app/media_data
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
 
   worker:
     build:
       context: ./backend
+      args:
+        EXTRAS: dev,ai
     environment:
       DATABASE_URL: postgresql+psycopg://storyforge:storyforge_dev_only@postgres:5432/storyforge
       REDIS_URL: redis://redis:6379/0
       LOCAL_STORAGE_ROOT: /app/media_data
+      MANIFEST_SCHEMA_PATH: /schema/EDIT_MANIFEST.schema.json
       OLLAMA_BASE_URL: http://host.docker.internal:11434
+      # Real AI providers (see app/ai). Set both to "mock" for labelled demo data instead.
+      TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-faster_whisper}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_CPU_THREADS: ${WHISPER_CPU_THREADS:-4}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:3b}
       COMFYUI_BASE_URL: http://host.docker.internal:8188
+      # Whisper models live outside the image so rebuilds never re-download them.
+      WHISPER_MODEL_DIR: /models/whisper
+      # CPU-only dev laptops need 6-9 min per minute of speech for story analysis (measured).
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-1500}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./backend:/app
+      - ./EDIT_MANIFEST.schema.json:/schema/EDIT_MANIFEST.schema.json:ro
       - media_data:/app/media_data
+      # Persistent model store on the host (override with STORYFORGE_MODELS_DIR).
+      - ${STORYFORGE_MODELS_DIR:-D:/storyforge/models}:/models
     depends_on:
       postgres:
         condition: service_healthy

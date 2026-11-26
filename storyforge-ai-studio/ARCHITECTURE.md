@@ -95,3 +95,62 @@ See `API_CONTRACT.md`. Version all routes under `/api/v1`. Use OpenAPI, request 
 
 ## Architecture decisions requiring verification
 Before adding or upgrading dependencies, check official current docs, release activity, compatibility, security advisories, supported platform and licensing. Record dependency versions and why they were chosen.
+
+## Android-first media and AI architecture (assessed 2026-11-19)
+
+Priority: the best output and experience on Android phones. Developer-machine limits never cap the product.
+
+### Media engine: current state and Media3 plan
+- **Preview already runs on Media3.** `video_player_android` 2.8.15 is built on `androidx.media3:media3-exoplayer`
+  1.5.1 (hardware decoding via MediaCodec). No preview rewrite is needed.
+- **App toolchain:** minSdk 23, AGP 8.7.0, Kotlin 1.8.22, Java 11. Media3 Transformer 1.5.x needs minSdk 21, so it can
+  be added at the *same* Media3 version as the player without a version conflict. **Not added yet: needs approval.**
+- **Export today:** the server (FFmpeg) renders every export. It is reliable and verified (ffprobe, frame checks) but
+  needs a reachable server and uploads.
+- **Planned on-device export (Media3 Transformer, behind a Kotlin platform channel):** trims and concatenation
+  (`EditedMediaItemSequence`), 9:16/16:9/1:1 via `Presentation`, caption burn-in via `OverlayEffect` with bitmaps
+  rendered from the shared caption layout, hardware H.264/HEVC encoders chosen from `MediaCodecList`. FFmpeg stays on
+  the server for what Transformer does not cover (loudness normalisation, denoise filters, complex audio graphs) and
+  as the reference renderer.
+- **Migration steps, each measured before the next:**
+  1. Capability probe (codecs, max resolution, memory class, thermal status) behind a platform channel; record results
+     on the emulator and real devices.
+  2. Transformer export of the *same manifest* (cuts + captions only) side by side with the server export; compare
+     ffprobe, frame-exact caption timing and caption pixel position. Ship only if they match.
+  3. Make device export the default when the probe says the device can; fall back to the server otherwise.
+
+### One editing decision model
+- The **edit manifest** (EDIT_MANIFEST.schema.json) is the single decision record: cuts, caption text, timing,
+  position, size and *line breaks*, audio settings; later B-roll, effects and crop.
+- The preview and every renderer read the same decisions. Caption line breaks are computed once on the device with the
+  same font file the renderer uses (`mobile/lib/features/editor/caption_layout.dart`, a port of
+  `backend/app/services/captions.py`) and sent as `lines`; the renderer re-checks widths with its own metrics and
+  falls back to its own layout only if a line is unsafe. A golden test generated from the Python code keeps the two
+  ports identical.
+- Next: the preview reads cuts and captions from the built manifest itself rather than from editor state, so a
+  manifest bug shows up in the preview.
+
+### Hybrid AI (measured; see PROJECT_AUDIT_AND_ROADMAP.md §12)
+- **Transcription:** local faster-whisper `small` (int8, 5.7% WER, faster than real time, <1 GB) as the offline and
+  private default; `large-v3-turbo` (3.1% WER) when a fast CPU or GPU is available. A cloud provider can be added
+  behind the same interface, with consent, once its accuracy is measured on the same suite.
+- **Story understanding:** local llama3.2:3b finds hooks reliably but is too slow on a laptop CPU (6-9 min per minute
+  of speech) and under-uses removals. This is the step to move to a GPU server or an opt-in cloud model first.
+- **Rules:** providers declare `runs` (local, cloud or demo); results carry provenance; failures are explicit errors;
+  cloud use needs per-project consent and a cost cap (not built yet).
+
+### Adaptive device tiers (planned; probe first)
+| Tier | Detected by | Preview | Export | AI |
+|---|---|---|---|---|
+| Entry | low-RAM flag, memory class < 256 MB, no HEVC encoder | 540p proxy | server render | server |
+| Mid | 4-6 GB, hardware H.264 encode at 1080p | 720p proxy | device (Transformer) or server | server |
+| Flagship | 8 GB+, HEVC/10-bit encode, cool thermal state | full resolution | device | server; on-device Whisper later |
+Export quality is never lowered to make the preview smooth: proxies affect the preview only. Thermal status above
+"moderate" pauses device export and offers the server.
+
+### Evaluation suite
+Scripts under `D:\storyforge\bench` today, to be moved into the repo (`eval/`) once stable:
+Whisper WER, real-time factor and peak RAM; story analysis against annotated transcripts; caption layout golden test
+(in the app's test suite). Still to build: timestamp alignment (word boundary error), noisy talking-head and Hindi
+clips, A/V sync and frame stability on exports, battery and thermal on physical phones. No physical Android device
+has been connected yet; all device results so far are from the API 35 emulator.
