@@ -32,12 +32,16 @@ class ProviderInfo:
         return {**asdict(self), "is_demo": self.is_demo}
 
 
-# Error codes stored on the job. AI_NOT_CONFIGURED and AI_MODEL_MISSING need an operator fix,
-# so they are permanent (see app.db.models.PERMANENT_ERROR_CODES); the rest can be retried.
+# Error codes stored on the job. AI_NOT_CONFIGURED and AI_MODEL_MISSING need an operator fix and
+# AI_UNSUPPORTED_LANGUAGE a different project setting, so they are permanent (see
+# app.db.models.PERMANENT_ERROR_CODES); the rest can be retried.
 ErrorCode = Literal[
-    "AI_NOT_CONFIGURED", "AI_MODEL_MISSING", "AI_UNAVAILABLE", "AI_TIMEOUT", "AI_INVALID_OUTPUT",
-    "AI_FAILED",
+    "AI_NOT_CONFIGURED", "AI_MODEL_MISSING", "AI_UNSUPPORTED_LANGUAGE", "AI_UNAVAILABLE",
+    "AI_TIMEOUT", "AI_INVALID_OUTPUT", "AI_FAILED",
 ]  # fmt: skip
+PERMANENT_AI_ERRORS = frozenset(
+    {"AI_NOT_CONFIGURED", "AI_MODEL_MISSING", "AI_UNSUPPORTED_LANGUAGE"}
+)
 
 
 class ProviderError(RuntimeError):
@@ -51,7 +55,7 @@ class ProviderError(RuntimeError):
 
     @property
     def retryable(self) -> bool:
-        return self.code not in ("AI_NOT_CONFIGURED", "AI_MODEL_MISSING")
+        return self.code not in PERMANENT_AI_ERRORS
 
 
 class Word(TypedDict):
