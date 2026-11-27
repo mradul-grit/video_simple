@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'api_client.dart';
 import 'config.dart';
 import 'models.dart';
+import 'server_address.dart';
 
 /// Stores the session token in the platform keystore (Android Keystore / iOS Keychain).
 abstract interface class TokenStore {
@@ -24,7 +25,27 @@ class SecureTokenStore implements TokenStore {
   Future<void> clear() => _storage.delete(key: _key);
 }
 
-final apiBaseUrlProvider = Provider<String>((ref) => AppConfig.apiBaseUrl);
+final serverAddressStoreProvider = Provider<ServerAddressStore>((ref) => PrefsServerAddressStore());
+
+/// The address saved on this device when the app started (main.dart reads it first).
+final savedServerAddressProvider = Provider<String?>((ref) => null);
+
+/// The server the app talks to: the user's choice, else the build's default.
+class ServerAddressController extends Notifier<String> {
+  @override
+  String build() => ref.watch(savedServerAddressProvider) ?? AppConfig.apiBaseUrl;
+
+  /// Use [address] (already normalised), or null for the build's default. Saved on the device.
+  Future<void> change(String? address) async {
+    final custom = address == null || address == AppConfig.apiBaseUrl ? null : address;
+    await ref.read(serverAddressStoreProvider).write(custom);
+    state = custom ?? AppConfig.apiBaseUrl;
+  }
+}
+
+final serverAddressProvider = NotifierProvider<ServerAddressController, String>(ServerAddressController.new);
+
+final apiBaseUrlProvider = Provider<String>((ref) => ref.watch(serverAddressProvider));
 final apiProvider = Provider<StoryForgeApi>((ref) => DioStoryForgeApi(baseUrl: ref.watch(apiBaseUrlProvider)));
 
 /// Off in widget tests, where the native video plugin is not available.

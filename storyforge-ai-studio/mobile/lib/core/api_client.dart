@@ -3,16 +3,21 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import 'config.dart';
 import 'models.dart';
+import 'server_address.dart';
 
 /// User-safe API error. [message] is suitable to show on screen.
 class ApiException implements Exception {
-  ApiException(this.message, {this.statusCode});
+  ApiException(this.message, {this.statusCode, this.isConnection = false});
 
   final String message;
   final int? statusCode;
+
+  /// No HTTP answer at all: server not running, wrong address, or no network.
+  final bool isConnection;
 
   bool get isUnauthorized => statusCode == 401;
   bool get isConflict => statusCode == 409;
@@ -108,10 +113,19 @@ class DioStoryForgeApi implements StoryForgeApi {
     }
   }
 
-  static ApiException _toApiException(DioException e) {
+  ApiException _toApiException(DioException e) {
     final status = e.response?.statusCode;
     if (status == null) {
-      return ApiException("Can't reach the StoryForge server. Check your connection and try again.");
+      final reason = connectionFailureReason(e);
+      if (kDebugMode) {
+        // Scheme, host and path only: signed storage URLs carry their token in the query.
+        final u = e.requestOptions.uri;
+        debugPrint(
+          'StoryForge API unreachable: ${e.requestOptions.method} ${u.scheme}://${u.authority}${u.path} '
+          '-> ${e.type.name}: ${e.error}',
+        );
+      }
+      return ApiException(unreachableMessage(_base, reason), isConnection: true);
     }
     final data = e.response?.data;
     String? detail;

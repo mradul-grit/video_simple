@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme.dart';
 import '../../core/providers.dart';
 import '../../shared/widgets.dart';
+import 'server_address_dialog.dart';
 
 /// Development sign-in. Real accounts (Supabase Auth or Cognito) arrive in Spec 06;
 /// the server refuses this endpoint outside APP_ENV=development.
@@ -39,6 +40,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// The API client and system info follow the address, so the screen reconnects by itself.
+  Future<void> _changeServer() async {
+    final server = ref.read(serverAddressProvider.notifier);
+    final choice = await askServerAddress(context, current: ref.read(serverAddressProvider));
+    if (choice == null) return;
+    setState(() => _error = null);
+    await server.change(choice.address);
   }
 
   @override
@@ -121,6 +131,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         PrimaryButton(label: 'Continue', onPressed: _submit, busy: _busy),
                       ],
                     },
+                    const SizedBox(height: SfSpace.lg),
+                    _ServerRow(address: ref.watch(serverAddressProvider), onChange: _changeServer),
                   ],
                 ),
               ),
@@ -128,6 +140,34 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The server this app is talking to, with a way to change it.
+class _ServerRow extends StatelessWidget {
+  const _ServerRow({required this.address, required this.onChange});
+  final String address;
+  final VoidCallback onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Row(
+      children: [
+        const Icon(Icons.dns_outlined, size: 20, color: SfColors.textSecondary),
+        const SizedBox(width: SfSpace.sm),
+        Expanded(
+          child: Text(
+            'Server: $address',
+            key: const Key('server-address'),
+            style: t.bodyMedium,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        TextButton(onPressed: onChange, child: const Text('Change server')),
+      ],
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/theme.dart';
+import '../core/api_client.dart';
 
 /// Full-area loading state with a short label (screen readers announce it).
 class LoadingView extends StatelessWidget {
@@ -96,7 +97,8 @@ class ErrorView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MessageView(
     icon: Icons.cloud_off_rounded,
-    title: "Couldn't load this",
+    title:
+        error is ApiException && (error as ApiException).isConnection ? "Can't reach the server" : "Couldn't load this",
     message: error.toString(),
     actionLabel: onRetry == null ? null : 'Try again',
     onAction: onRetry,
