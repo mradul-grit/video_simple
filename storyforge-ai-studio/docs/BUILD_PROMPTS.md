@@ -12,7 +12,7 @@ Rules: `.kiro/steering/build-mode.md`. Architecture: `docs/ARCHITECTURE_V2.md`.
 | A3 | Architecture v2 doc + steering update | done | |
 | B1 | Native media engine plugin (probe, audio, thumbnails) | done | |
 | B2 | Drift store + multi-clip import | done (real picker UX: owner to try) | |
-| B3 | Render plan (manifest v2) in Dart | todo | |
+| B3 | Render plan (manifest v2) in Dart | done | |
 | B4 | On-device preview and export | todo | |
 | B5 | Save to gallery and share | todo | |
 | B6 | Audio-only analysis API | todo | |
