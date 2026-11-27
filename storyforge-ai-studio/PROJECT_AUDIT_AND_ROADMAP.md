@@ -628,3 +628,15 @@ Kotlin now copies each export to `Download/StoryForgePoc` via MediaStore); needs
   emulator on a 13.9 GB machine that often has ~1.3 GB free; a smaller model must be chosen and its quality measured.
 - **Docker Desktop** has stopped three times; each restart loses the engine until relaunched.
 - **B-roll** needs outbound network (Openverse is keyless); Pexels/Pixabay need keys that are not set.
+
+### Open issues found on the Samsung Z Flip 4 (2026-11-26; not fixed)
+- **Poor Hindi and mixed-speech transcription.** Two phone uploads with language set to *Detect automatically* came back
+  unusable from Whisper `small` (int8, CPU): "Hi" (30 s) as repeated "ॐ ॐ ॐ ..." in two segments, and "3rd" (8 s) as one
+  line of garbled Devanagari. Story analysis on such text cannot be useful. Unknown whether the cause is the audio
+  (music, chanting, noise), language detection on short clips, or the model size; needs the clips reviewed and a
+  measured comparison (forced `hi`, `large-v3-turbo`, VAD settings) before any change. Not a language-code bug:
+  that one (`en-IN` rejected by Whisper) was fixed separately.
+- **Devanagari captions cannot be drawn.** The renderer and the app preview use DejaVu Sans Bold, which has no Devanagari
+  glyphs, so the caption layout rejects such text with an error instead of rendering blank boxes. Hindi captions need
+  a font with Devanagari (and conjunct shaping in FFmpeg drawtext, which needs a HarfBuzz-enabled build), bundled in
+  both the worker and the app with its license recorded in THIRD_PARTY_NOTICES.md.
