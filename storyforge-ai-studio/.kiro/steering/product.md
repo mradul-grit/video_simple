@@ -3,12 +3,16 @@ inclusion: always
 ---
 # Product steering
 
-- Product: StoryForge AI Studio, a story-aware talking-head-to-short-video editor.
-- Primary customer: educators, trainers and professional explainers.
-- Signature differentiator: timestamped, contextual, editable visual suggestions aligned to the speaker's story.
-- Core promise: user tells the story; AI proposes an edit; user approves; application exports a polished vertical video.
-- Original media is immutable. All edits live in a versioned edit manifest.
-- Separate verbatim transcript/accessibility captions from concise editorial captions.
-- Every caption must be grounded in transcript spans; every visual asset must retain license/creator/source metadata.
-- User approval is required for cuts, editorial captions and visual placement. Automation intensity is configurable.
-- Do not add scope simply because it is technically interesting. Protect MVP focus.
+- Product: StoryForge AI Studio, a minimal mobile editor for sit-down talking videos.
+- Core flow: import 2-3 clips -> auto-join -> AI suggestions -> toggles -> export -> save/share.
+- Features: suggested cuts (silences with a Pace slider, fillers, retakes, off-topic), word-by-word subtitles,
+  key-point captions, suggested images, background music with ducking, light presets (Auto, Ring light, Soft light),
+  voice clarity (Off/Clean/Studio), auto-zoom, face-centred 9:16 reframing.
+- Primary customers: educators, trainers, explainers and creators who talk to camera, including Hindi and Hinglish speakers.
+- Original media is immutable. All edits are non-destructive.
+- User control: every feature has a category switch and per-item switches; the preview updates immediately.
+  Low-risk items start on; taste-dependent items (images, captions, music, retakes, off-topic) start as suggestions.
+- Separate verbatim subtitles from short editorial captions. Captions must be grounded in the transcript.
+- Every image and music asset keeps licence, creator and source metadata.
+- No fake AI results: a failed provider shows a failure, never demo output.
+- Keep the UI minimal. Do not add scope just because it is technically interesting.

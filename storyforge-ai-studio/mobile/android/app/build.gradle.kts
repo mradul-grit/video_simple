@@ -7,16 +7,13 @@ plugins {
 
 android {
     namespace = "dev.storyforge.storyforge_mobile"
-    compileSdk = flutter.compileSdkVersion
+    // Google Play requires target API 36 since 2026-08-31.
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
-    }
-
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     defaultConfig {
@@ -26,7 +23,7 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // flutter_secure_storage 10 requires API 23 (Android 6.0).
         minSdk = maxOf(flutter.minSdkVersion, 23)
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -40,15 +37,12 @@ android {
     }
 }
 
-flutter {
-    source = "../.."
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
 }
 
-dependencies {
-    // Media3 Transformer proof of concept (on-device export). Debug builds only: the
-    // implementation is in src/debug, profile/release get a no-op stub, so release is unchanged.
-    // 1.5.1 = the Media3 version video_player_android already uses (no version conflict).
-    debugImplementation("androidx.media3:media3-transformer:1.5.1")
-    debugImplementation("androidx.media3:media3-effect:1.5.1")
-    debugImplementation("androidx.media3:media3-common:1.5.1")
+flutter {
+    source = "../.."
 }
