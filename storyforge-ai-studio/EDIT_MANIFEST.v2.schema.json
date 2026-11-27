@@ -52,7 +52,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "uri", "duration_s", "width", "height", "rotation", "fps", "has_audio"],
+        "required": ["id", "uri", "duration_s", "width", "height", "rotation", "fps", "has_audio", "is_hdr"],
         "properties": {
           "id": {"type": "string"},
           "uri": {"type": "string"},
@@ -61,7 +61,8 @@
           "height": {"type": "integer", "minimum": 1},
           "rotation": {"enum": [0, 90, 180, 270]},
           "fps": {"type": "number", "exclusiveMinimum": 0},
-          "has_audio": {"type": "boolean"}
+          "has_audio": {"type": "boolean"},
+          "is_hdr": {"type": "boolean"}
         }
       }
     },

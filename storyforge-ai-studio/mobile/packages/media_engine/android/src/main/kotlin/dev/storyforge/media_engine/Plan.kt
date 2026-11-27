@@ -1,0 +1,119 @@
+package dev.storyforge.media_engine
+
+import org.json.JSONObject
+import kotlin.math.roundToLong
+
+/** The parts of the render plan (EDIT_MANIFEST.v2.schema.json) the engine executes. */
+internal data class PlanSource(
+    val id: String,
+    val uri: String,
+    val durationUs: Long,
+    val width: Int,
+    val height: Int,
+    val rotation: Int,
+    val fps: Double,
+    val hasAudio: Boolean,
+    val isHdr: Boolean,
+) {
+    val displayWidth get() = if (rotation % 180 == 90) height else width
+    val displayHeight get() = if (rotation % 180 == 90) width else height
+}
+
+internal data class PlanCrop(val x: Double, val y: Double, val w: Double, val h: Double) {
+    val isFull get() = x <= 0.0005 && y <= 0.0005 && w >= 0.9995 && h >= 0.9995
+}
+
+internal data class PlanSegment(
+    val id: String,
+    val clipId: String,
+    val srcStartMs: Long,
+    val srcEndMs: Long,
+    val crop: PlanCrop,
+)
+
+/** Where a clip's voice comes from: its own audio or a cleaned file aligned with the clip. */
+internal data class VoiceSource(val path: String?)
+
+internal data class Plan(
+    val width: Int,
+    val height: Int,
+    val fps: Double,
+    val durationMs: Long,
+    val sources: Map<String, PlanSource>,
+    val segments: List<PlanSegment>,
+    val voice: Map<String, VoiceSource>,
+    val fadeMs: Int,
+) {
+    val hasHdr get() = sources.values.any { it.isHdr }
+}
+
+internal object PlanParser {
+    fun parse(json: String): Plan {
+        val root = try {
+            JSONObject(json)
+        } catch (e: Exception) {
+            throw FlutterError("PLAN_INVALID", "The edit plan is not valid JSON.", e.message)
+        }
+        try {
+            if (root.getString("schema_version") != "2.0") {
+                throw FlutterError("PLAN_INVALID", "Unsupported plan version.", root.optString("schema_version"))
+            }
+            val out = root.getJSONObject("output")
+            val sources = root.getJSONArray("sources").let { arr ->
+                (0 until arr.length()).map { arr.getJSONObject(it) }.associate { s ->
+                    s.getString("id") to PlanSource(
+                        id = s.getString("id"),
+                        uri = s.getString("uri"),
+                        durationUs = (s.getDouble("duration_s") * 1_000_000).roundToLong(),
+                        width = s.getInt("width"),
+                        height = s.getInt("height"),
+                        rotation = s.getInt("rotation"),
+                        fps = s.getDouble("fps"),
+                        hasAudio = s.getBoolean("has_audio"),
+                        isHdr = s.optBoolean("is_hdr", false),
+                    )
+                }
+            }
+            val segments = root.getJSONArray("video").let { arr ->
+                (0 until arr.length()).map { arr.getJSONObject(it) }.map { v ->
+                    val c = v.getJSONObject("crop")
+                    PlanSegment(
+                        id = v.getString("id"),
+                        clipId = v.getString("clip_id"),
+                        srcStartMs = (v.getDouble("src_start") * 1000).roundToLong(),
+                        srcEndMs = (v.getDouble("src_end") * 1000).roundToLong(),
+                        crop = PlanCrop(c.getDouble("x"), c.getDouble("y"), c.getDouble("w"), c.getDouble("h")),
+                    )
+                }
+            }
+            if (segments.isEmpty()) {
+                throw FlutterError("PLAN_EMPTY", "Everything in this video is cut. Turn some cuts off.", null)
+            }
+            for (s in segments) {
+                if (s.clipId !in sources) throw FlutterError("PLAN_INVALID", "Unknown clip ${s.clipId}.", null)
+                if (s.srcEndMs <= s.srcStartMs) throw FlutterError("PLAN_INVALID", "Empty segment ${s.id}.", null)
+            }
+            val voice = root.getJSONObject("voice")
+            val voiceSources = voice.getJSONObject("sources").let { o ->
+                o.keys().asSequence().associateWith { k ->
+                    val v = o.getJSONObject(k)
+                    VoiceSource(if (v.getString("kind") == "file" && !v.isNull("path")) v.getString("path") else null)
+                }
+            }
+            return Plan(
+                width = out.getInt("width"),
+                height = out.getInt("height"),
+                fps = out.getDouble("fps"),
+                durationMs = (root.getDouble("duration_s") * 1000).roundToLong(),
+                sources = sources,
+                segments = segments,
+                voice = voiceSources,
+                fadeMs = voice.getInt("fade_ms"),
+            )
+        } catch (e: FlutterError) {
+            throw e
+        } catch (e: Exception) {
+            throw FlutterError("PLAN_INVALID", "The edit plan is incomplete.", e.message)
+        }
+    }
+}

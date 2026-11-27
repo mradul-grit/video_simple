@@ -1,0 +1,103 @@
+package dev.storyforge.media_engine
+
+import androidx.media3.common.C
+import androidx.media3.common.Effect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Crop
+import androidx.media3.effect.FrameDropEffect
+import androidx.media3.effect.Presentation
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
+import kotlin.math.abs
+
+/**
+ * Turns a render plan into a Media3 [Composition]. The same composition drives the live
+ * preview (CompositionPlayer) and the export (Transformer), so what you see is what you get.
+ *
+ * Two sequences: video (audio removed) and voice (video removed). Both cover the same source
+ * ranges, so they stay the same length. Phase B4 covers cuts, joining, crop/zoom, frame rate,
+ * the cleaned voice and edge fades. Overlays, light and music are added by later steps.
+ */
+@UnstableApi
+internal object PlanComposition {
+    fun build(plan: Plan): Composition {
+        val video = plan.segments.map { seg ->
+            val src = plan.sources.getValue(seg.clipId)
+            EditedMediaItem.Builder(mediaItem(src.uri, seg))
+                .setRemoveAudio(true)
+                .setDurationUs(src.durationUs)
+                .setEffects(Effects(emptyList<AudioProcessor>(), videoEffects(plan, seg, src)))
+                .build()
+        }
+        val videoSequence = EditedMediaItemSequence.withVideoFrom(video)
+        // The voice sequence must be declared audio-only: otherwise CompositionPlayer also builds a
+        // video pipeline for it, which clashes with the single-input video graph.
+        val voiceSequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).apply {
+            plan.segments.forEachIndexed { i, seg ->
+                val src = plan.sources.getValue(seg.clipId)
+                val cleaned = plan.voice[seg.clipId]?.path
+                val lengthUs = (seg.srcEndMs - seg.srcStartMs) * 1000
+                if (cleaned == null && !src.hasAudio) {
+                    // Silent clip: a gap keeps the voice track in step with the video.
+                    if (i == 0) {
+                        throw FlutterError("PLAN_UNSUPPORTED", "The first clip has no sound. Put a clip with sound first.", null)
+                    }
+                    addGap(lengthUs)
+                } else {
+                    addItem(
+                        EditedMediaItem.Builder(mediaItem(cleaned ?: src.uri, seg))
+                            .setRemoveVideo(true)
+                            .setDurationUs(src.durationUs)
+                            .setEffects(
+                                Effects(listOf<AudioProcessor>(FadeAudioProcessor(plan.fadeMs, lengthUs)), emptyList<Effect>()),
+                            )
+                            .build(),
+                    )
+                }
+            }
+        }.build()
+        val builder = Composition.Builder(videoSequence, voiceSequence)
+        if (plan.hasHdr) builder.setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+        return builder.build()
+    }
+
+    private fun mediaItem(uri: String, seg: PlanSegment): MediaItem =
+        MediaItem.Builder()
+            .setUri(Uris.parse(uri))
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(seg.srcStartMs)
+                    .setEndPositionMs(seg.srcEndMs)
+                    .build(),
+            )
+            .build()
+
+    private fun videoEffects(plan: Plan, seg: PlanSegment, src: PlanSource): List<Effect> {
+        val effects = mutableListOf<Effect>()
+        val c = seg.crop
+        if (!c.isFull) {
+            // Plan crop is fractions from the top-left; Media3 wants -1..1 with y up.
+            effects += Crop(
+                (2 * c.x - 1).toFloat(),
+                (2 * (c.x + c.w) - 1).toFloat(),
+                (1 - 2 * (c.y + c.h)).toFloat(),
+                (1 - 2 * c.y).toFloat(),
+            )
+        }
+        val cropAspect = (c.w * src.displayWidth) / (c.h * src.displayHeight)
+        val outAspect = plan.width.toDouble() / plan.height
+        // A crop that already has the output shape fills the frame; anything else is fitted with bars.
+        val layout = if (abs(cropAspect / outAspect - 1) < 0.02) {
+            Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+        } else {
+            Presentation.LAYOUT_SCALE_TO_FIT
+        }
+        effects += Presentation.createForWidthAndHeight(plan.width, plan.height, layout)
+        if (src.fps > plan.fps + 1) effects += FrameDropEffect.createDefaultFrameDropEffect(plan.fps.toFloat())
+        return effects
+    }
+}

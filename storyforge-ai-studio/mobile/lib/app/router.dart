@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../core/providers.dart';
 import '../features/auth/sign_in_screen.dart';
 import '../features/editor/editor_screen.dart';
+import '../features/editor/plan_preview_screen.dart';
 import '../features/exports/exports_screen.dart';
 import '../features/projects/home_screen.dart';
 import '../features/projects/local_project_screen.dart';
@@ -48,7 +49,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
       GoRoute(path: '/new', builder: (_, __) => const NewProjectScreen()),
-      GoRoute(path: '/p/:id', builder: (_, s) => LocalProjectScreen(projectId: s.pathParameters['id']!)),
+      GoRoute(
+        path: '/p/:id',
+        builder: (_, s) => LocalProjectScreen(projectId: s.pathParameters['id']!),
+        routes: [GoRoute(path: 'preview', builder: (_, s) => PlanPreviewScreen(projectId: s.pathParameters['id']!))],
+      ),
       GoRoute(
         path: '/projects/:id',
         builder: (_, s) => ProjectScreen(projectId: s.pathParameters['id']!),

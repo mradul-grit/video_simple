@@ -1,4 +1,5 @@
-/// Native media engine: probing, audio extraction and thumbnails (Android: Media3).
+/// Native media engine: probing, audio extraction, thumbnails, live preview and export
+/// (Android: Media3).
 library;
 
 import 'dart:async';
@@ -7,11 +8,21 @@ import 'src/messages.g.dart';
 
 export 'src/messages.g.dart' show ClipInfo;
 
+/// What the live preview is doing. [positionMs] and [durationMs] are on the output timeline.
+class PreviewState {
+  const PreviewState({required this.positionMs, required this.durationMs, required this.playing, required this.ended});
+
+  final int positionMs;
+  final int durationMs;
+  final bool playing;
+  final bool ended;
+}
+
 /// Thin Dart facade over the Pigeon host API. Progress for long tasks is
 /// delivered through the `onProgress` callback of each call.
 class MediaEngine {
   MediaEngine({MediaEngineHostApi? api}) : _api = api ?? MediaEngineHostApi() {
-    _ProgressRouter.ensure();
+    _Router.ensure();
   }
 
   final MediaEngineHostApi _api;
@@ -34,26 +45,62 @@ class MediaEngine {
 
   Future<void> cancel(String taskId) => _api.cancel(taskId);
 
+  // ---- Preview ----
+
+  /// Position and play state of the live preview.
+  Stream<PreviewState> get previewState => _Router.state.stream;
+
+  /// Errors from the live preview (decoder failures and the like).
+  Stream<String> get previewErrors => _Router.errors.stream;
+
+  /// Creates the live preview and returns the texture id for `Texture(textureId: id)`.
+  Future<int> createPreview({int width = 540, int height = 960}) => _api.createPreview(width, height);
+
+  /// Sets the render plan (manifest v2 JSON). [keepPosition] keeps the playhead where it is.
+  Future<void> setPlan(String planJson, {bool keepPosition = true}) => _api.setPlan(planJson, keepPosition);
+
+  Future<void> play() => _api.play();
+  Future<void> pause() => _api.pause();
+  Future<void> seekTo(int outputMs) => _api.seekTo(outputMs);
+  Future<void> disposePreview() => _api.disposePreview();
+
+  // ---- Export ----
+
+  /// Renders the plan to an H.264/AAC MP4 on the phone. Runs on in the background if the user
+  /// leaves the app. Returns [outPath].
+  Future<String> exportPlan(String planJson, String outPath, {String? taskId, void Function(double)? onProgress}) =>
+      _withProgress(taskId ?? newTaskId(), (id) => _api.exportPlan(planJson, outPath, id), onProgress);
+
   Future<T> _withProgress<T>(String id, Future<T> Function(String id) run, void Function(double)? onProgress) async {
-    if (onProgress != null) _ProgressRouter.listeners[id] = onProgress;
+    if (onProgress != null) _Router.listeners[id] = onProgress;
     try {
       return await run(id);
     } finally {
-      _ProgressRouter.listeners.remove(id);
+      _Router.listeners.remove(id);
     }
   }
 }
 
-class _ProgressRouter implements MediaEngineFlutterApi {
+class _Router implements MediaEngineFlutterApi {
   static final listeners = <String, void Function(double)>{};
+  static final state = StreamController<PreviewState>.broadcast();
+  static final errors = StreamController<String>.broadcast();
   static bool _set = false;
 
   static void ensure() {
     if (_set) return;
     _set = true;
-    MediaEngineFlutterApi.setUp(_ProgressRouter());
+    MediaEngineFlutterApi.setUp(_Router());
   }
 
   @override
   void onProgress(String taskId, double progress) => listeners[taskId]?.call(progress);
+
+  @override
+  void onPreviewState(int positionMs, int durationMs, bool playing, bool ended) => state.add(
+    PreviewState(positionMs: positionMs, durationMs: durationMs, playing: playing, ended: ended),
+  );
+
+  @override
+  void onPreviewError(String message) => errors.add(message);
 }

@@ -66,10 +66,42 @@ abstract class MediaEngineHostApi {
 
   /// Cancels a running task. No-op if it already finished.
   void cancel(String taskId);
+
+  // ---- Preview: one live preview at a time, drawn into a Flutter texture. ----
+
+  /// Creates the preview and returns the texture id for `Texture(textureId: ...)`.
+  /// [width] x [height] is the render size of the preview (smaller than the export).
+  @async
+  int createPreview(int width, int height);
+
+  /// Sets the render plan (manifest v2 JSON). With [keepPosition] the playhead stays put
+  /// (clamped to the new duration), otherwise it goes to the start.
+  @async
+  void setPlan(String planJson, bool keepPosition);
+
+  void play();
+  void pause();
+
+  /// [outputMs] is on the output timeline (after cuts).
+  void seekTo(int outputMs);
+  void disposePreview();
+
+  // ---- Export ----
+
+  /// Renders the plan to an MP4 at [outPath] (H.264 High + AAC) and returns the path.
+  /// Keeps running in the background through a foreground service. Progress arrives
+  /// through [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it.
+  @async
+  String exportPlan(String planJson, String outPath, String taskId);
 }
 
 @FlutterApi()
 abstract class MediaEngineFlutterApi {
   /// [progress] is 0..1.
   void onProgress(String taskId, double progress);
+
+  /// Preview position/state, about 10 times a second while playing and on every change.
+  void onPreviewState(int positionMs, int durationMs, bool playing, bool ended);
+
+  void onPreviewError(String message);
 }

@@ -119,6 +119,12 @@ class LocalProjectScreen extends ConsumerWidget {
                 icon: const Icon(Icons.add_rounded),
                 label: const Text('Add more videos'),
               ),
+              const SizedBox(height: SfSpace.lg),
+              PrimaryButton(
+                label: 'Preview and export',
+                icon: Icons.play_arrow_rounded,
+                onPressed: value.isEmpty ? () {} : () => context.push('/p/$projectId/preview'),
+              ),
             ],
           ),
           _ => const LoadingView(label: 'Loading clips'),

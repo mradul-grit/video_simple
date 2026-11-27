@@ -18,4 +18,11 @@ public class MediaEnginePlugin: NSObject, FlutterPlugin, MediaEngineHostApi {
     throw notImplemented()
   }
   func cancel(taskId: String) throws {}
+  func createPreview(width: Int64, height: Int64) async throws -> Int64 { throw notImplemented() }
+  func setPlan(planJson: String, keepPosition: Bool) async throws { throw notImplemented() }
+  func play() throws { throw notImplemented() }
+  func pause() throws { throw notImplemented() }
+  func seekTo(outputMs: Int64) throws { throw notImplemented() }
+  func disposePreview() throws {}
+  func exportPlan(planJson: String, outPath: String, taskId: String) async throws -> String { throw notImplemented() }
 }

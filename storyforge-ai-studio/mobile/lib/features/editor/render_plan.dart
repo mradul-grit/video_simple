@@ -15,6 +15,7 @@ class PlanClip {
     this.rotation = 0,
     this.fps = 30,
     this.hasAudio = true,
+    this.isHdr = false,
   });
 
   final String id;
@@ -25,6 +26,7 @@ class PlanClip {
   final int rotation;
   final double fps;
   final bool hasAudio;
+  final bool isHdr;
 
   /// Size as the viewer sees it (after rotation).
   double get displayWidth => (rotation % 180 == 90 ? height : width).toDouble();
@@ -368,6 +370,7 @@ Map<String, Object?> _toJson(
           'rotation': c.rotation,
           'fps': c.fps,
           'has_audio': c.hasAudio,
+          'is_hdr': c.isHdr,
         },
     ],
     'video': [

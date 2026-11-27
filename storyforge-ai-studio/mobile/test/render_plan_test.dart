@@ -37,7 +37,7 @@ void main() {
     expect((landscape[0] as Map)['crop'], {'x': 0.0, 'y': 0.0, 'w': 1.0, 'h': 1.0});
 
     // Written for the one-off schema validation (scripts/validate_plan_schema.py).
-    final dir = Directory('build')..createSync();
+    Directory('build').createSync();
     File('build/plan_sample.json').writeAsStringSync(const JsonEncoder.withIndent(' ').convert(plan.json));
   });
 
