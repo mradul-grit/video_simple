@@ -16,10 +16,13 @@ typedef VideoPick = ({String path, String name, int size});
 final videoPickerProvider = Provider<Future<VideoPick?> Function()>(
   (ref) => () async {
     final r = await FilePicker.pickFiles(type: FileType.video);
-    final f = r?.files.single;
+    // file_picker 13 returns the list directly; empty when the user cancels.
+    final f = r.isEmpty ? null : r.single;
     if (f == null) return null;
     if (f.path == null) throw ApiException("This file can't be read from your device.");
-    return (path: f.path!, name: f.name, size: f.size);
+    final size = f.lengthSync() ?? await f.length();
+    if (size == null) throw ApiException("This file can't be read from your device.");
+    return (path: f.path!, name: f.name, size: size);
   },
 );
 
