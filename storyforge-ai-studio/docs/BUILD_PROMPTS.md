@@ -8,9 +8,9 @@ Rules: `.kiro/steering/build-mode.md`. Architecture: `docs/ARCHITECTURE_V2.md`.
 | ID | Task | Status | Blocked on |
 |---|---|---|---|
 | A1 | Save pending work, new branch | done | |
-| A2 | Repair Flutter toolchain, target API 36 | done (UI not seen: phone locked) | |
+| A2 | Repair Flutter toolchain, target API 36 | done | |
 | A3 | Architecture v2 doc + steering update | done | |
-| B1 | Native media engine plugin (probe, audio, thumbnails) | todo | |
+| B1 | Native media engine plugin (probe, audio, thumbnails) | done | |
 | B2 | Drift store + multi-clip import | todo | |
 | B3 | Render plan (manifest v2) in Dart | todo | |
 | B4 | On-device preview and export | todo | |

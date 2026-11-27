@@ -5,3 +5,4 @@ One line per build-queue task (see docs/BUILD_PROMPTS.md).
 - A1 2026-11-27: DB backup `storyforge_a1_20261127_225647.dump`; pending work committed in 5 groups; branch `feat/on-device-v2`.
 - A2 2026-11-27: Flutter 3.29.2 -> 3.50.1; Gradle 9.5.0, AGP 9.3.1, Kotlin 2.4.20, Java 17; compile/target SDK 36; file_picker 13, go_router 18, flutter_secure_storage 11. Debug APK installs and starts on the Z Flip 4 (no crash; UI not seen, phone locked).
 - A3 2026-11-27: docs/ARCHITECTURE_V2.md; architecture and product steering switched to on-device rendering and per-category toggles.
+- B1 2026-11-28: media_engine plugin (Pigeon, Media3 1.11.1): probe, persistable URI permission, audio extraction (48 kHz mono AAC 96 kbps), thumbnails; iOS stub; debug TransformerPoc removed. Phone: 8.6-min clip -> audio in 66.9 s (6.59 MB).
