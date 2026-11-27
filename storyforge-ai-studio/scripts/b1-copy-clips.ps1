@@ -1,12 +1,16 @@
 # Feeds the B1 media engine smoke test: waits until the test app is running, copies two
 # clips into its external files dir, then signals `ready`. Log: D:\storyforge\b1_smoke.log
+param(
+    [string]$Log = 'D:\storyforge\b1_smoke.log',
+    [string]$Pattern = 'probe, extract audio'
+)
 $adb = 'D:\AndroidSdk\platform-tools\adb.exe'
-$log = 'D:\storyforge\b1_smoke.log'
+$log = $Log
 $src = '/sdcard/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video'
 
 for ($i = 0; $i -lt 180; $i++) {
     $text = Get-Content $log -Raw -ErrorAction SilentlyContinue
-    if ($text -match 'probe, extract audio') { break }
+    if ($text -match [regex]::Escape($Pattern)) { break }
     Start-Sleep -Seconds 5
 }
 Write-Output "test running after about $($i * 5) s"
@@ -22,4 +26,4 @@ for ($i = 0; $i -lt 180; $i++) {
     if ($text -match 'All tests passed|Some tests failed') { break }
     Start-Sleep -Seconds 5
 }
-Get-Content $log | Select-String -Pattern 'PROBE|AUDIO|THUMBS|Exception|Expected|Actual|All tests|Some tests' | ForEach-Object { $_.Line }
+Get-Content $log | Select-String -Pattern 'PROBE|AUDIO|THUMBS|IMPORT|REOPENED|Exception|Expected|Actual|All tests|Some tests' | ForEach-Object { $_.Line }
