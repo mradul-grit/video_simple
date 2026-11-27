@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
@@ -5,6 +7,7 @@ import 'package:video_player/video_player.dart';
 import '../../app/theme.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
+import '../../shared/signed_video.dart';
 import '../../shared/widgets.dart';
 import 'caption_layout.dart';
 import 'edit_decisions.dart';
@@ -44,35 +47,46 @@ class EditorPreview extends ConsumerStatefulWidget {
 }
 
 class EditorPreviewState extends ConsumerState<EditorPreview> {
-  VideoPlayerController? _c;
-  Object? _error;
+  /// Renews the signed preview link when it expires mid-session (see SignedVideoSession).
+  SignedVideoSession? _video;
+  VideoPlayerController? _attached;
   bool _playing = false;
 
   ValueNotifier<double> get position => widget.position;
 
   double get _duration => widget.media.durationSeconds ?? 0;
 
+  /// The player when a frame can be shown, else null (loading, renewing or failed).
+  VideoPlayerController? get _c => _video?.isReady == true ? _video!.controller : null;
+
   @override
   void initState() {
     super.initState();
-    if (ref.read(videoPreviewEnabledProvider)) _load();
-  }
-
-  Future<void> _load() async {
-    try {
-      final url = await ref.read(apiProvider).mediaPreviewUrl(widget.projectId, widget.media.id);
-      final c = VideoPlayerController.networkUrl(url);
-      await c.initialize();
-      if (!mounted) return c.dispose();
-      c.addListener(() => _onTick(c));
-      setState(() => _c = c);
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
+    if (ref.read(videoPreviewEnabledProvider)) {
+      final api = ref.read(apiProvider);
+      _video = SignedVideoSession(
+        fetchUrl: () => api.mediaPreviewUrl(widget.projectId, widget.media.id),
+        create: ref.read(videoControllerFactoryProvider),
+      )..addListener(_onSession);
+      unawaited(_video!.open());
     }
   }
 
-  void _onTick(VideoPlayerController c) {
+  /// Follow the session's current player (it is replaced when the link is renewed).
+  void _onSession() {
+    final c = _video?.controller;
+    if (!identical(c, _attached)) {
+      _attached?.removeListener(_onTick);
+      _attached = c?..addListener(_onTick);
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _onTick() {
+    final c = _attached;
+    if (c == null) return;
     final v = c.value;
+    if (v.hasError || !v.isInitialized) return;
     final s = v.position.inMilliseconds / 1000;
     if (v.isPlaying) {
       // Play the result: jump over any accepted cut the playhead enters.
@@ -112,7 +126,9 @@ class EditorPreviewState extends ConsumerState<EditorPreview> {
 
   @override
   void dispose() {
-    _c?.dispose();
+    _attached?.removeListener(_onTick);
+    _video?.removeListener(_onSession);
+    _video?.dispose();
     super.dispose();
   }
 
@@ -121,7 +137,8 @@ class EditorPreviewState extends ConsumerState<EditorPreview> {
     final h = widget.height;
     final w = h * canvasWidth / canvasHeight;
     final c = _c;
-    final ready = c != null && c.value.isInitialized;
+    final ready = c != null;
+    final video = _video;
     final vw = (widget.media.width ?? 9).toDouble();
     final vh = (widget.media.height ?? 16).toDouble();
     return Column(
@@ -153,14 +170,30 @@ class EditorPreviewState extends ConsumerState<EditorPreview> {
                             color: SfColors.surfaceRaised,
                             child: Center(
                               child:
-                                  _error != null
-                                      ? const Padding(
-                                        padding: EdgeInsets.all(SfSpace.sm),
-                                        child: Text('Preview unavailable', textAlign: TextAlign.center),
+                                  video == null
+                                      ? const Icon(Icons.movie_outlined, color: SfColors.textSecondary)
+                                      : video.error != null
+                                      // Static: a failed source must not leave an animation running.
+                                      ? Padding(
+                                        padding: const EdgeInsets.all(SfSpace.sm),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Text('Preview unavailable', textAlign: TextAlign.center),
+                                            TextButton(onPressed: video.retry, child: const Text('Retry')),
+                                          ],
+                                        ),
                                       )
-                                      : ref.read(videoPreviewEnabledProvider)
-                                      ? const CircularProgressIndicator(strokeWidth: 2)
-                                      : const Icon(Icons.movie_outlined, color: SfColors.textSecondary),
+                                      : Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const CircularProgressIndicator(strokeWidth: 2),
+                                          if (video.isRenewing) ...[
+                                            const SizedBox(height: SfSpace.sm),
+                                            const Text('Reconnecting', textAlign: TextAlign.center),
+                                          ],
+                                        ],
+                                      ),
                             ),
                           ),
                         ),

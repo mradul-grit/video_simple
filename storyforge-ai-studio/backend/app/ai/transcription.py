@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import threading
 import time
 from pathlib import Path
@@ -17,6 +18,50 @@ logger = logging.getLogger(__name__)
 # Whisper drops disfluencies unless the prompt contains them; this prompt (from OpenAI's prompting
 # guide) keeps "um", "uh" and "like" in the transcript so filler detection has words to find.
 FILLER_PROMPT = "Umm, let me think like, hmm... Okay, here's what I'm, like, thinking."
+
+# The language codes Whisper accepts: faster_whisper.tokenizer._LANGUAGE_CODES (1.2.1), kept here
+# because the API image does not install faster-whisper. tests/test_whisper_language.py checks
+# the two lists match wherever faster-whisper is installed.
+WHISPER_LANGUAGES = frozenset(
+    "af am ar as az ba be bg bn bo br bs ca cs cy da de el en es et eu fa fi fo fr gl gu ha haw "
+    "he hi hr ht hu hy id is it ja jw ka kk km kn ko la lb ln lo lt lv mg mi mk ml mn mr ms mt my "
+    "ne nl nn no oc pa pl ps pt ro ru sa sd si sk sl sn so sq sr su sv sw ta te tg th tk tl tr tt "
+    "uk ur uz vi yi yo zh yue".split()
+)
+# Other codes for the same languages (deprecated ISO 639 codes and macrolanguage forms).
+_LANGUAGE_ALIASES = {"iw": "he", "in": "id", "ji": "yi", "jv": "jw", "nb": "no", "fil": "tl"}
+# Mixed-language preferences have no single Whisper code: Whisper detects the language itself.
+_MIXED_LANGUAGES = frozenset({"hi-en"})
+_SUBTAG = re.compile(r"[a-z0-9]{1,8}")
+
+
+def whisper_language(preference: str | None) -> str | None:
+    """The Whisper language code for a project's language preference, or None to auto-detect.
+
+    Locale identifiers keep only their language: "en-IN" -> "en", "hi_IN" -> "hi",
+    "zh-Hant-TW" -> "zh". None, "" and "auto" mean automatic detection. A language Whisper
+    does not support, or a malformed identifier, raises instead of falling back to a
+    different language (a wrong language produces a confidently wrong transcript).
+    """
+    raw = (preference or "").strip()
+    pref = raw.lower().replace("_", "-")
+    if pref in ("", "auto") or pref in _MIXED_LANGUAGES:
+        return None
+    subtags = pref.split("-")
+    primary = _LANGUAGE_ALIASES.get(subtags[0], subtags[0])
+    if (
+        not 2 <= len(subtags[0]) <= 3
+        or not subtags[0].isalpha()
+        or not all(_SUBTAG.fullmatch(s) for s in subtags)
+        or primary not in WHISPER_LANGUAGES
+    ):
+        raise ProviderError(
+            "faster_whisper",
+            "AI_UNSUPPORTED_LANGUAGE",
+            f"Speech recognition does not support the language setting '{raw[:20]}'. "
+            "Set the project's language to Detect automatically or a supported language.",
+        )
+    return primary
 
 
 class DemoTranscriber:
@@ -115,6 +160,8 @@ class FasterWhisperTranscriber:
     def transcribe(
         self, media_path: Path, *, duration: float | None, language: str | None
     ) -> Transcript:
+        # Before loading the model: an unusable language setting fails fast and clearly.
+        whisper_lang = whisper_language(language)
         model = self._model()
         try:
             audio = decode_pcm(media_path)
@@ -124,7 +171,7 @@ class FasterWhisperTranscriber:
         try:
             raw, info = model.transcribe(
                 audio,
-                language=language,
+                language=whisper_lang,
                 beam_size=self.beam_size,
                 word_timestamps=True,
                 initial_prompt=FILLER_PROMPT if self.keep_fillers else None,

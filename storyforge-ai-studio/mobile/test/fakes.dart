@@ -6,8 +6,12 @@ import 'package:storyforge_mobile/app/app.dart';
 import 'package:storyforge_mobile/core/api_client.dart';
 import 'package:storyforge_mobile/core/models.dart';
 import 'package:storyforge_mobile/core/providers.dart';
+import 'package:storyforge_mobile/core/server_address.dart';
 import 'package:storyforge_mobile/features/editor/autosave.dart';
 import 'package:storyforge_mobile/features/projects/project_screen.dart';
+import 'package:storyforge_mobile/shared/signed_video.dart';
+
+export 'package:storyforge_mobile/core/server_address.dart' show MemoryServerAddressStore;
 
 class MemoryTokenStore implements TokenStore {
   MemoryTokenStore([this.token]);
@@ -248,6 +252,10 @@ Future<void> pumpApp(
   MemoryTokenStore? tokens,
   Future<VideoPick?> Function()? picker,
   MemoryDraftStore? drafts,
+  MemoryServerAddressStore? servers,
+  String? serverAddress = 'http://localhost:8000',
+  StoryForgeApi Function(String address)? apiFor,
+  VideoControllerFactory? videoFactory,
 }) async {
   // 360 dp wide (small Android phone) catches horizontal overflow; tall so lazy lists stay built.
   tester.view.physicalSize = const Size(1080, 4800);
@@ -257,10 +265,17 @@ Future<void> pumpApp(
     ProviderScope(
       retry: (_, __) => null,
       overrides: [
-        apiProvider.overrideWithValue(api),
+        // [apiFor] mirrors the real app: a different server address is a different client.
+        if (apiFor != null)
+          apiProvider.overrideWith((ref) => apiFor(ref.watch(apiBaseUrlProvider)))
+        else
+          apiProvider.overrideWithValue(api),
         tokenStoreProvider.overrideWithValue(tokens ?? MemoryTokenStore('existing-token')),
-        apiBaseUrlProvider.overrideWithValue('http://localhost:8000'),
-        videoPreviewEnabledProvider.overrideWithValue(false),
+        serverAddressStoreProvider.overrideWithValue(servers ?? MemoryServerAddressStore()),
+        savedServerAddressProvider.overrideWithValue(serverAddress),
+        // The native player is absent in widget tests: preview only with a fake player factory.
+        videoPreviewEnabledProvider.overrideWithValue(videoFactory != null),
+        if (videoFactory != null) videoControllerFactoryProvider.overrideWithValue(videoFactory),
         draftStoreProvider.overrideWithValue(drafts ?? MemoryDraftStore()),
         if (picker != null) videoPickerProvider.overrideWithValue(picker),
       ],

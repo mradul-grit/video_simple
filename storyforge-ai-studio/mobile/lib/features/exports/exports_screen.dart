@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
@@ -5,6 +7,7 @@ import 'package:video_player/video_player.dart';
 import '../../app/theme.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
+import '../../shared/signed_video.dart';
 import '../../shared/widgets.dart';
 
 class ExportsScreen extends ConsumerWidget {
@@ -131,56 +134,45 @@ class ExportPlayerScreen extends ConsumerStatefulWidget {
 }
 
 class _ExportPlayerScreenState extends ConsumerState<ExportPlayerScreen> {
-  VideoPlayerController? _c;
-  Object? _error;
+  /// Renews the signed export link when it expires while the screen is open.
+  late final SignedVideoSession _video;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    final api = ref.read(apiProvider);
+    _video = SignedVideoSession(
+      fetchUrl: () => api.exportUrl(widget.job.id),
+      create: ref.read(videoControllerFactoryProvider),
+    )..addListener(_changed);
+    unawaited(_video.open(play: true));
   }
 
-  Future<void> _load() async {
-    try {
-      final url = await ref.read(apiProvider).exportUrl(widget.job.id);
-      final c = VideoPlayerController.networkUrl(url);
-      await c.initialize();
-      if (!mounted) return c.dispose();
-      c
-        ..addListener(() {
-          if (mounted) setState(() {});
-        })
-        ..play();
-      setState(() => _c = c);
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
-    }
+  void _changed() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    _c?.dispose();
+    _video
+      ..removeListener(_changed)
+      ..dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = _c;
+    final c = _video.isReady ? _video.controller : null;
+    final error = _video.error;
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title)),
       body: Center(
         child:
-            _error != null
-                ? ErrorView(
-                  error: _error!,
-                  onRetry: () {
-                    setState(() => _error = null);
-                    _load();
-                  },
-                )
+            error != null
+                ? ErrorView(error: error, onRetry: _video.retry)
                 : c == null
-                ? const LoadingView(label: 'Loading export')
+                ? LoadingView(label: _video.isRenewing ? 'Reconnecting' : 'Loading export')
                 : GestureDetector(
                   onTap: () => c.value.isPlaying ? c.pause() : c.play(),
                   child: AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),

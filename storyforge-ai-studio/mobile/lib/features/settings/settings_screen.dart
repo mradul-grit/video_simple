@@ -5,6 +5,7 @@ import '../../app/theme.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../shared/widgets.dart';
+import '../auth/server_address_dialog.dart';
 
 /// Read-only facts about the server, privacy and AI providers, plus sign-out.
 /// Provider choices are server configuration; the app never holds provider keys.
@@ -24,6 +25,22 @@ class SettingsScreen extends ConsumerWidget {
           children: [
             const SectionHeader('Server'),
             _Row('Address', base),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton(
+                onPressed: () async {
+                  // Read the notifiers first: signing out leaves this screen.
+                  final session = ref.read(sessionProvider.notifier);
+                  final server = ref.read(serverAddressProvider.notifier);
+                  final choice = await askServerAddress(context, current: base, signsOut: true);
+                  if (choice == null) return;
+                  // A session token belongs to one server: sign out, then switch.
+                  await session.signOut();
+                  await server.change(choice.address);
+                },
+                child: const Text('Change server'),
+              ),
+            ),
             ...switch (info) {
               AsyncData(:final value) => _infoRows(value),
               AsyncError(:final error) => [

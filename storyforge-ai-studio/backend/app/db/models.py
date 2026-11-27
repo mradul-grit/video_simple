@@ -84,7 +84,9 @@ class JobStatus(enum.StrEnum):
 PERMANENT_ERROR_CODES = frozenset(
     {"INVALID_MEDIA", "TOO_LARGE", "TOO_LONG", "NO_VIDEO", "NO_DURATION", "UPLOAD_MISSING",
      # AI provider not set up on this server: retrying cannot help until an operator fixes it.
-     "AI_NOT_CONFIGURED", "AI_MODEL_MISSING"}
+     "AI_NOT_CONFIGURED", "AI_MODEL_MISSING",
+     # The project's language setting is not one Whisper supports: change it, then analyse again.
+     "AI_UNSUPPORTED_LANGUAGE"}
 )  # fmt: skip
 
 

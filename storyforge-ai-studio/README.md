@@ -101,9 +101,37 @@ flutter analyze
 flutter run                     # Android emulator; API at http://10.0.2.2:8000 by default
 ```
 
-On a physical phone, use your computer's LAN address:
-`flutter run --dart-define=SF_API_BASE_URL=http://192.168.x.y:8000`. Plain HTTP is allowed in
-**debug builds only** (`android/app/src/debug/AndroidManifest.xml`). Release builds require HTTPS.
+### On a physical phone
+
+The app needs an address the phone can reach. `127.0.0.1` on a phone is the phone itself, and
+`10.0.2.2` exists only in the emulator, so a build made for either cannot reach your computer
+over Wi-Fi.
+
+**Same Wi-Fi (recommended):**
+
+```powershell
+powershell -File scripts/dev-lan.ps1      # publishes the API on this computer's Wi-Fi address
+```
+
+It prints an address such as `http://192.168.1.20:8000`. On the phone, tap **Change server** on
+the sign-in screen (or in Settings) and enter it. The address is saved on the phone, so a new
+Wi-Fi address needs no rebuild. To bake it into a build instead:
+`flutter build apk --debug --dart-define=SF_API_BASE_URL=http://192.168.1.20:8000`.
+
+Only the API is published on the Wi-Fi address; Postgres and Redis stay on loopback. Anyone on
+that network can reach the development API, and development sign-in has no password, so use a
+network you trust (your own hotspot, for example). `scripts/dev-lan.ps1 -Stop` returns to
+loopback only.
+
+**USB:** `adb reverse tcp:8000 tcp:8000`, then use `http://127.0.0.1:8000` on the phone. Nothing
+is published on the network.
+
+Plain HTTP is allowed in **debug builds only** (`android/app/src/debug/AndroidManifest.xml`).
+Profile and release builds require HTTPS, and the address dialog enforces it.
+
+When the server is unreachable, the app shows the address it tried and the reason (for example
+"connection refused" or "no answer within 10 s"), and debug builds log the failed request as
+`StoryForge API unreachable: ...` in `adb logcat`.
 
 The app contains no API keys. Provider credentials are server-side configuration only.
 
@@ -122,7 +150,8 @@ values out of Git (`.env` is ignored). Key settings:
 | `MANIFEST_SCHEMA_PATH` | search repo | Compose mounts `EDIT_MANIFEST.schema.json` at `/schema/` |
 | `MAX_UPLOAD_BYTES` | 1 GiB | Enforced on the grant and while streaming |
 | `MAX_VIDEO_DURATION_SECONDS` | 900 | Checked with ffprobe |
-| `SIGNED_URL_TTL_SECONDS` | 300 | Lifetime of upload/download links |
+| `SIGNED_URL_TTL_SECONDS` | 300 | Lifetime of upload/download links. The app renews an expired preview or export link and resumes playback |
+| `STORYFORGE_API_BIND` | `127.0.0.1` | Compose: host address the API is published on. Set to the Wi-Fi address for phones (`scripts/dev-lan.ps1`) |
 | `DEFAULT_MEDIA_RETENTION_DAYS` | 7 | Shown to users. **Automatic cleanup is not implemented yet** |
 | `TRANSCRIPTION_PROVIDER`, `LLM_PROVIDER` | `mock` | Demo output, labelled `[DEMO]` |
 | `VISUAL_SEARCH_PROVIDER` | `openverse` | Adapter exists; no UI yet |
