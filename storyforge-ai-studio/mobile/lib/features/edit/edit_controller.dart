@@ -1,0 +1,221 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/db/app_database.dart';
+import '../../core/db/db_providers.dart';
+import '../analysis/analysis_runner.dart';
+import '../analysis/clip_result.dart';
+import '../editor/plan_preview_screen.dart' show planClipFromRow;
+import '../editor/render_plan.dart';
+import 'edit_settings.dart';
+import 'suggestions.dart';
+
+/// Everything the editor screen draws.
+@immutable
+class EditorState {
+  const EditorState({
+    required this.loaded,
+    required this.clips,
+    required this.settings,
+    required this.items,
+    required this.plan,
+    required this.results,
+    required this.canUndo,
+    required this.canRedo,
+    this.cleanVoice = const {},
+    this.studioVoice = const {},
+  });
+
+  static const empty = EditorState(
+    loaded: false,
+    clips: [],
+    settings: EditSettings(),
+    items: [],
+    plan: null,
+    results: {},
+    canUndo: false,
+    canRedo: false,
+  );
+
+  final bool loaded;
+  final List<ClipRow> clips;
+  final EditSettings settings;
+  final List<EditItem> items;
+  final RenderPlan? plan;
+  final Map<String, ClipResult> results;
+  final bool canUndo;
+  final bool canRedo;
+  final Map<String, String> cleanVoice;
+  final Map<String, String> studioVoice;
+
+  bool get analysed => clips.isNotEmpty && clips.every((c) => results.containsKey(c.id));
+  double get sourceSeconds => clips.fold<double>(0, (a, c) => a + c.durationMs / 1000);
+  double get outputSeconds => plan?.durationS ?? sourceSeconds;
+
+  Iterable<EditItem> ofKind(String kind) => items.where((i) => i.kind == kind);
+  bool isOn(EditItem i) => itemOn(i, settings);
+
+  /// Seconds removed by the cuts that are on.
+  double get cutSeconds => (sourceSeconds - outputSeconds).clamp(0, double.infinity).toDouble();
+}
+
+class EditorController extends Notifier<EditorState> {
+  EditorController(this.projectId);
+
+  final String projectId;
+  late SettingsHistory _history;
+  ProjectAnalysis _analysis = const ProjectAnalysis(results: {}, cleanVoice: {}, studioVoice: {});
+  List<ClipRow> _clips = const [];
+  Timer? _save;
+  late AppDatabase _db;
+
+  String get _docKey => 'v2:$projectId';
+
+  @override
+  EditorState build() {
+    _history = SettingsHistory(const EditSettings());
+    _db = ref.read(databaseProvider);
+    ref.onDispose(() {
+      _save?.cancel();
+      unawaited(_persist());
+    });
+    ref.listen(localClipsProvider(projectId), (_, next) {
+      final clips = next.value;
+      if (clips != null) {
+        _clips = clips;
+        _rebuild();
+      }
+    });
+    ref.listen(projectAnalysisDataProvider(projectId), (_, next) {
+      final a = next.value;
+      if (a != null) {
+        _analysis = a;
+        _rebuild();
+      }
+    });
+    unawaited(_load());
+    return EditorState.empty;
+  }
+
+  Future<void> _load() async {
+    final db = _db;
+    final row = await (db.select(db.editDocs)..where((d) => d.projectId.equals(_docKey))).getSingleOrNull();
+    if (row != null) {
+      try {
+        _history = SettingsHistory(EditSettings.fromJson((jsonDecode(row.json) as Map).cast()));
+      } on Object {
+        // A settings file from an older version: start from the defaults.
+      }
+    }
+    _clips = await ref.read(localProjectsRepoProvider).clips(projectId);
+    _rebuild(loaded: true);
+  }
+
+  void _rebuild({bool? loaded}) {
+    final s = _history.current;
+    final order = [for (final c in _clips) c.id];
+    final items = allItems(_analysis.results, order, s);
+    final plan = _clips.isEmpty ? null : _plan(s, items);
+    state = EditorState(
+      loaded: loaded ?? state.loaded,
+      clips: _clips,
+      settings: s,
+      items: items,
+      plan: plan,
+      results: _analysis.results,
+      canUndo: _history.canUndo,
+      canRedo: _history.canRedo,
+      cleanVoice: _analysis.cleanVoice,
+      studioVoice: _analysis.studioVoice,
+    );
+  }
+
+  RenderPlan _plan(EditSettings s, List<EditItem> items) {
+    final subtitleStyle = {'style': s.subtitleStyle.name, 'y': s.subtitleY, 'scale': s.subtitleScale};
+    final suggestions = [
+      for (final i in items)
+        PlanSuggestion(
+          id: i.id,
+          kind: i.kind,
+          clipId: i.clipId,
+          start: i.start,
+          end: i.end,
+          status: itemOn(i, s) ? 'on' : 'off',
+          payload: i.kind == 'subtitle'
+              ? {...i.payload, 'text': s.subtitleEdits[i.id] ?? i.payload['text'], ...subtitleStyle}
+              : i.payload,
+        ),
+    ];
+    return buildRenderPlan(
+      projectId: projectId,
+      clips: [for (final c in _clips) planClipFromRow(c)],
+      suggestions: suggestions,
+      settings: PlanSettings(
+        switches: {'light': s.light != LightPreset.off, 'music': s.music && s.musicTrack != null},
+        voiceMode: s.voice.name,
+        voiceFiles: switch (s.voice) {
+          VoiceMode.off => const {},
+          VoiceMode.clean => _analysis.cleanVoice,
+          VoiceMode.studio => _analysis.studioVoice.isEmpty ? _analysis.cleanVoice : _analysis.studioVoice,
+        },
+        reframe: s.reframe,
+        autoZoom: s.autoZoom && items.any((i) => i.kind.startsWith('cut.') && itemOn(i, s)),
+        lightPreset: s.light.planName,
+        lightStrength: s.lightStrength,
+        music: s.musicTrack == null ? null : MusicChoice(path: s.musicTrack!, volume: s.musicVolume),
+        speechByClip: {for (final e in _analysis.results.entries) e.key: e.value.speech},
+      ),
+    );
+  }
+
+  // ---- Changes ----
+
+  void update(EditSettings Function(EditSettings s) change) {
+    _history.push(change(_history.current));
+    _rebuild();
+    _schedulePersist();
+  }
+
+  void toggleItem(EditItem item) => update((s) {
+    // What the item would be with no override: flipping back to it removes the override.
+    final base = itemOn(item, s.copyWith(overrides: {...s.overrides}..remove(item.id)));
+    return s.toggleItem(item.id, currentlyOn: itemOn(item, s), categoryOn: base);
+  });
+
+  void undo() {
+    if (!_history.canUndo) return;
+    _history.undo();
+    _rebuild();
+    _schedulePersist();
+  }
+
+  void redo() {
+    if (!_history.canRedo) return;
+    _history.redo();
+    _rebuild();
+    _schedulePersist();
+  }
+
+  void _schedulePersist() {
+    _save?.cancel();
+    _save = Timer(const Duration(milliseconds: 400), () => unawaited(_persist()));
+  }
+
+  Future<void> _persist() async {
+    final db = _db;
+    await db
+        .into(db.editDocs)
+        .insertOnConflictUpdate(
+          EditDocsCompanion.insert(
+            projectId: _docKey,
+            json: jsonEncode(_history.current.toJson()),
+            updatedAt: DateTime.now(),
+          ),
+        );
+  }
+}
+
+final editorProvider = NotifierProvider.autoDispose.family<EditorController, EditorState, String>(EditorController.new);

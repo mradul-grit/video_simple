@@ -1,0 +1,190 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_engine/media_engine.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../../app/theme.dart';
+import '../../core/db/app_database.dart';
+import '../../core/db/db_providers.dart';
+import '../editor/render_plan.dart';
+import '../exports/local_exports.dart';
+import '../projects/clip_importer.dart';
+import '../projects/clip_list.dart';
+
+/// Renders [plan] on the phone, records the export and shows Save / Share.
+/// The progress sheet can be closed: the export keeps running (foreground service).
+Future<ExportRow?> runExport(BuildContext context, WidgetRef ref, {required String projectId, required RenderPlan plan}) async {
+  final engine = ref.read(mediaEngineProvider);
+  final taskId = MediaEngine.newTaskId();
+  final progress = ValueNotifier<double>(0);
+  final result = Completer<ExportRow?>();
+  Object? error;
+
+  Future<void> work() async {
+    try {
+      await engine.pause();
+      final base = await getApplicationSupportDirectory();
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final out = '${base.path}/exports/${projectId}_$stamp.mp4';
+      final path = await engine.exportPlan(jsonEncode(plan.json), out, taskId: taskId, onProgress: (p) => progress.value = p);
+      final thumbs = await engine
+          .thumbnails(path, outDir: '${base.path}/exports/thumbs/$stamp', count: 1, maxSize: 360)
+          .catchError((_) => <String>[]);
+      final project = await ref.read(localProjectsRepoProvider).project(projectId);
+      final out0 = plan.json['output']! as Map;
+      result.complete(
+        await ref
+            .read(localExportsRepoProvider)
+            .add(
+              projectId: projectId,
+              title: project?.title ?? 'Video',
+              path: path,
+              durationMs: (plan.durationS * 1000).round(),
+              width: out0['width']! as int,
+              height: out0['height']! as int,
+              thumbnailPath: thumbs.isEmpty ? null : thumbs.first,
+            ),
+      );
+    } catch (e) {
+      error = e;
+      result.complete(null);
+    }
+  }
+
+  unawaited(work());
+  if (!context.mounted) return result.future;
+  await showModalBottomSheet<void>(
+    context: context,
+    isDismissible: false,
+    enableDrag: false,
+    builder: (sheet) => _ExportSheet(
+      progress: progress,
+      result: result.future,
+      errorOf: () => error,
+      onCancel: () => engine.cancel(taskId),
+      durationS: plan.durationS,
+    ),
+  );
+  return result.future;
+}
+
+class _ExportSheet extends StatefulWidget {
+  const _ExportSheet({
+    required this.progress,
+    required this.result,
+    required this.errorOf,
+    required this.onCancel,
+    required this.durationS,
+  });
+
+  final ValueNotifier<double> progress;
+  final Future<ExportRow?> result;
+  final Object? Function() errorOf;
+  final VoidCallback onCancel;
+  final double durationS;
+
+  @override
+  State<_ExportSheet> createState() => _ExportSheetState();
+}
+
+class _ExportSheetState extends State<_ExportSheet> {
+  ExportRow? _done;
+  bool _finished = false;
+  final _watch = Stopwatch()..start();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.result.then((r) {
+      if (mounted) {
+        setState(() {
+          _done = r;
+          _finished = true;
+        });
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final error = widget.errorOf();
+    final cancelled = error is PlatformException && error.code == 'CANCELLED';
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(SfSpace.lg, SfSpace.lg, SfSpace.lg, SfSpace.md),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!_finished) ...[
+              Text('Exporting your video', style: t.titleLarge),
+              const SizedBox(height: SfSpace.xs),
+              Text('${formatClipDuration((widget.durationS * 1000).round())} \u00b7 1080\u00d71920 \u00b7 on this phone', style: t.bodyMedium),
+              const SizedBox(height: SfSpace.lg),
+              ValueListenableBuilder<double>(
+                valueListenable: widget.progress,
+                builder: (_, p, _) {
+                  final secs = _watch.elapsedMilliseconds / 1000;
+                  final left = p > 0.05 ? secs / p - secs : null;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      LinearProgressIndicator(value: p == 0 ? null : p, minHeight: 6, borderRadius: BorderRadius.circular(3)),
+                      const SizedBox(height: SfSpace.sm),
+                      Text(
+                        '${(p * 100).round()}%${left == null ? '' : ' \u00b7 about ${left.ceil()} s left'}',
+                        style: t.bodySmall,
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: SfSpace.lg),
+              Row(
+                children: [
+                  TextButton(onPressed: widget.onCancel, child: const Text('Cancel export')),
+                  const Spacer(),
+                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('Keep editing')),
+                ],
+              ),
+            ] else if (_done != null) ...[
+              Row(
+                children: [
+                  const Icon(Icons.check_circle_rounded, color: SfColors.success),
+                  const SizedBox(width: SfSpace.sm),
+                  Text('Your video is ready', style: t.titleLarge),
+                ],
+              ),
+              const SizedBox(height: SfSpace.xs),
+              Text(
+                '${formatClipDuration(_done!.durationMs)} \u00b7 ${(_done!.sizeBytes / (1 << 20)).toStringAsFixed(1)} MB',
+                style: t.bodyMedium,
+              ),
+              const SizedBox(height: SfSpace.md),
+              ExportActions(export: _done!),
+              const SizedBox(height: SfSpace.sm),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
+              ),
+            ] else ...[
+              Text(cancelled ? 'Export cancelled' : "Export didn't finish", style: t.titleLarge),
+              const SizedBox(height: SfSpace.xs),
+              if (!cancelled)
+                Text(error is PlatformException ? (error.message ?? error.code) : '$error', style: t.bodyMedium),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
