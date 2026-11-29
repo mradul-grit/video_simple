@@ -78,4 +78,6 @@ dependencies {
     implementation("androidx.media3:media3-effect:$media3Version")
     implementation("androidx.media3:media3-common:$media3Version")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Face position for framing, zoom and light. Bundled model: works offline, ~7 MB.
+    implementation("com.google.mlkit:face-detection:16.1.7")
 }

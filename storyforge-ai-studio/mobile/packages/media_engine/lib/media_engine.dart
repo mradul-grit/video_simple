@@ -6,7 +6,7 @@ import 'dart:async';
 
 import 'src/messages.g.dart';
 
-export 'src/messages.g.dart' show ClipInfo;
+export 'src/messages.g.dart' show ClipInfo, FaceInfo;
 
 /// What the live preview is doing. [positionMs] and [durationMs] are on the output timeline.
 class PreviewState {
@@ -44,6 +44,9 @@ class MediaEngine {
       _api.thumbnails(uri, count, maxSize, outDir);
 
   Future<void> cancel(String taskId) => _api.cancel(taskId);
+
+  /// Median face position over [samples] frames (fractions of the displayed frame).
+  Future<FaceInfo> detectFace(String uri, {int samples = 8}) => _api.detectFace(uri, samples);
 
   // ---- Preview ----
 

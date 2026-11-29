@@ -8,6 +8,7 @@ import '../../core/db/app_database.dart';
 import '../../core/db/db_providers.dart';
 import '../analysis/analysis_runner.dart';
 import '../analysis/clip_result.dart';
+import '../projects/clip_importer.dart';
 import '../editor/render_plan.dart';
 import 'clip_stats.dart';
 import 'edit_settings.dart';
@@ -70,6 +71,7 @@ class EditorController extends Notifier<EditorState> {
   ProjectAnalysis _analysis = const ProjectAnalysis(results: {}, cleanVoice: {}, studioVoice: {});
   List<ClipRow> _clips = const [];
   final Map<String, ClipStats> _stats = {};
+  final Map<String, ({double x, double y})> _faces = {};
   Timer? _save;
   late AppDatabase _db;
 
@@ -116,18 +118,41 @@ class EditorController extends Notifier<EditorState> {
     unawaited(_measure());
   }
 
-  /// Brightness and colour per clip, from the thumbnails, for auto light.
+  /// Per clip, in the background: brightness and colour from the thumbnail (auto light) and
+  /// the face position (framing, zoom, light centre). Faces are stored so this runs once.
   Future<void> _measure() async {
-    var changed = false;
-    for (final c in _clips) {
-      if (_stats.containsKey(c.id) || c.thumbnailPath == null) continue;
-      final s = await measureThumbnail(c.thumbnailPath!);
-      if (s != null) {
-        _stats[c.id] = s;
-        changed = true;
+    final store = ref.read(analysisStoreProvider);
+    final engine = ref.read(mediaEngineProvider);
+    for (final c in [..._clips]) {
+      var changed = false;
+      if (!_stats.containsKey(c.id) && c.thumbnailPath != null) {
+        final s = await measureThumbnail(c.thumbnailPath!);
+        if (s != null) {
+          _stats[c.id] = s;
+          changed = true;
+        }
       }
+      if (!_faces.containsKey(c.id)) {
+        var face = await store.face(projectId, c.id);
+        if (face == null) {
+          try {
+            final f = await engine.detectFace(c.uri);
+            face = {'found': f.found, 'x': f.x, 'y': f.y, 'w': f.w, 'h': f.h, 'hits': f.hits, 'samples': f.samples};
+            await store.saveFace(projectId, c.id, face);
+          } on Object {
+            face = null; // unreadable now: try again next time the editor opens
+          }
+        }
+        if (face != null && face['found'] == true) {
+          // Frame on the eyes, a little above the face centre.
+          final y = (face['y'] as num).toDouble() - 0.08 * (face['h'] as num).toDouble();
+          _faces[c.id] = (x: (face['x'] as num).toDouble(), y: y.clamp(0.0, 1.0).toDouble());
+          changed = true;
+        }
+      }
+      if (!ref.mounted) return;
+      if (changed) _rebuild();
     }
-    if (changed && ref.mounted) _rebuild();
   }
 
   void _rebuild({bool? loaded}) {
@@ -192,6 +217,7 @@ class EditorController extends Notifier<EditorState> {
           VoiceMode.studio => _analysis.studioVoice.isEmpty ? _analysis.cleanVoice : _analysis.studioVoice,
         },
         reframe: s.reframe,
+        faces: _faces,
         autoZoom: s.autoZoom && items.any((i) => i.kind.startsWith('cut.') && itemOn(i, s)),
         lightPreset: s.light.planName,
         lightStrength: s.lightStrength,

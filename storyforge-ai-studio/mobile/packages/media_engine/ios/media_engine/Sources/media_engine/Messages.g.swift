@@ -278,11 +278,80 @@ struct ClipInfo: Hashable, CustomStringConvertible {
   }
 }
 
+/// Median face position in a clip, as fractions of the displayed frame.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct FaceInfo: Hashable, CustomStringConvertible {
+  var found: Bool
+  var x: Double
+  var y: Double
+  var w: Double
+  var h: Double
+  var samples: Int64
+  var hits: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> FaceInfo? {
+    let found = pigeonVar_list[0] as! Bool
+    let x = pigeonVar_list[1] as! Double
+    let y = pigeonVar_list[2] as! Double
+    let w = pigeonVar_list[3] as! Double
+    let h = pigeonVar_list[4] as! Double
+    let samples = pigeonVar_list[5] as! Int64
+    let hits = pigeonVar_list[6] as! Int64
+
+    return FaceInfo(
+      found: found,
+      x: x,
+      y: y,
+      w: w,
+      h: h,
+      samples: samples,
+      hits: hits
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      found,
+      x,
+      y,
+      w,
+      h,
+      samples,
+      hits,
+    ]
+  }
+  static func == (lhs: FaceInfo, rhs: FaceInfo) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MessagesPigeonInternal.deepEquals(lhs.found, rhs.found) && MessagesPigeonInternal.deepEquals(lhs.x, rhs.x) && MessagesPigeonInternal.deepEquals(lhs.y, rhs.y) && MessagesPigeonInternal.deepEquals(lhs.w, rhs.w) && MessagesPigeonInternal.deepEquals(lhs.h, rhs.h) && MessagesPigeonInternal.deepEquals(lhs.samples, rhs.samples) && MessagesPigeonInternal.deepEquals(lhs.hits, rhs.hits)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("FaceInfo")
+    MessagesPigeonInternal.deepHash(value: found, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: x, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: y, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: w, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: h, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: samples, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: hits, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "FaceInfo(found: \(String(describing: found)), x: \(String(describing: x)), y: \(String(describing: y)), w: \(String(describing: w)), h: \(String(describing: h)), samples: \(String(describing: samples)), hits: \(String(describing: hits)))"
+  }
+}
+
 private class MessagesPigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
     case 129:
       return ClipInfo.fromList(self.readValue() as! [Any?])
+    case 130:
+      return FaceInfo.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -293,6 +362,9 @@ private class MessagesPigeonCodecWriter: FlutterStandardWriter {
   override func writeValue(_ value: Any) {
     if let value = value as? ClipInfo {
       super.writeByte(129)
+      super.writeValue(value.toList())
+    } else if let value = value as? FaceInfo {
+      super.writeByte(130)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -330,6 +402,8 @@ protocol MediaEngineHostApi {
   func thumbnails(uri: String, count: Int64, maxSize: Int64, outDir: String) async throws -> [String]
   /// Cancels a running task. No-op if it already finished.
   func cancel(taskId: String) throws
+  /// Finds the speaker's face on [samples] frames spread over the clip (on device).
+  func detectFace(uri: String, samples: Int64) async throws -> FaceInfo
   /// Creates the preview and returns the texture id for `Texture(textureId: ...)`.
   /// [width] x [height] is the render size of the preview (smaller than the export).
   func createPreview(width: Int64, height: Int64) async throws -> Int64
@@ -454,6 +528,25 @@ class MediaEngineHostApiSetup {
       }
     } else {
       cancelChannel.setMessageHandler(nil)
+    }
+    /// Finds the speaker's face on [samples] frames spread over the clip (on device).
+    let detectFaceChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.detectFace\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      detectFaceChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let uriArg = args[0] as! String
+        let samplesArg = args[1] as! Int64
+        Task { @MainActor in
+          do {
+            let result = try await api.detectFace(uri: uriArg, samples: samplesArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      detectFaceChannel.setMessageHandler(nil)
     }
     /// Creates the preview and returns the texture id for `Texture(textureId: ...)`.
     /// [width] x [height] is the render size of the preview (smaller than the export).

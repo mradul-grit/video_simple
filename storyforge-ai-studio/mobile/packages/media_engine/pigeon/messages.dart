@@ -44,6 +44,27 @@ class ClipInfo {
   int? sizeBytes;
 }
 
+/// Median face position in a clip, as fractions of the displayed frame.
+class FaceInfo {
+  FaceInfo({
+    required this.found,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    required this.samples,
+    required this.hits,
+  });
+
+  bool found;
+  double x;
+  double y;
+  double w;
+  double h;
+  int samples;
+  int hits;
+}
+
 @HostApi()
 abstract class MediaEngineHostApi {
   /// Reads clip facts. Accepts content:// URIs and absolute file paths.
@@ -66,6 +87,10 @@ abstract class MediaEngineHostApi {
 
   /// Cancels a running task. No-op if it already finished.
   void cancel(String taskId);
+
+  /// Finds the speaker's face on [samples] frames spread over the clip (on device).
+  @async
+  FaceInfo detectFace(String uri, int samples);
 
   // ---- Preview: one live preview at a time, drawn into a Flutter texture. ----
 

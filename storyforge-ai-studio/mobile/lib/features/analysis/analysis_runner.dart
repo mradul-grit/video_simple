@@ -96,6 +96,7 @@ class ProjectAnalysis {
 
 const _kindResult = 'clip_result_v1';
 const _kindJob = 'clip_job';
+const _kindFace = 'face_v1';
 
 class AnalysisStore {
   AnalysisStore(this.db);
@@ -149,6 +150,12 @@ class AnalysisStore {
     final j = await _get(projectId, clipId, _kindResult);
     return j == null ? null : ClipResult.fromJson(j);
   }
+
+  Future<void> saveFace(String projectId, String clipId, Map<String, dynamic> face) =>
+      _put(projectId, clipId, _kindFace, face);
+
+  /// Stored face position, or null when not detected yet. `found: false` means no face.
+  Future<Map<String, dynamic>?> face(String projectId, String clipId) => _get(projectId, clipId, _kindFace);
 
   Stream<int> watchResultCount(String projectId) =>
       (db.select(db.analysisResults)..where((r) => r.projectId.equals(projectId) & r.kind.equals(_kindResult)))
