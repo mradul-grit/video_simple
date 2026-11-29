@@ -1,0 +1,412 @@
+import 'dart:math' as math;
+
+/// The render plan (manifest v2): everything the native engine needs to preview and export
+/// the edit. Edit logic lives here in Dart; native code only executes the plan.
+/// Schema: EDIT_MANIFEST.v2.schema.json. Times are seconds; positions are fractions of the frame.
+
+/// A source clip as the planner sees it.
+class PlanClip {
+  const PlanClip({
+    required this.id,
+    required this.uri,
+    required this.durationS,
+    required this.width,
+    required this.height,
+    this.rotation = 0,
+    this.fps = 30,
+    this.hasAudio = true,
+    this.isHdr = false,
+  });
+
+  final String id;
+  final String uri;
+  final double durationS;
+  final int width;
+  final int height;
+  final int rotation;
+  final double fps;
+  final bool hasAudio;
+  final bool isHdr;
+
+  /// Size as the viewer sees it (after rotation).
+  double get displayWidth => (rotation % 180 == 90 ? height : width).toDouble();
+  double get displayHeight => (rotation % 180 == 90 ? width : height).toDouble();
+}
+
+/// One toggle-able item of the suggested edit (see "Suggestion model" in ARCHITECTURE_V2.md).
+class PlanSuggestion {
+  const PlanSuggestion({
+    required this.id,
+    required this.kind,
+    required this.start,
+    required this.end,
+    this.clipId,
+    this.payload = const {},
+    this.status = 'default',
+  });
+
+  final String id;
+
+  /// cut.silence, cut.filler, cut.retake, cut.offtopic, subtitle, caption, image, ...
+  final String kind;
+  final String? clipId;
+
+  /// Source-clip seconds.
+  final double start;
+  final double end;
+  final Map<String, Object?> payload;
+
+  /// 'default' follows the category switch; 'on' / 'off' override it.
+  final String status;
+
+  /// The category switch this item belongs to: cuts, subtitles, captions, images, music.
+  String get category => switch (kind.split('.').first) {
+    'cut' => 'cuts',
+    'subtitle' => 'subtitles',
+    'caption' => 'captions',
+    'image' => 'images',
+    final other => other,
+  };
+}
+
+class MusicChoice {
+  const MusicChoice({required this.path, this.volume = 0.25, this.fadeOutS = 2, this.duckDb = -18});
+
+  final String path;
+
+  /// Linear gain 0..1 while nobody speaks.
+  final double volume;
+  final double fadeOutS;
+
+  /// How far the music drops while speech is playing.
+  final double duckDb;
+}
+
+class PlanSettings {
+  const PlanSettings({
+    this.width = 1080,
+    this.height = 1920,
+    this.fps = 30,
+    this.switches = const {},
+    this.voiceMode = 'clean',
+    this.voiceFiles = const {},
+    this.reframe = true,
+    this.autoZoom = true,
+    this.zoomIn = 1.12,
+    this.faces = const {},
+    this.music,
+    this.lightPreset = 'auto',
+    this.lightStrength = 0.6,
+    this.speechByClip = const {},
+    this.minKeepS = 0.15,
+    this.fadeMs = 15,
+  });
+
+  final int width;
+  final int height;
+  final double fps;
+
+  /// Category switches (cuts, subtitles, captions, images, music, light) and cut sub-switches
+  /// (cut.silence, cut.filler, cut.retake, cut.offtopic). A missing key means "on" for a
+  /// sub-switch and "off" for a category.
+  final Map<String, bool> switches;
+
+  /// off | clean | studio. 'off' uses the original audio.
+  final String voiceMode;
+
+  /// Cleaned audio per clip id (time-aligned with the clip). Missing = use the clip's own audio.
+  final Map<String, String> voiceFiles;
+
+  /// Fill the frame by cropping (true) or fit with bars (false).
+  final bool reframe;
+  final bool autoZoom;
+  final double zoomIn;
+
+  /// Face centre per clip as fractions of the displayed frame. Default is (0.5, 0.4).
+  final Map<String, ({double x, double y})> faces;
+  final MusicChoice? music;
+  final String lightPreset; // off | auto | ring | soft_left | soft_right
+  final double lightStrength; // 0..1
+
+  /// Speech ranges per clip in source seconds, used to duck music.
+  final Map<String, List<(double, double)>> speechByClip;
+
+  /// Kept fragments shorter than this are dropped (they would flash by).
+  final double minKeepS;
+  final int fadeMs;
+
+  bool on(String key) => switches[key] ?? false;
+}
+
+/// Whether a suggestion is part of the edit right now.
+bool isEnabled(PlanSuggestion s, Map<String, bool> switches) {
+  if (s.status == 'on') return true;
+  if (s.status == 'off') return false;
+  if (!(switches[s.category] ?? false)) return false;
+  // Cut sub-switches (cut.silence, ...) default to on when absent.
+  return s.category != 'cuts' || (switches[s.kind] ?? true);
+}
+
+class CropRect {
+  const CropRect(this.x, this.y, this.w, this.h);
+
+  final double x, y, w, h;
+
+  Map<String, Object?> toJson() => {'x': _r(x), 'y': _r(y), 'w': _r(w), 'h': _r(h)};
+}
+
+/// The part of the frame shown in the output, as fractions of the displayed frame.
+CropRect cropFor({
+  required double displayWidth,
+  required double displayHeight,
+  required double outAspect,
+  double zoom = 1,
+  double faceX = 0.5,
+  double faceY = 0.4,
+  bool reframe = true,
+}) {
+  var w = 1.0, h = 1.0;
+  if (reframe) {
+    final src = displayWidth / displayHeight;
+    if (src > outAspect) {
+      w = outAspect / src;
+    } else {
+      h = src / outAspect;
+    }
+  }
+  w /= zoom;
+  h /= zoom;
+  final cx = faceX.clamp(w / 2, 1 - w / 2).toDouble();
+  final cy = faceY.clamp(h / 2, 1 - h / 2).toDouble();
+  return CropRect(cx - w / 2, cy - h / 2, w, h);
+}
+
+class PlanSegment {
+  const PlanSegment({
+    required this.id,
+    required this.clipId,
+    required this.srcStart,
+    required this.srcEnd,
+    required this.outStart,
+    required this.crop,
+    required this.zoom,
+  });
+
+  final String id;
+  final String clipId;
+  final double srcStart;
+  final double srcEnd;
+  final double outStart;
+  final CropRect crop;
+  final double zoom;
+
+  double get length => srcEnd - srcStart;
+  double get outEnd => outStart + length;
+}
+
+typedef OutRange = (double start, double end);
+
+/// Maps source times of a clip to output times, across all cuts.
+class OutputTimeline {
+  const OutputTimeline(this.segments);
+
+  final List<PlanSegment> segments;
+
+  double get durationS => segments.isEmpty ? 0 : segments.last.outEnd;
+
+  /// Output ranges covered by source range [start, end] of [clipId]. A range that spans a cut
+  /// is split in two; pieces shorter than [minLen] are dropped.
+  List<OutRange> mapRange(String clipId, double start, double end, {double minLen = 0.2}) {
+    final out = <OutRange>[];
+    for (final s in segments) {
+      if (s.clipId != clipId) continue;
+      final a = math.max(start, s.srcStart), b = math.min(end, s.srcEnd);
+      if (b - a < minLen) continue;
+      out.add((s.outStart + (a - s.srcStart), s.outStart + (b - s.srcStart)));
+    }
+    return out;
+  }
+}
+
+/// The finished plan.
+class RenderPlan {
+  const RenderPlan({required this.projectId, required this.clips, required this.timeline, required this.json});
+
+  final String projectId;
+  final List<PlanClip> clips;
+  final OutputTimeline timeline;
+
+  /// Schema v2 document, ready to send to the native engine.
+  final Map<String, Object?> json;
+
+  double get durationS => timeline.durationS;
+}
+
+/// Builds the plan from clips (in joining order), suggestions and settings.
+RenderPlan buildRenderPlan({
+  required String projectId,
+  required List<PlanClip> clips,
+  required List<PlanSuggestion> suggestions,
+  PlanSettings settings = const PlanSettings(),
+}) {
+  final outAspect = settings.width / settings.height;
+  final segments = <PlanSegment>[];
+  var out = 0.0;
+
+  for (final clip in clips) {
+    final cuts = [
+      for (final s in suggestions)
+        if (s.kind.startsWith('cut.') && s.clipId == clip.id && isEnabled(s, settings.switches)) (s.start, s.end),
+    ];
+    for (final (a, b) in _keptRanges(clip.durationS, cuts, settings.minKeepS)) {
+      final index = segments.length;
+      final zoom = settings.autoZoom && index.isOdd ? settings.zoomIn : 1.0;
+      final face = settings.faces[clip.id] ?? (x: 0.5, y: 0.4);
+      segments.add(
+        PlanSegment(
+          id: 'seg_$index',
+          clipId: clip.id,
+          srcStart: a,
+          srcEnd: b,
+          outStart: out,
+          zoom: zoom,
+          crop: cropFor(
+            displayWidth: clip.displayWidth,
+            displayHeight: clip.displayHeight,
+            outAspect: outAspect,
+            zoom: zoom,
+            faceX: face.x,
+            faceY: face.y,
+            reframe: settings.reframe,
+          ),
+        ),
+      );
+      out += b - a;
+    }
+  }
+
+  final timeline = OutputTimeline(segments);
+  final json = _toJson(projectId, clips, suggestions, settings, timeline);
+  return RenderPlan(projectId: projectId, clips: clips, timeline: timeline, json: json);
+}
+
+/// The ranges of [0, duration] that are not cut, in order, without fragments shorter than [minKeep].
+List<OutRange> _keptRanges(double duration, List<OutRange> cuts, double minKeep) {
+  final merged = <OutRange>[];
+  final sorted = [for (final (a, b) in cuts) (a.clamp(0, duration).toDouble(), b.clamp(0, duration).toDouble())]
+    ..removeWhere((c) => c.$2 <= c.$1)
+    ..sort((x, y) => x.$1.compareTo(y.$1));
+  for (final c in sorted) {
+    if (merged.isNotEmpty && c.$1 <= merged.last.$2) {
+      merged[merged.length - 1] = (merged.last.$1, math.max(merged.last.$2, c.$2));
+    } else {
+      merged.add(c);
+    }
+  }
+  final kept = <OutRange>[];
+  var cursor = 0.0;
+  for (final c in [...merged, (duration, duration)]) {
+    if (c.$1 - cursor >= minKeep) kept.add((cursor, c.$1));
+    cursor = math.max(cursor, c.$2);
+  }
+  return kept;
+}
+
+double _r(double v) => (v * 1000).roundToDouble() / 1000;
+
+Map<String, Object?> _toJson(
+  String projectId,
+  List<PlanClip> clips,
+  List<PlanSuggestion> suggestions,
+  PlanSettings st,
+  OutputTimeline tl,
+) {
+  List<Map<String, Object?>> overlays(String kind) {
+    final items = <Map<String, Object?>>[];
+    for (final s in suggestions) {
+      if (s.kind != kind || s.clipId == null || !isEnabled(s, st.switches)) continue;
+      var piece = 0;
+      for (final (a, b) in tl.mapRange(s.clipId!, s.start, s.end)) {
+        items.add({
+          'id': piece == 0 ? s.id : '${s.id}_$piece',
+          'suggestion_id': s.id,
+          'start': _r(a),
+          'end': _r(b),
+          'payload': s.payload,
+        });
+        piece++;
+      }
+    }
+    items.sort((x, y) => (x['start']! as double).compareTo(y['start']! as double));
+    return items;
+  }
+
+  final speech = <List<double>>[];
+  for (final e in st.speechByClip.entries) {
+    for (final (a, b) in e.value) {
+      for (final (oa, ob) in tl.mapRange(e.key, a, b, minLen: 0.05)) {
+        speech.add([_r(oa), _r(ob)]);
+      }
+    }
+  }
+  speech.sort((x, y) => x[0].compareTo(y[0]));
+
+  final useCleaned = st.voiceMode != 'off';
+  final music = st.music;
+  final light = st.on('light') && st.lightPreset != 'off';
+  return {
+    'schema_version': '2.0',
+    'project_id': projectId,
+    'output': {'width': st.width, 'height': st.height, 'fps': st.fps},
+    'duration_s': _r(tl.durationS),
+    'sources': [
+      for (final c in clips)
+        {
+          'id': c.id,
+          'uri': c.uri,
+          'duration_s': _r(c.durationS),
+          'width': c.width,
+          'height': c.height,
+          'rotation': c.rotation,
+          'fps': c.fps,
+          'has_audio': c.hasAudio,
+          'is_hdr': c.isHdr,
+        },
+    ],
+    'video': [
+      for (final s in tl.segments)
+        {
+          'id': s.id,
+          'clip_id': s.clipId,
+          'src_start': _r(s.srcStart),
+          'src_end': _r(s.srcEnd),
+          'out_start': _r(s.outStart),
+          'out_end': _r(s.outEnd),
+          'crop': s.crop.toJson(),
+          'zoom': s.zoom,
+        },
+    ],
+    'voice': {
+      'mode': st.voiceMode,
+      'fade_ms': st.fadeMs,
+      // The cleaned file is aligned with the clip, so it uses the same source ranges as the video.
+      'sources': {
+        for (final c in clips)
+          c.id: useCleaned && st.voiceFiles[c.id] != null
+              ? {'kind': 'file', 'path': st.voiceFiles[c.id]}
+              : {'kind': 'clip', 'path': null},
+      },
+    },
+    'overlays': {'subtitles': overlays('subtitle'), 'captions': overlays('caption'), 'images': overlays('image')},
+    'music': music == null || !st.on('music')
+        ? null
+        : {
+            'path': music.path,
+            'volume': music.volume,
+            'fade_out_s': music.fadeOutS,
+            'duck_db': music.duckDb,
+            'speech': speech,
+          },
+    'light': light ? {'preset': st.lightPreset, 'strength': st.lightStrength} : null,
+  };
+}

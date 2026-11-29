@@ -1,10 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../app/theme.dart';
-import '../../core/providers.dart';
+import '../../core/db/db_providers.dart';
+import '../../core/db/local_projects.dart';
 import '../../shared/widgets.dart';
+import 'clip_importer.dart';
+import 'clip_list.dart';
 
 /// Language hint passed to transcription. Accuracy claims need an evaluation set first.
 const projectLanguages = <(String, String, String?)>[
@@ -17,6 +23,11 @@ const projectLanguages = <(String, String, String?)>[
 /// All presets export 1080\u00d71920 (9:16); they differ only in the intended platform.
 const outputPresets = <(String, String)>[('reels', 'Instagram Reel'), ('shorts', 'YouTube Short'), ('story', 'Story')];
 
+String defaultTitle(DateTime now) {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return 'Video ${now.day} ${months[now.month - 1]}';
+}
+
 class NewProjectScreen extends ConsumerStatefulWidget {
   const NewProjectScreen({super.key});
 
@@ -26,38 +37,98 @@ class NewProjectScreen extends ConsumerStatefulWidget {
 
 class _NewProjectScreenState extends ConsumerState<NewProjectScreen> {
   final _form = GlobalKey<FormState>();
-  final _title = TextEditingController();
+  final _title = TextEditingController(text: defaultTitle(DateTime.now()));
+  final _projectId = const Uuid().v4();
+  final _clips = <ClipDraft>[];
   String _language = 'auto';
   String _preset = 'reels';
   bool _busy = false;
+  String? _importing;
+  bool _created = false;
 
   @override
   void dispose() {
     _title.dispose();
+    // Thumbnails made for a project that was never created are not needed.
+    if (!_created) unawaited(ref.read(clipImporterProvider).deleteProjectFiles(_projectId));
     super.dispose();
+  }
+
+  Future<void> _addVideos() async {
+    final room = maxClipsPerProject - _clips.length;
+    if (room <= 0) {
+      showSnack(context, 'A project holds up to $maxClipsPerProject clips.');
+      return;
+    }
+    try {
+      final picked = await ref.read(clipPickerProvider)();
+      if (picked.isEmpty || !mounted) return;
+      final result = await ref
+          .read(clipImporterProvider)
+          .import(
+            projectId: _projectId,
+            picked: picked,
+            existingUris: {for (final c in _clips) c.uri},
+            room: room,
+            onProgress: (done, total) {
+              if (mounted) setState(() => _importing = done < total ? 'Reading video ${done + 1} of $total\u2026' : null);
+            },
+          );
+      if (!mounted) return;
+      setState(() {
+        _importing = null;
+        // Recording order first; the user can drag to change it.
+        final merged = [..._clips, ...result.clips];
+        _clips
+          ..clear()
+          ..addAll(_clips.isEmpty ? sortByRecordingTime(merged) : merged);
+      });
+      final notes = [
+        if (result.failed.isNotEmpty) "Couldn't read: ${result.failed.join(', ')}.",
+        if (result.skippedDuplicates > 0) '${result.skippedDuplicates} already added.',
+        if (result.overLimit > 0) '${result.overLimit} left out (limit $maxClipsPerProject).',
+      ];
+      if (notes.isNotEmpty) showSnack(context, notes.join(' '));
+    } catch (e) {
+      if (mounted) {
+        setState(() => _importing = null);
+        showSnack(context, "Couldn't open the video picker. $e");
+      }
+    }
   }
 
   Future<void> _create() async {
     if (!_form.currentState!.validate()) return;
+    if (_clips.isEmpty) {
+      showSnack(context, 'Add at least one video.');
+      return;
+    }
     setState(() => _busy = true);
     try {
-      final p = await ref
-          .read(apiProvider)
-          .createProject(title: _title.text.trim(), language: _language, preset: _preset);
-      ref.invalidate(projectsProvider);
-      if (mounted) context.pushReplacement('/projects/${p.id}');
+      await ref
+          .read(localProjectsRepoProvider)
+          .create(id: _projectId, title: _title.text.trim(), language: _language, preset: _preset, clips: _clips);
+      _created = true;
+      if (mounted) context.pushReplacement('/p/$_projectId');
     } catch (e) {
-      if (mounted) showSnack(context, e.toString());
+      if (mounted) showSnack(context, "Couldn't create the project. $e");
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  void _reorder(List<String> ids) => setState(() {
+    final byId = {for (final c in _clips) c.id: c};
+    _clips
+      ..clear()
+      ..addAll([for (final id in ids) byId[id]!]);
+  });
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final note = projectLanguages.firstWhere((l) => l.$1 == _language).$3;
-
+    final total = _clips.fold<int>(0, (a, c) => a + c.durationMs);
     return Scaffold(
       appBar: AppBar(title: const Text('New video')),
       body: SafeArea(
@@ -66,21 +137,35 @@ class _NewProjectScreenState extends ConsumerState<NewProjectScreen> {
           child: ListView(
             padding: const EdgeInsets.all(SfSpace.lg),
             children: [
+              SectionHeader(
+                'Your clips',
+                trailing: _clips.isEmpty ? null : Text(formatClipDuration(total), style: t.bodyMedium),
+              ),
+              if (_clips.isNotEmpty) ...[
+                ClipList(
+                  clips: [for (final c in _clips) _item(c)],
+                  onReorder: _reorder,
+                  onRemove: (id) => setState(() => _clips.removeWhere((c) => c.id == id)),
+                ),
+                Text('Ordered by recording time. Drag to change the order.', style: t.bodySmall),
+                const SizedBox(height: SfSpace.sm),
+              ],
+              OutlinedButton.icon(
+                onPressed: _importing == null ? _addVideos : null,
+                icon: const Icon(Icons.video_library_outlined),
+                label: Text(_importing ?? (_clips.isEmpty ? 'Choose videos' : 'Add more videos')),
+              ),
+              const SectionHeader('Title'),
               TextFormField(
                 controller: _title,
-                autofocus: true,
                 maxLength: 500,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Title',
-                  helperText: 'For example: How a tap washer works',
-                  counterText: '',
-                ),
+                decoration: const InputDecoration(counterText: ''),
                 validator: (v) => (v ?? '').trim().isEmpty ? 'Give your video a title' : null,
               ),
               const SectionHeader('Spoken language'),
               DropdownButtonFormField<String>(
-                value: _language,
+                initialValue: _language,
                 isExpanded: true,
                 items: [
                   for (final l in projectLanguages)
@@ -114,7 +199,7 @@ class _NewProjectScreenState extends ConsumerState<NewProjectScreen> {
               const SizedBox(height: SfSpace.sm),
               Text('Exports are vertical 1080\u00d71920 MP4. You publish them yourself.', style: t.bodyMedium),
               const SizedBox(height: SfSpace.xl),
-              PrimaryButton(label: 'Create project', onPressed: _create, busy: _busy),
+              PrimaryButton(label: 'Create project', onPressed: _importing == null ? _create : () {}, busy: _busy),
             ],
           ),
         ),
@@ -122,3 +207,17 @@ class _NewProjectScreenState extends ConsumerState<NewProjectScreen> {
     );
   }
 }
+
+ClipItem _item(ClipDraft c) => ClipItem(
+  id: c.id,
+  name: c.displayName ?? 'Video',
+  durationMs: c.durationMs,
+  width: c.width,
+  height: c.height,
+  rotation: c.rotation,
+  hasAudio: c.hasAudio,
+  isHdr: c.isHdr,
+  recordedAtMs: c.recordedAtMs,
+  thumbnailPath: c.thumbnailPath,
+  needsRepick: !c.accessPersisted && c.uri.startsWith('content://'),
+);

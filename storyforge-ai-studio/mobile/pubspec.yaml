@@ -7,7 +7,10 @@ environment:
   sdk: ^3.7.2
 
 dependencies:
+  android_file_picker: ^2.2.1
   dio: ^5.11.1
+  drift: ^2.35.4
+  drift_flutter: ^0.3.1
   file_picker: ^13.4.1
   flutter:
     sdk: flutter
@@ -16,7 +19,9 @@ dependencies:
   go_router: ^18.1.4
   media_engine:
     path: packages/media_engine
+  path_provider: ^2.1.6
   shared_preferences: ^2.5.3
+  uuid: ^4.6.0
   video_player: ^2.10.1
 
 dev_dependencies:
@@ -26,6 +31,8 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^6.0.0
   mocktail: ^1.0.5
+  drift_dev: ^2.35.3
+  build_runner: ^2.17.1
 
 flutter:
   uses-material-design: true

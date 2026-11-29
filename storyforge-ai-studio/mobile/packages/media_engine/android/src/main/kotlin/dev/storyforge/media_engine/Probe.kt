@@ -43,8 +43,11 @@ internal object Probe {
                 } else null
 
             val (name, size) = nameAndSize(context, uri)
-            val created = mediaStoreDateTaken(context, uri)
-                ?: parseMp4Date(meta(MediaMetadataRetriever.METADATA_KEY_DATE))
+            // Best to worst: the MP4's own creation time, the gallery's DATE_TAKEN, the provider's
+            // last-modified time, then the file's modified time.
+            val created = parseMp4Date(meta(MediaMetadataRetriever.METADATA_KEY_DATE))
+                ?: queryTime(context, uri, MediaStore.MediaColumns.DATE_TAKEN)
+                ?: queryTime(context, uri, "last_modified")
                 ?: uri.path?.takeIf { uri.scheme == "file" }?.let { File(it).lastModified().takeIf { t -> t > 0 } }
 
             ClipInfo(
@@ -99,11 +102,11 @@ internal object Probe {
         }
     }
 
-    /** DATE_TAKEN is in ms; only MediaStore-backed URIs (incl. photo picker) have it. */
-    private fun mediaStoreDateTaken(context: Context, uri: Uri): Long? {
+    /** Reads one millisecond-timestamp column from a content URI, if the provider has it. */
+    private fun queryTime(context: Context, uri: Uri, column: String): Long? {
         if (uri.scheme != "content") return null
         return try {
-            context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATE_TAKEN), null, null, null)
+            context.contentResolver.query(uri, arrayOf(column), null, null, null)
                 ?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).takeIf { it > 0 } else null }
         } catch (e: Exception) {
             null

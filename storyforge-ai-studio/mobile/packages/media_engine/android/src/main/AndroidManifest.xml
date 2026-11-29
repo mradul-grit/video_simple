@@ -1,3 +1,19 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-  package="dev.storyforge.media_engine">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Keeps an export alive when the user leaves the app. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Package visibility (Android 11+): needed to find Instagram for Share to Reels. -->
+    <queries>
+        <package android:name="com.instagram.android" />
+    </queries>
+
+    <application>
+        <service
+            android:name="dev.storyforge.media_engine.ExportService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProcessing|dataSync" />
+    </application>
 </manifest>

@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyforge.invalid/schemas/render-plan-v2.json",
+  "title": "StoryForge render plan (manifest v2)",
+  "description": "Everything the on-device engine needs to preview and export an edit. Built in Dart (render_plan.dart), executed natively. Times are seconds; positions are fractions of the frame. v1 (EDIT_MANIFEST.schema.json) stays for the FFmpeg reference renderer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project_id", "output", "duration_s", "sources", "video", "voice", "overlays", "music", "light"],
+  "$defs": {
+    "fraction": {"type": "number", "minimum": 0, "maximum": 1},
+    "seconds": {"type": "number", "minimum": 0},
+    "crop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "w", "h"],
+      "properties": {
+        "x": {"$ref": "#/$defs/fraction"},
+        "y": {"$ref": "#/$defs/fraction"},
+        "w": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "h": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
+      }
+    },
+    "overlayItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "suggestion_id", "start", "end", "payload"],
+      "properties": {
+        "id": {"type": "string"},
+        "suggestion_id": {"type": "string"},
+        "start": {"$ref": "#/$defs/seconds"},
+        "end": {"$ref": "#/$defs/seconds"},
+        "payload": {"type": "object"}
+      }
+    }
+  },
+  "properties": {
+    "schema_version": {"const": "2.0"},
+    "project_id": {"type": "string"},
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "fps"],
+      "properties": {
+        "width": {"type": "integer", "minimum": 240, "maximum": 3840},
+        "height": {"type": "integer", "minimum": 240, "maximum": 3840},
+        "fps": {"type": "number", "minimum": 15, "maximum": 60}
+      }
+    },
+    "duration_s": {"$ref": "#/$defs/seconds"},
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "uri", "duration_s", "width", "height", "rotation", "fps", "has_audio", "is_hdr"],
+        "properties": {
+          "id": {"type": "string"},
+          "uri": {"type": "string"},
+          "duration_s": {"$ref": "#/$defs/seconds"},
+          "width": {"type": "integer", "minimum": 1},
+          "height": {"type": "integer", "minimum": 1},
+          "rotation": {"enum": [0, 90, 180, 270]},
+          "fps": {"type": "number", "exclusiveMinimum": 0},
+          "has_audio": {"type": "boolean"},
+          "is_hdr": {"type": "boolean"}
+        }
+      }
+    },
+    "video": {
+      "type": "array",
+      "description": "Segments in output order. Audio uses the same source ranges.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "clip_id", "src_start", "src_end", "out_start", "out_end", "crop", "zoom"],
+        "properties": {
+          "id": {"type": "string"},
+          "clip_id": {"type": "string"},
+          "src_start": {"$ref": "#/$defs/seconds"},
+          "src_end": {"$ref": "#/$defs/seconds"},
+          "out_start": {"$ref": "#/$defs/seconds"},
+          "out_end": {"$ref": "#/$defs/seconds"},
+          "crop": {"$ref": "#/$defs/crop"},
+          "zoom": {"type": "number", "minimum": 1, "maximum": 2}
+        }
+      }
+    },
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "fade_ms", "sources"],
+      "properties": {
+        "mode": {"enum": ["off", "clean", "studio"]},
+        "fade_ms": {"type": "integer", "minimum": 0, "maximum": 200},
+        "sources": {
+          "type": "object",
+          "description": "Per clip id: its own audio, or a cleaned file aligned with the clip.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "path"],
+            "properties": {"kind": {"enum": ["clip", "file"]}, "path": {"type": ["string", "null"]}}
+          }
+        }
+      }
+    },
+    "overlays": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subtitles", "captions", "images"],
+      "properties": {
+        "subtitles": {"type": "array", "items": {"$ref": "#/$defs/overlayItem"}},
+        "captions": {"type": "array", "items": {"$ref": "#/$defs/overlayItem"}},
+        "images": {"type": "array", "items": {"$ref": "#/$defs/overlayItem"}}
+      }
+    },
+    "music": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["path", "volume", "fade_out_s", "duck_db", "speech"],
+      "properties": {
+        "path": {"type": "string"},
+        "volume": {"type": "number", "minimum": 0, "maximum": 1},
+        "fade_out_s": {"$ref": "#/$defs/seconds"},
+        "duck_db": {"type": "number", "maximum": 0},
+        "speech": {
+          "type": "array",
+          "description": "Output-time ranges where someone speaks (music is ducked).",
+          "items": {"type": "array", "prefixItems": [{"$ref": "#/$defs/seconds"}, {"$ref": "#/$defs/seconds"}], "minItems": 2, "maxItems": 2}
+        }
+      }
+    },
+    "light": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["preset", "strength"],
+      "properties": {
+        "preset": {"enum": ["auto", "ring", "soft_left", "soft_right"]},
+        "strength": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    }
+  }
+}

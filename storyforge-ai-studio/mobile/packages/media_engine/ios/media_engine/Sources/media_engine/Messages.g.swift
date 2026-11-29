@@ -330,6 +330,29 @@ protocol MediaEngineHostApi {
   func thumbnails(uri: String, count: Int64, maxSize: Int64, outDir: String) async throws -> [String]
   /// Cancels a running task. No-op if it already finished.
   func cancel(taskId: String) throws
+  /// Creates the preview and returns the texture id for `Texture(textureId: ...)`.
+  /// [width] x [height] is the render size of the preview (smaller than the export).
+  func createPreview(width: Int64, height: Int64) async throws -> Int64
+  /// Sets the render plan (manifest v2 JSON). With [keepPosition] the playhead stays put
+  /// (clamped to the new duration), otherwise it goes to the start.
+  func setPlan(planJson: String, keepPosition: Bool) async throws
+  func play() throws
+  func pause() throws
+  /// [outputMs] is on the output timeline (after cuts).
+  func seekTo(outputMs: Int64) throws
+  func disposePreview() throws
+  /// Renders the plan to an MP4 at [outPath] (H.264 High + AAC) and returns the path.
+  /// Keeps running in the background through a foreground service. Progress arrives
+  /// through [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it.
+  func exportPlan(planJson: String, outPath: String, taskId: String) async throws -> String
+  /// Copies the MP4 at [path] into the gallery (Movies/StoryForge). Returns its content:// URI.
+  func saveToGallery(path: String, displayName: String) async throws -> String
+  /// Opens the system share sheet for a gallery URI.
+  func shareVideo(uri: String, title: String) throws
+  /// True when Instagram is installed and accepts "Share to Reels".
+  func canShareToReels() throws -> Bool
+  /// Opens Instagram's Reels composer with the video. [appId] is the Meta app id.
+  func shareToReels(uri: String, appId: String) throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -432,6 +455,190 @@ class MediaEngineHostApiSetup {
     } else {
       cancelChannel.setMessageHandler(nil)
     }
+    /// Creates the preview and returns the texture id for `Texture(textureId: ...)`.
+    /// [width] x [height] is the render size of the preview (smaller than the export).
+    let createPreviewChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.createPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      createPreviewChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let widthArg = args[0] as! Int64
+        let heightArg = args[1] as! Int64
+        Task { @MainActor in
+          do {
+            let result = try await api.createPreview(width: widthArg, height: heightArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      createPreviewChannel.setMessageHandler(nil)
+    }
+    /// Sets the render plan (manifest v2 JSON). With [keepPosition] the playhead stays put
+    /// (clamped to the new duration), otherwise it goes to the start.
+    let setPlanChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.setPlan\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setPlanChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let planJsonArg = args[0] as! String
+        let keepPositionArg = args[1] as! Bool
+        Task { @MainActor in
+          do {
+            try await api.setPlan(planJson: planJsonArg, keepPosition: keepPositionArg)
+            reply(wrapResult(nil))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      setPlanChannel.setMessageHandler(nil)
+    }
+    let playChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.play\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      playChannel.setMessageHandler { _, reply in
+        do {
+          try api.play()
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      playChannel.setMessageHandler(nil)
+    }
+    let pauseChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.pause\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      pauseChannel.setMessageHandler { _, reply in
+        do {
+          try api.pause()
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      pauseChannel.setMessageHandler(nil)
+    }
+    /// [outputMs] is on the output timeline (after cuts).
+    let seekToChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.seekTo\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      seekToChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let outputMsArg = args[0] as! Int64
+        do {
+          try api.seekTo(outputMs: outputMsArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      seekToChannel.setMessageHandler(nil)
+    }
+    let disposePreviewChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.disposePreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      disposePreviewChannel.setMessageHandler { _, reply in
+        do {
+          try api.disposePreview()
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      disposePreviewChannel.setMessageHandler(nil)
+    }
+    /// Renders the plan to an MP4 at [outPath] (H.264 High + AAC) and returns the path.
+    /// Keeps running in the background through a foreground service. Progress arrives
+    /// through [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it.
+    let exportPlanChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.exportPlan\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      exportPlanChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let planJsonArg = args[0] as! String
+        let outPathArg = args[1] as! String
+        let taskIdArg = args[2] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.exportPlan(planJson: planJsonArg, outPath: outPathArg, taskId: taskIdArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      exportPlanChannel.setMessageHandler(nil)
+    }
+    /// Copies the MP4 at [path] into the gallery (Movies/StoryForge). Returns its content:// URI.
+    let saveToGalleryChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.saveToGallery\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      saveToGalleryChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let pathArg = args[0] as! String
+        let displayNameArg = args[1] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.saveToGallery(path: pathArg, displayName: displayNameArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      saveToGalleryChannel.setMessageHandler(nil)
+    }
+    /// Opens the system share sheet for a gallery URI.
+    let shareVideoChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.shareVideo\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      shareVideoChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let uriArg = args[0] as! String
+        let titleArg = args[1] as! String
+        do {
+          try api.shareVideo(uri: uriArg, title: titleArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      shareVideoChannel.setMessageHandler(nil)
+    }
+    /// True when Instagram is installed and accepts "Share to Reels".
+    let canShareToReelsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.canShareToReels\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      canShareToReelsChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.canShareToReels()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      canShareToReelsChannel.setMessageHandler(nil)
+    }
+    /// Opens Instagram's Reels composer with the video. [appId] is the Meta app id.
+    let shareToReelsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.shareToReels\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      shareToReelsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let uriArg = args[0] as! String
+        let appIdArg = args[1] as! String
+        do {
+          try api.shareToReels(uri: uriArg, appId: appIdArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      shareToReelsChannel.setMessageHandler(nil)
+    }
   }
 }
 
@@ -439,6 +646,9 @@ class MediaEngineHostApiSetup {
 protocol MediaEngineFlutterApiProtocol {
   /// [progress] is 0..1.
   @MainActor func onProgress(taskId taskIdArg: String, progress progressArg: Double) async throws
+  /// Preview position/state, about 10 times a second while playing and on every change.
+  @MainActor func onPreviewState(positionMs positionMsArg: Int64, durationMs durationMsArg: Int64, playing playingArg: Bool, ended endedArg: Bool) async throws
+  @MainActor func onPreviewError(message messageArg: String) async throws
 }
 class MediaEngineFlutterApi: MediaEngineFlutterApiProtocol {
   private let binaryMessenger: FlutterBinaryMessenger
@@ -456,6 +666,47 @@ class MediaEngineFlutterApi: MediaEngineFlutterApiProtocol {
       let channelName: String = "dev.flutter.pigeon.media_engine.MediaEngineFlutterApi.onProgress\(messageChannelSuffix)"
       let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
       channel.sendMessage([taskIdArg, progressArg] as [Any?]) { response in
+        guard let listResponse = response as? [Any?] else {
+          continuation.resume(throwing: createConnectionError(withChannelName: channelName))
+          return
+        }
+        if listResponse.count > 1 {
+          let code: String = listResponse[0] as! String
+          let message: String? = nilOrValue(listResponse[1])
+          let details: String? = nilOrValue(listResponse[2])
+          continuation.resume(throwing: PigeonError(code: code, message: message, details: details))
+        } else {
+          continuation.resume()
+        }
+      }
+    }
+  }
+  /// Preview position/state, about 10 times a second while playing and on every change.
+  @MainActor func onPreviewState(positionMs positionMsArg: Int64, durationMs durationMsArg: Int64, playing playingArg: Bool, ended endedArg: Bool) async throws {
+    return try await withCheckedThrowingContinuation { continuation in
+      let channelName: String = "dev.flutter.pigeon.media_engine.MediaEngineFlutterApi.onPreviewState\(messageChannelSuffix)"
+      let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+      channel.sendMessage([positionMsArg, durationMsArg, playingArg, endedArg] as [Any?]) { response in
+        guard let listResponse = response as? [Any?] else {
+          continuation.resume(throwing: createConnectionError(withChannelName: channelName))
+          return
+        }
+        if listResponse.count > 1 {
+          let code: String = listResponse[0] as! String
+          let message: String? = nilOrValue(listResponse[1])
+          let details: String? = nilOrValue(listResponse[2])
+          continuation.resume(throwing: PigeonError(code: code, message: message, details: details))
+        } else {
+          continuation.resume()
+        }
+      }
+    }
+  }
+  @MainActor func onPreviewError(message messageArg: String) async throws {
+    return try await withCheckedThrowingContinuation { continuation in
+      let channelName: String = "dev.flutter.pigeon.media_engine.MediaEngineFlutterApi.onPreviewError\(messageChannelSuffix)"
+      let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+      channel.sendMessage([messageArg] as [Any?]) { response in
         guard let listResponse = response as? [Any?] else {
           continuation.resume(throwing: createConnectionError(withChannelName: channelName))
           return

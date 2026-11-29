@@ -3,9 +3,10 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/api_client.dart';
+import '../../core/db/app_database.dart';
+import '../../core/db/db_providers.dart';
 import 'editor_doc.dart';
 
 /// Local, per-project copy of the edit. Written on every change so an app kill or a
@@ -15,23 +16,29 @@ abstract interface class DraftStore {
   Future<void> save(String projectId, Map<String, dynamic> draft);
 }
 
-class PrefsDraftStore implements DraftStore {
-  static String _key(String id) => 'sf_editor_draft_$id';
+/// Keeps the editor snapshot in the local database (table `edit_docs`).
+class DriftDraftStore implements DraftStore {
+  DriftDraftStore(this.db);
+
+  final AppDatabase db;
 
   @override
   Future<Map<String, dynamic>?> load(String projectId) async {
-    final raw = (await SharedPreferences.getInstance()).getString(_key(projectId));
-    if (raw == null) return null;
+    final row = await (db.select(db.editDocs)..where((d) => d.projectId.equals(projectId))).getSingleOrNull();
+    if (row == null) return null;
     try {
-      return (jsonDecode(raw) as Map).cast<String, dynamic>();
+      return (jsonDecode(row.json) as Map).cast<String, dynamic>();
     } on FormatException {
       return null; // a corrupt draft is ignored, the server copy still loads
     }
   }
 
   @override
-  Future<void> save(String projectId, Map<String, dynamic> draft) async =>
-      (await SharedPreferences.getInstance()).setString(_key(projectId), jsonEncode(draft));
+  Future<void> save(String projectId, Map<String, dynamic> draft) => db
+      .into(db.editDocs)
+      .insertOnConflictUpdate(
+        EditDocsCompanion.insert(projectId: projectId, json: jsonEncode(draft), updatedAt: DateTime.now()),
+      );
 }
 
 class MemoryDraftStore implements DraftStore {
@@ -45,7 +52,7 @@ class MemoryDraftStore implements DraftStore {
       drafts[projectId] = jsonDecode(jsonEncode(draft)) as Map<String, dynamic>;
 }
 
-final draftStoreProvider = Provider<DraftStore>((ref) => PrefsDraftStore());
+final draftStoreProvider = Provider<DraftStore>((ref) => DriftDraftStore(ref.watch(databaseProvider)));
 
 enum SaveState {
   saved('Saved'),
