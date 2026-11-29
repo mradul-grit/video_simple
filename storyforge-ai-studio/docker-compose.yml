@@ -98,7 +98,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=1"]
+    # -Q: default queue plus the clip-analysis queue. -B: hourly purge of expired clip audio.
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=1", "-Q", "celery,clips", "-B"]
 
 volumes:
   postgres_data:

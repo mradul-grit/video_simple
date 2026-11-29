@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from app.api.deps import DbSession
-from app.db.models import MediaAsset, MediaStatus
+from app.db.models import ClipJob, ClipJobStatus, MediaAsset, MediaStatus
 from app.storage.factory import get_storage
 
 router = APIRouter(prefix="/storage", tags=["storage (local dev)"])
@@ -35,9 +35,17 @@ async def upload(
     if not storage.verify_token("PUT", key, expires, max_bytes, token):
         raise HTTPException(403, "Invalid or expired upload grant")
 
-    # One grant, one object: the media row must still be waiting for its bytes.
-    asset = db.query(MediaAsset).filter(MediaAsset.storage_key == key).first()
-    if asset is None or asset.status not in (MediaStatus.pending, MediaStatus.uploading):
+    # One grant, one object: the media row (or clip job) must still be waiting for its bytes.
+    clip = (
+        db.query(ClipJob).filter(ClipJob.audio_key == key).first()
+        if key.startswith("clips/")
+        else None
+    )
+    asset = None if clip else db.query(MediaAsset).filter(MediaAsset.storage_key == key).first()
+    if clip is not None:
+        if clip.status != ClipJobStatus.awaiting_upload:
+            raise HTTPException(409, "Upload grant already used")
+    elif asset is None or asset.status not in (MediaStatus.pending, MediaStatus.uploading):
         raise HTTPException(409, "Upload grant already used or media asset not found")
 
     declared = request.headers.get("content-length")
@@ -59,8 +67,12 @@ async def upload(
     finally:
         Path(tmp).unlink(missing_ok=True)
 
-    asset.status = MediaStatus.uploaded
-    asset.file_size_bytes = total
+    if clip is not None:
+        clip.status, clip.audio_bytes = ClipJobStatus.uploaded, total
+    else:
+        assert asset is not None
+        asset.status = MediaStatus.uploaded
+        asset.file_size_bytes = total
     db.commit()
 
 

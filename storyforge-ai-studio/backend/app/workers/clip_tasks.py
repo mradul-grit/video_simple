@@ -1,0 +1,196 @@
+"""Audio-only clip analysis (architecture v2).
+
+run_clip_analysis: uploaded clip audio -> voice cleanup (clean + studio) -> transcription with
+word timestamps -> silence on the cleaned audio -> result JSON. The uploaded audio is deleted
+as soon as the job ends; the cleaned voice files and the result expire after the retention period.
+
+purge_expired_clip_jobs: deletes expired files and results (runs every hour from Celery beat).
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from typing import Any
+
+from celery import Task
+from sqlalchemy import update
+
+from app.workers.celery_app import celery_app
+
+logger = logging.getLogger(__name__)
+
+
+def _advance(db, job_id: str, **values: Any) -> bool:
+    """Update while the job is still active, so a cancel always wins."""
+    from app.db.models import CLIP_JOB_ACTIVE, ClipJob
+
+    values["updated_at"] = datetime.now(UTC)
+    r = db.execute(
+        update(ClipJob)
+        .where(ClipJob.id == job_id, ClipJob.status.in_(CLIP_JOB_ACTIVE))
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+    return bool(getattr(r, "rowcount", 0) == 1)
+
+
+@celery_app.task(
+    bind=True,
+    name="app.workers.clip_tasks.run_clip_analysis",
+    autoretry_for=(OSError,),
+    retry_backoff=True,
+    max_retries=2,
+    acks_late=True,
+)
+def run_clip_analysis(self: Task, job_id: str) -> dict:
+    from app.ai.base import ProviderError
+    from app.config import settings
+    from app.db.base import SessionLocal
+    from app.db.models import ClipJob, ClipJobStatus
+    from app.media.pauses import PauseDetectionError, detect_pauses
+    from app.media.probe import probe
+    from app.services.clip_analysis import build_result
+    from app.services.voice import VoiceError, clean_voice
+    from app.storage.factory import get_storage
+    from app.workers.tasks import _provenance, _transcribe
+
+    db = SessionLocal()
+    storage = get_storage()
+    job = db.get(ClipJob, job_id)
+    if job is None:
+        db.close()
+        return {"status": "not_found"}
+    audio_key = job.audio_key
+
+    def fail(code: str, message: str) -> dict:
+        db.rollback()
+        _advance(db, job_id, status=ClipJobStatus.failed, error_code=code, message=message)
+        return {"status": "failed", "error_code": code}
+
+    try:
+        if not _advance(db, job_id, status=ClipJobStatus.running, stage="checking", progress=5):
+            return {"status": "cancelled"}
+        if not audio_key or not storage.exists(audio_key):
+            return fail("UPLOAD_MISSING", "The audio never arrived. Analyse the clip again.")
+        src = storage.get_path(audio_key)
+        try:
+            meta = probe(src)
+            if not meta.has_audio:
+                return fail("NO_AUDIO", "This clip has no sound to analyse.")
+            duration = float(meta.duration_seconds or job.declared_duration_seconds)
+        except Exception:
+            duration = job.declared_duration_seconds
+        if duration <= 0:
+            return fail("NO_DURATION", "This clip has no audio to analyse.")
+        if duration > settings.max_video_duration_seconds + 5:
+            return fail("TOO_LONG", "Clips can be up to 15 minutes long.")
+
+        prefix = f"clips/{job.owner_id}/{job.id}"
+        if not _advance(db, job_id, stage="cleaning_voice", progress=15):
+            return {"status": "cancelled"}
+        try:
+            voice = clean_voice(src, storage.get_path(f"{prefix}/voice"))
+        except VoiceError as exc:
+            return fail("VOICE_FAILED", str(exc))
+        clean_key, studio_key = f"{prefix}/voice/clean.m4a", f"{prefix}/voice/studio.m4a"
+
+        if not _advance(
+            db,
+            job_id,
+            stage="transcribing",
+            progress=35,
+            clean_key=clean_key,
+            studio_key=studio_key,
+        ):
+            return {"status": "cancelled"}
+        # Whisper reads the cleaned voice: less noise, fewer invented words in silence.
+        transcript = _transcribe(voice.clean, settings, duration, job.language)
+
+        if not _advance(db, job_id, stage="finding_pauses", progress=85):
+            return {"status": "cancelled"}
+        # Silence is measured on the original audio, relative to its own level: loudness
+        # normalisation lifts the noise floor of the cleaned file.
+        level = voice.measured_lufs if voice.measured_lufs is not None else -24.0
+        # Room noise sits roughly 8-15 dB under the voice of a sit-down recording.
+        noise_db = max(-50.0, min(-30.0, level - 8.0))
+        try:
+            silences = [
+                (p.start, p.end)
+                for p in detect_pauses(src, duration, noise_db=noise_db, min_silence=0.3)
+            ]
+        except PauseDetectionError as exc:
+            return fail("PAUSES_FAILED", str(exc))
+
+        provenance = _provenance(settings, transcript)
+        provenance["voice"] = {
+            "denoiser": "ffmpeg-afftdn",
+            "target_lufs": -14.0,
+            "measured_lufs": voice.measured_lufs,
+        }
+        result = build_result(
+            duration=duration,
+            transcript_segments=[dict(s) for s in transcript.segments],
+            language=transcript.language,
+            language_probability=transcript.language_probability,
+            silences=silences,
+            provenance=provenance,
+        )
+        if not _advance(
+            db,
+            job_id,
+            status=ClipJobStatus.completed,
+            stage="completed",
+            progress=100,
+            message="Demo transcript" if provenance.get("is_demo") else "Ready",
+            result=result,
+            completed_at=datetime.now(UTC),
+        ):
+            return {"status": "cancelled"}
+        return {"status": "completed", "segments": len(result["segments"])}
+    except ProviderError as exc:
+        logger.warning("clip job %s: %s (%s)", job_id, exc, exc.code)
+        return fail(exc.code, exc.message)
+    except Exception:
+        logger.exception("clip job %s failed", job_id)
+        fail("ANALYSIS_ERROR", "Analysis failed. Try again.")
+        raise
+    finally:
+        # Privacy: the uploaded audio is never kept, whatever happened.
+        if audio_key:
+            try:
+                storage.delete_object(audio_key)
+            except Exception:
+                logger.warning("could not delete uploaded audio for clip job %s", job_id)
+        db.close()
+
+
+@celery_app.task(name="app.workers.clip_tasks.purge_expired_clip_jobs")
+def purge_expired_clip_jobs() -> dict:
+    from app.db.base import SessionLocal
+    from app.db.models import ClipJob, ClipJobStatus
+    from app.storage.factory import get_storage
+
+    db = SessionLocal()
+    storage = get_storage()
+    purged = 0
+    try:
+        now = datetime.now(UTC)
+        expired = (
+            db.query(ClipJob)
+            .filter(ClipJob.expires_at <= now, ClipJob.status != ClipJobStatus.expired)
+            .limit(500)
+            .all()
+        )
+        for job in expired:
+            storage.delete_prefix(f"clips/{job.owner_id}/{job.id}")
+            job.status, job.result = ClipJobStatus.expired, None
+            job.audio_key = job.clean_key = job.studio_key = None
+            purged += 1
+        db.commit()
+    finally:
+        db.close()
+    if purged:
+        logger.info("purged %d expired clip jobs", purged)
+    return {"purged": purged}

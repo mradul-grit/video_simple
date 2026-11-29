@@ -486,3 +486,65 @@ class RenderJob(Base):
 
     project: Mapped[Project] = relationship("Project", back_populates="render_jobs")
     manifest: Mapped[EditManifest] = relationship("EditManifest")
+
+
+# ---------------------------------------------------------------------------
+# Audio-only clip analysis (architecture v2: the phone owns the project and the video)
+# ---------------------------------------------------------------------------
+
+
+class ClipJobStatus(enum.StrEnum):
+    awaiting_upload = "awaiting_upload"
+    uploaded = "uploaded"
+    queued = "queued"
+    running = "running"
+    completed = "completed"
+    failed = "failed"
+    cancelled = "cancelled"
+    expired = "expired"
+
+
+# Queued or being processed by a worker.
+CLIP_JOB_ACTIVE = (ClipJobStatus.queued, ClipJobStatus.running)
+
+
+class ClipJob(Base):
+    """One clip's audio sent for analysis. Project and clip ids are the phone's own ids;
+    no video and no project row exist on the server. Audio is deleted after processing,
+    results and the cleaned voice expire after the retention period."""
+
+    __tablename__ = "clip_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    client_project_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    client_clip_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    language: Mapped[str] = mapped_column(String(16), default="auto")
+    declared_duration_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    status: Mapped[ClipJobStatus] = mapped_column(
+        Enum(ClipJobStatus), default=ClipJobStatus.awaiting_upload, nullable=False, index=True
+    )
+    stage: Mapped[str | None] = mapped_column(String(100))
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    message: Mapped[str | None] = mapped_column(String(500))
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    audio_key: Mapped[str | None] = mapped_column(String(500))
+    audio_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    clean_key: Mapped[str | None] = mapped_column(String(500))
+    studio_key: Mapped[str | None] = mapped_column(String(500))
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+
+    __table_args__ = (
+        UniqueConstraint("owner_id", "client_clip_id", "created_at", name="uq_clip_job_attempt"),
+    )
