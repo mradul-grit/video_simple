@@ -8,8 +8,8 @@ import '../../core/db/app_database.dart';
 import '../../core/db/db_providers.dart';
 import '../analysis/analysis_runner.dart';
 import '../analysis/clip_result.dart';
-import '../editor/plan_preview_screen.dart' show planClipFromRow;
 import '../editor/render_plan.dart';
+import 'clip_stats.dart';
 import 'edit_settings.dart';
 import 'suggestions.dart';
 
@@ -69,6 +69,7 @@ class EditorController extends Notifier<EditorState> {
   late SettingsHistory _history;
   ProjectAnalysis _analysis = const ProjectAnalysis(results: {}, cleanVoice: {}, studioVoice: {});
   List<ClipRow> _clips = const [];
+  final Map<String, ClipStats> _stats = {};
   Timer? _save;
   late AppDatabase _db;
 
@@ -112,6 +113,21 @@ class EditorController extends Notifier<EditorState> {
     }
     _clips = await ref.read(localProjectsRepoProvider).clips(projectId);
     _rebuild(loaded: true);
+    unawaited(_measure());
+  }
+
+  /// Brightness and colour per clip, from the thumbnails, for auto light.
+  Future<void> _measure() async {
+    var changed = false;
+    for (final c in _clips) {
+      if (_stats.containsKey(c.id) || c.thumbnailPath == null) continue;
+      final s = await measureThumbnail(c.thumbnailPath!);
+      if (s != null) {
+        _stats[c.id] = s;
+        changed = true;
+      }
+    }
+    if (changed && ref.mounted) _rebuild();
   }
 
   void _rebuild({bool? loaded}) {
@@ -151,7 +167,21 @@ class EditorController extends Notifier<EditorState> {
     ];
     return buildRenderPlan(
       projectId: projectId,
-      clips: [for (final c in _clips) planClipFromRow(c)],
+      clips: [
+        for (final c in _clips)
+          PlanClip(
+            id: c.id,
+            uri: c.uri,
+            durationS: c.durationMs / 1000,
+            width: c.width,
+            height: c.height,
+            rotation: c.rotation,
+            fps: c.fps,
+            hasAudio: c.hasAudio,
+            isHdr: c.isHdr,
+            stats: _stats[c.id],
+          ),
+      ],
       suggestions: suggestions,
       settings: PlanSettings(
         switches: {'light': s.light != LightPreset.off, 'music': s.music && s.musicTrack != null},

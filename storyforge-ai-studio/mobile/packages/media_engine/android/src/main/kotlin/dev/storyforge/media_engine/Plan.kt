@@ -14,6 +14,9 @@ internal data class PlanSource(
     val fps: Double,
     val hasAudio: Boolean,
     val isHdr: Boolean,
+    val stats: ClipStats? = null,
+    /** Face centre as fractions of the displayed frame, when known. */
+    val face: Pair<Double, Double>? = null,
 ) {
     val displayWidth get() = if (rotation % 180 == 90) height else width
     val displayHeight get() = if (rotation % 180 == 90) width else height
@@ -44,6 +47,8 @@ internal data class Plan(
     val voice: Map<String, VoiceSource>,
     val fadeMs: Int,
     val subtitles: List<PlanSubtitle> = emptyList(),
+    /** (preset, strength) or null when the light is off. */
+    val light: Pair<String, Double>? = null,
 ) {
     val hasHdr get() = sources.values.any { it.isHdr }
 }
@@ -74,6 +79,10 @@ internal object PlanParser {
                         fps = s.getDouble("fps"),
                         hasAudio = s.getBoolean("has_audio"),
                         isHdr = s.optBoolean("is_hdr", false),
+                        stats = s.optJSONObject("stats")?.let {
+                            ClipStats(it.getDouble("luma"), it.getDouble("r"), it.getDouble("g"), it.getDouble("b"))
+                        },
+                        face = s.optJSONObject("face")?.let { it.getDouble("x") to it.getDouble("y") },
                     )
                 }
             }
@@ -132,6 +141,7 @@ internal object PlanParser {
                 voice = voiceSources,
                 fadeMs = voice.getInt("fade_ms"),
                 subtitles = subtitles,
+                light = root.optJSONObject("light")?.let { it.getString("preset") to it.getDouble("strength") },
             )
         } catch (e: FlutterError) {
             throw e

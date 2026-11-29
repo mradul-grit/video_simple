@@ -16,10 +16,14 @@ class PlanClip {
     this.fps = 30,
     this.hasAudio = true,
     this.isHdr = false,
+    this.stats,
   });
 
   final String id;
   final String uri;
+
+  /// Mean brightness and colour (0..1) for auto light; null when not measured yet.
+  final ({double luma, double r, double g, double b})? stats;
   final double durationS;
   final int width;
   final int height;
@@ -397,6 +401,9 @@ Map<String, Object?> _toJson(
           'fps': c.fps,
           'has_audio': c.hasAudio,
           'is_hdr': c.isHdr,
+          if (c.stats != null)
+            'stats': {'luma': _r(c.stats!.luma), 'r': _r(c.stats!.r), 'g': _r(c.stats!.g), 'b': _r(c.stats!.b)},
+          if (st.faces[c.id] != null) 'face': {'x': _r(st.faces[c.id]!.x), 'y': _r(st.faces[c.id]!.y)},
         },
     ],
     'video': [

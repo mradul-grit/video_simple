@@ -109,6 +109,13 @@ internal object PlanComposition {
             Presentation.LAYOUT_SCALE_TO_FIT
         }
         effects += Presentation.createForWidthAndHeight(plan.width, plan.height, layout)
+        plan.light?.let { (preset, strength) ->
+            // The face position inside the output frame: crop and zoom move it.
+            val (fx, fy) = src.face ?: (0.5 to 0.38)
+            val ox = ((fx - c.x) / c.w).coerceIn(0.0, 1.0)
+            val oy = ((fy - c.y) / c.h).coerceIn(0.0, 1.0)
+            effects += LightEffect(preset, strength.toFloat(), src.stats, ox.toFloat(), oy.toFloat())
+        }
         if (src.fps > plan.fps + 1) effects += FrameDropEffect.createDefaultFrameDropEffect(plan.fps.toFloat())
         return effects
     }
