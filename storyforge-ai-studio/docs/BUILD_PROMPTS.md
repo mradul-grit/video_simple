@@ -22,8 +22,8 @@ Rules: `.kiro/steering/build-mode.md`. Architecture: `docs/ARCHITECTURE_V2.md`.
 | B10 | Toggles UI + pace slider | done (light/music render in B13/B14) | |
 | B11 | Subtitles and captions | subtitles done; captions wait for B9 | |
 | B12 | Image suggestions | todo | Pexels/Pixabay keys |
-| B13 | Light, auto-zoom, reframing | todo | |
-| B14 | Music | todo | Licensed tracks |
+| B13 | Light, auto-zoom, reframing | light + zoom + reframe done; face detection next | |
+| B14 | Music | mixing done; catalogue needs tracks | Licensed tracks |
 | B15 | Real sign-in (Supabase) | todo | Supabase project |
 | B16 | Deploy backend | todo | Cloud account |
 | B17 | Quotas and costs | todo | |

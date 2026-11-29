@@ -34,7 +34,7 @@ internal class Exporter(private val context: Context) {
         out.delete()
 
         val composition = try {
-            PlanComposition.build(plan, forExport = true)
+            PlanComposition.build(context, plan, forExport = true)
         } catch (e: Exception) {
             cont.resumeWithException(FlutterError("PLAN_UNSUPPORTED", "This edit can't be exported.", e.message))
             return@suspendCancellableCoroutine

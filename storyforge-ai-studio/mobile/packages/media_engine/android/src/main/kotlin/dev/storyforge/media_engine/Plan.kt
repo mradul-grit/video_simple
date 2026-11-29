@@ -49,6 +49,7 @@ internal data class Plan(
     val subtitles: List<PlanSubtitle> = emptyList(),
     /** (preset, strength) or null when the light is off. */
     val light: Pair<String, Double>? = null,
+    val music: PlanMusic? = null,
 ) {
     val hasHdr get() = sources.values.any { it.isHdr }
 }
@@ -142,6 +143,16 @@ internal object PlanParser {
                 fadeMs = voice.getInt("fade_ms"),
                 subtitles = subtitles,
                 light = root.optJSONObject("light")?.let { it.getString("preset") to it.getDouble("strength") },
+                music = root.optJSONObject("music")?.let { m ->
+                    val sp = m.getJSONArray("speech")
+                    PlanMusic(
+                        path = m.getString("path"),
+                        volume = m.getDouble("volume"),
+                        fadeOutS = m.getDouble("fade_out_s"),
+                        duckDb = m.getDouble("duck_db"),
+                        speech = (0 until sp.length()).map { sp.getJSONArray(it).let { r -> r.getDouble(0) to r.getDouble(1) } },
+                    )
+                },
             )
         } catch (e: FlutterError) {
             throw e
