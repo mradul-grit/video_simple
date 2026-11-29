@@ -1,0 +1,373 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/db/app_database.dart';
+import '../../core/db/db_providers.dart';
+import '../projects/clip_importer.dart';
+import 'clip_jobs_api.dart';
+import 'clip_result.dart';
+
+/// Where one clip is in the analysis pipeline.
+enum ClipPhase {
+  waiting('Waiting'),
+  extracting('Reading audio'),
+  uploading('Uploading audio'),
+  analysing('Analysing'),
+  downloading('Getting clean voice'),
+  done('Ready'),
+  failed('Failed');
+
+  const ClipPhase(this.label);
+  final String label;
+}
+
+@immutable
+class ClipAnalysisState {
+  const ClipAnalysisState({this.phase = ClipPhase.waiting, this.progress = 0, this.detail, this.error, this.retryable = true});
+
+  final ClipPhase phase;
+
+  /// 0..1 within the phase.
+  final double progress;
+  final String? detail;
+  final String? error;
+  final bool retryable;
+
+  ClipAnalysisState copyWith({ClipPhase? phase, double? progress, String? detail, String? error, bool? retryable}) =>
+      ClipAnalysisState(
+        phase: phase ?? this.phase,
+        progress: progress ?? this.progress,
+        detail: detail ?? this.detail,
+        error: error,
+        retryable: retryable ?? this.retryable,
+      );
+
+  /// Rough share of the whole clip pipeline, for one combined progress bar.
+  double get overall => switch (phase) {
+    ClipPhase.waiting => 0,
+    ClipPhase.extracting => 0.10 * progress,
+    ClipPhase.uploading => 0.10 + 0.10 * progress,
+    ClipPhase.analysing => 0.20 + 0.70 * progress,
+    ClipPhase.downloading => 0.90 + 0.10 * progress,
+    ClipPhase.done || ClipPhase.failed => 1,
+  };
+}
+
+@immutable
+class ProjectAnalysisState {
+  const ProjectAnalysisState({this.clips = const {}, this.running = false});
+
+  final Map<String, ClipAnalysisState> clips;
+  final bool running;
+
+  bool get allDone => clips.isNotEmpty && clips.values.every((c) => c.phase == ClipPhase.done);
+  bool get anyFailed => clips.values.any((c) => c.phase == ClipPhase.failed);
+  double get overall => clips.isEmpty ? 0 : clips.values.fold<double>(0, (a, c) => a + c.overall) / clips.length;
+}
+
+/// Files kept per clip in the project folder.
+class ClipFiles {
+  ClipFiles(this.dir, this.clipId);
+
+  final String dir;
+  final String clipId;
+
+  String get audio => '$dir/audio/$clipId.m4a';
+  String get clean => '$dir/voice/${clipId}_clean.m4a';
+  String get studio => '$dir/voice/${clipId}_studio.m4a';
+}
+
+/// Stored analysis for one project, read back by the editor.
+class ProjectAnalysis {
+  const ProjectAnalysis({required this.results, required this.cleanVoice, required this.studioVoice});
+
+  /// Clip id -> result. Clips not analysed yet are missing.
+  final Map<String, ClipResult> results;
+  final Map<String, String> cleanVoice;
+  final Map<String, String> studioVoice;
+}
+
+const _kindResult = 'clip_result_v1';
+const _kindJob = 'clip_job';
+
+class AnalysisStore {
+  AnalysisStore(this.db);
+
+  final AppDatabase db;
+
+  Future<void> _put(String projectId, String clipId, String kind, Map<String, dynamic> json, {Object? provenance}) =>
+      db.transaction(() async {
+        await (db.delete(db.analysisResults)
+              ..where((r) => r.projectId.equals(projectId) & r.clipId.equals(clipId) & r.kind.equals(kind)))
+            .go();
+        await db
+            .into(db.analysisResults)
+            .insert(
+              AnalysisResultsCompanion.insert(
+                id: const Uuid().v4(),
+                projectId: projectId,
+                clipId: Value(clipId),
+                kind: kind,
+                json: jsonEncode(json),
+                provenance: Value(provenance == null ? null : jsonEncode(provenance)),
+                createdAt: DateTime.now(),
+              ),
+            );
+      });
+
+  Future<Map<String, dynamic>?> _get(String projectId, String clipId, String kind) async {
+    final row =
+        await (db.select(db.analysisResults)
+              ..where((r) => r.projectId.equals(projectId) & r.clipId.equals(clipId) & r.kind.equals(kind))
+              ..orderBy([(r) => OrderingTerm.desc(r.createdAt)])
+              ..limit(1))
+            .getSingleOrNull();
+    return row == null ? null : (jsonDecode(row.json) as Map).cast<String, dynamic>();
+  }
+
+  Future<void> saveJob(String projectId, String clipId, String jobId) =>
+      _put(projectId, clipId, _kindJob, {'job_id': jobId});
+
+  Future<String?> jobId(String projectId, String clipId) async => (await _get(projectId, clipId, _kindJob))?['job_id'] as String?;
+
+  Future<void> clearJob(String projectId, String clipId) =>
+      (db.delete(db.analysisResults)
+            ..where((r) => r.projectId.equals(projectId) & r.clipId.equals(clipId) & r.kind.equals(_kindJob)))
+          .go();
+
+  Future<void> saveResult(String projectId, String clipId, Map<String, dynamic> result) =>
+      _put(projectId, clipId, _kindResult, result, provenance: result['provenance']);
+
+  Future<ClipResult?> result(String projectId, String clipId) async {
+    final j = await _get(projectId, clipId, _kindResult);
+    return j == null ? null : ClipResult.fromJson(j);
+  }
+
+  Stream<int> watchResultCount(String projectId) =>
+      (db.select(db.analysisResults)..where((r) => r.projectId.equals(projectId) & r.kind.equals(_kindResult)))
+          .watch()
+          .map((rows) => rows.length);
+}
+
+final analysisStoreProvider = Provider<AnalysisStore>((ref) => AnalysisStore(ref.watch(databaseProvider)));
+
+/// Runs the audio analysis of every clip of a project and keeps its progress.
+///
+/// Per clip: extract audio on the phone -> upload (a few MB) -> server cleans the voice,
+/// transcribes and finds pauses -> download the cleaned voice -> store the result locally.
+/// Interrupted runs resume: a started server job is polled again instead of starting over.
+class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
+  ProjectAnalysisController(this.projectId);
+
+  final String projectId;
+  bool _disposed = false;
+
+  @override
+  ProjectAnalysisState build() {
+    ref.onDispose(() => _disposed = true);
+    return const ProjectAnalysisState();
+  }
+
+  void _set(String clipId, ClipAnalysisState s) {
+    if (_disposed) return;
+    state = ProjectAnalysisState(clips: {...state.clips, clipId: s}, running: state.running);
+  }
+
+  ClipAnalysisState _of(String clipId) => state.clips[clipId] ?? const ClipAnalysisState();
+
+  /// Analyses every clip that has no stored result yet. Safe to call repeatedly.
+  Future<void> run({Set<String>? only}) async {
+    if (state.running) return;
+    state = ProjectAnalysisState(clips: state.clips, running: true);
+    try {
+      final repo = ref.read(localProjectsRepoProvider);
+      final project = await repo.project(projectId);
+      final clips = await repo.clips(projectId);
+      if (project == null) return;
+      final dir = '${(await ref.read(projectsDirProvider)()).path}/$projectId';
+      final store = ref.read(analysisStoreProvider);
+
+      // Already analysed clips are ready at once.
+      final todo = <ClipRow>[];
+      for (final c in clips) {
+        final f = ClipFiles(dir, c.id);
+        final done = await store.result(projectId, c.id) != null && File(f.clean).existsSync();
+        if (done) {
+          _set(c.id, const ClipAnalysisState(phase: ClipPhase.done, progress: 1));
+        } else if (only == null || only.contains(c.id)) {
+          _set(c.id, const ClipAnalysisState());
+          todo.add(c);
+        } else {
+          _set(c.id, _of(c.id));
+        }
+      }
+
+      // Send each clip's audio as soon as it is ready; the server works through them in order.
+      final polls = <Future<void>>[];
+      for (final c in todo) {
+        final started = await _send(c, project.language, ClipFiles(dir, c.id));
+        if (started != null) polls.add(_finish(c.id, started, ClipFiles(dir, c.id)));
+      }
+      await Future.wait(polls);
+    } finally {
+      if (!_disposed) state = ProjectAnalysisState(clips: state.clips, running: false);
+    }
+  }
+
+  Future<void> retry(String clipId) async {
+    await ref.read(analysisStoreProvider).clearJob(projectId, clipId);
+    await run(only: {clipId});
+  }
+
+  /// Extract and upload one clip, or resume its existing server job. Returns the job id.
+  Future<String?> _send(ClipRow clip, String language, ClipFiles files) async {
+    final api = ref.read(clipJobsApiProvider);
+    final store = ref.read(analysisStoreProvider);
+    try {
+      final existing = await store.jobId(projectId, clip.id);
+      if (existing != null) {
+        final job = await api.get(existing);
+        if (!job.isDone || job.status == 'completed') {
+          _set(clip.id, const ClipAnalysisState(phase: ClipPhase.analysing));
+          return existing;
+        }
+        await store.clearJob(projectId, clip.id); // failed or expired: start over
+      }
+      if (!clip.hasAudio) {
+        _set(clip.id, const ClipAnalysisState(phase: ClipPhase.failed, error: 'This clip has no sound.', retryable: false));
+        return null;
+      }
+
+      _set(clip.id, const ClipAnalysisState(phase: ClipPhase.extracting));
+      final engine = ref.read(mediaEngineProvider);
+      if (!File(files.audio).existsSync()) {
+        await engine.extractAudio(
+          clip.uri,
+          files.audio,
+          onProgress: (p) => _set(clip.id, _of(clip.id).copyWith(progress: p)),
+        );
+      }
+
+      _set(clip.id, const ClipAnalysisState(phase: ClipPhase.uploading));
+      final job = await api.create(
+        projectId: projectId,
+        clipId: clip.id,
+        durationS: clip.durationMs / 1000,
+        audioBytes: await File(files.audio).length(),
+        language: language,
+      );
+      await store.saveJob(projectId, clip.id, job.id);
+      await api.upload(job.uploadUrl!, files.audio, onProgress: (p) => _set(clip.id, _of(clip.id).copyWith(progress: p)));
+      await api.start(job.id);
+      _set(clip.id, const ClipAnalysisState(phase: ClipPhase.analysing));
+      return job.id;
+    } catch (e) {
+      _set(clip.id, ClipAnalysisState(phase: ClipPhase.failed, error: _describe(e)));
+      return null;
+    }
+  }
+
+  /// Poll until the server is done, then download the cleaned voice and store the result.
+  Future<void> _finish(String clipId, String jobId, ClipFiles files) async {
+    final api = ref.read(clipJobsApiProvider);
+    final store = ref.read(analysisStoreProvider);
+    var misses = 0;
+    while (!_disposed) {
+      ClipJob job;
+      try {
+        job = await api.get(jobId);
+        misses = 0;
+      } catch (e) {
+        // Dropped connection: keep trying for a while before giving up.
+        if (++misses > 20) {
+          _set(clipId, ClipAnalysisState(phase: ClipPhase.failed, error: _describe(e)));
+          return;
+        }
+        await Future<void>.delayed(const Duration(seconds: 3));
+        continue;
+      }
+      if (job.status == 'completed') {
+        try {
+          _set(clipId, const ClipAnalysisState(phase: ClipPhase.downloading));
+          await Directory(File(files.clean).parent.path).create(recursive: true);
+          if (job.cleanAudioUrl != null) await api.download(job.cleanAudioUrl!, files.clean);
+          _set(clipId, const ClipAnalysisState(phase: ClipPhase.downloading, progress: 0.5));
+          if (job.studioAudioUrl != null) await api.download(job.studioAudioUrl!, files.studio);
+          await store.saveResult(projectId, clipId, job.result!);
+          await store.clearJob(projectId, clipId);
+          // The extracted audio was only needed for the upload.
+          final audio = File(files.audio);
+          if (audio.existsSync()) await audio.delete();
+          _set(clipId, const ClipAnalysisState(phase: ClipPhase.done, progress: 1));
+        } catch (e) {
+          _set(clipId, ClipAnalysisState(phase: ClipPhase.failed, error: _describe(e)));
+        }
+        return;
+      }
+      if (job.isDone) {
+        _set(
+          clipId,
+          ClipAnalysisState(
+            phase: ClipPhase.failed,
+            error: job.message ?? 'Analysis ${job.status}.',
+            retryable: job.retryable || job.status == 'cancelled' || job.status == 'expired',
+          ),
+        );
+        return;
+      }
+      _set(
+        clipId,
+        ClipAnalysisState(phase: ClipPhase.analysing, progress: job.progress / 100, detail: _stageLabel(job.stage)),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+    }
+  }
+}
+
+String? _stageLabel(String? stage) => switch (stage) {
+  'queued' => 'Waiting for the server',
+  'checking' => 'Checking audio',
+  'cleaning_voice' => 'Cleaning your voice',
+  'transcribing' => 'Writing the transcript',
+  'finding_pauses' => 'Finding pauses',
+  _ => null,
+};
+
+String _describe(Object e) {
+  if (e is PlatformException) return e.message ?? e.code;
+  final s = e.toString();
+  return s.startsWith('Exception: ') ? s.substring(11) : s;
+}
+
+final projectAnalysisProvider = NotifierProvider.family<ProjectAnalysisController, ProjectAnalysisState, String>(
+  ProjectAnalysisController.new,
+);
+
+/// Everything stored for a project, rebuilt whenever a clip finishes.
+final projectAnalysisDataProvider = StreamProvider.autoDispose.family<ProjectAnalysis, String>((ref, projectId) async* {
+  final store = ref.watch(analysisStoreProvider);
+  final repo = ref.watch(localProjectsRepoProvider);
+  final dir = '${(await ref.watch(projectsDirProvider)()).path}/$projectId';
+  await for (final _ in store.watchResultCount(projectId)) {
+    final results = <String, ClipResult>{};
+    final clean = <String, String>{};
+    final studio = <String, String>{};
+    for (final c in await repo.clips(projectId)) {
+      final r = await store.result(projectId, c.id);
+      if (r == null) continue;
+      results[c.id] = r;
+      final f = ClipFiles(dir, c.id);
+      if (File(f.clean).existsSync()) clean[c.id] = f.clean;
+      if (File(f.studio).existsSync()) studio[c.id] = f.studio;
+    }
+    yield ProjectAnalysis(results: results, cleanVoice: clean, studioVoice: studio);
+  }
+});
+
