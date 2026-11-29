@@ -20,7 +20,7 @@ Rules: `.kiro/steering/build-mode.md`. Architecture: `docs/ARCHITECTURE_V2.md`.
 | B8 | Voice clarity + pause detection | todo | |
 | B9 | Project LLM pass | todo | Gemini API key |
 | B10 | Toggles UI + pace slider | done (light/music render in B13/B14) | |
-| B11 | Subtitles and captions | todo | |
+| B11 | Subtitles and captions | subtitles done; captions wait for B9 | |
 | B12 | Image suggestions | todo | Pexels/Pixabay keys |
 | B13 | Light, auto-zoom, reframing | todo | |
 | B14 | Music | todo | Licensed tracks |

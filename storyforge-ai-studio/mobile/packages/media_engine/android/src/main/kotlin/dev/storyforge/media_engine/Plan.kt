@@ -43,11 +43,14 @@ internal data class Plan(
     val segments: List<PlanSegment>,
     val voice: Map<String, VoiceSource>,
     val fadeMs: Int,
+    val subtitles: List<PlanSubtitle> = emptyList(),
 ) {
     val hasHdr get() = sources.values.any { it.isHdr }
 }
 
 internal object PlanParser {
+    private fun us(seconds: Double) = (seconds * 1_000_000).roundToLong()
+
     fun parse(json: String): Plan {
         val root = try {
             JSONObject(json)
@@ -100,6 +103,25 @@ internal object PlanParser {
                     VoiceSource(if (v.getString("kind") == "file" && !v.isNull("path")) v.getString("path") else null)
                 }
             }
+            val subtitles = root.optJSONObject("overlays")?.optJSONArray("subtitles")?.let { arr ->
+                (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->
+                    val p = o.getJSONObject("payload")
+                    val words = p.optJSONArray("out_words")?.let { w ->
+                        (0 until w.length()).map { w.getJSONObject(it) }.map {
+                            Triple(it.getString("t"), us(it.getDouble("s")), us(it.getDouble("e")))
+                        }
+                    } ?: emptyList()
+                    PlanSubtitle(
+                        startUs = us(o.getDouble("start")),
+                        endUs = us(o.getDouble("end")),
+                        text = p.optString("text", ""),
+                        words = words,
+                        style = p.optString("style", "highlight"),
+                        y = p.optDouble("y", 0.72),
+                        scale = p.optDouble("scale", 1.0),
+                    )
+                }
+            } ?: emptyList()
             return Plan(
                 width = out.getInt("width"),
                 height = out.getInt("height"),
@@ -109,6 +131,7 @@ internal object PlanParser {
                 segments = segments,
                 voice = voiceSources,
                 fadeMs = voice.getInt("fade_ms"),
+                subtitles = subtitles,
             )
         } catch (e: FlutterError) {
             throw e

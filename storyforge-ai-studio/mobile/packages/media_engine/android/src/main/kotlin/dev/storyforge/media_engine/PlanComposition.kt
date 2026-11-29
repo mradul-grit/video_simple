@@ -7,6 +7,8 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Crop
 import androidx.media3.effect.FrameDropEffect
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.TextureOverlay
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -24,7 +26,11 @@ import kotlin.math.abs
  */
 @UnstableApi
 internal object PlanComposition {
-    fun build(plan: Plan): Composition {
+    /**
+     * [forExport] burns in the subtitles. The live preview leaves them out because the app
+     * draws them over the preview itself, so switching them on or off is instant.
+     */
+    fun build(plan: Plan, forExport: Boolean = false): Composition {
         val video = plan.segments.map { seg ->
             val src = plan.sources.getValue(seg.clipId)
             EditedMediaItem.Builder(mediaItem(src.uri, seg))
@@ -61,6 +67,12 @@ internal object PlanComposition {
             }
         }.build()
         val builder = Composition.Builder(videoSequence, voiceSequence)
+        val overlays = mutableListOf<TextureOverlay>()
+        if (forExport && plan.subtitles.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.subtitles)
+        if (overlays.isNotEmpty()) {
+            // Composition-level effects see output time, which is what the overlays are timed in.
+            builder.setEffects(Effects(emptyList<AudioProcessor>(), listOf<Effect>(OverlayEffect(overlays))))
+        }
         if (plan.hasHdr) builder.setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
         return builder.build()
     }

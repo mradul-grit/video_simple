@@ -94,7 +94,7 @@ class _Chunk extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = TextStyle(
-      fontFamily: 'StoryForgeCaption',
+      // The system font, like the export: it also covers Devanagari.
       fontSize: fontSize,
       height: 1.15,
       fontWeight: FontWeight.w800,
