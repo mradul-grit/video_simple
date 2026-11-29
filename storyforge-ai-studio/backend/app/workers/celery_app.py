@@ -6,7 +6,7 @@ celery_app = Celery(
     "storyforge",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["app.workers.tasks"],
+    include=["app.workers.tasks", "app.workers.clip_tasks"],
 )
 celery_app.conf.update(
     task_serializer="json",
@@ -17,4 +17,15 @@ celery_app.conf.update(
     task_track_started=True,
     timezone="UTC",
     enable_utc=True,
+    # Clip analysis has its own queue so a long story or render job never blocks it.
+    task_routes={
+        "app.workers.clip_tasks.run_clip_analysis": {"queue": "clips"},
+        "app.workers.clip_tasks.purge_expired_clip_jobs": {"queue": "clips"},
+    },
+    beat_schedule={
+        "purge-expired-clip-jobs": {
+            "task": "app.workers.clip_tasks.purge_expired_clip_jobs",
+            "schedule": 3600.0,
+        },
+    },
 )

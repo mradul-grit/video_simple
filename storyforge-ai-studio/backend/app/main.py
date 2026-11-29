@@ -9,6 +9,7 @@ from app.api import errors
 from app.api.health import router as health_router
 from app.api.v1.analysis import router as analysis_router
 from app.api.v1.auth import router as auth_router
+from app.api.v1.clip_jobs import router as clip_jobs_router
 from app.api.v1.jobs import router as jobs_router
 from app.api.v1.manifest import router as manifest_router
 from app.api.v1.media import router as media_router
@@ -68,6 +69,7 @@ app.include_router(visual_router, prefix=_V1)
 app.include_router(manifest_router, prefix=_V1)
 app.include_router(renders_router, prefix=_V1)
 app.include_router(jobs_router, prefix=_V1)
+app.include_router(clip_jobs_router, prefix=_V1)
 
 if settings.storage_backend == "local":
     app.include_router(storage_router, prefix=_V1)
