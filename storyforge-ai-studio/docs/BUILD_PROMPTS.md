@@ -15,15 +15,15 @@ Rules: `.kiro/steering/build-mode.md`. Architecture: `docs/ARCHITECTURE_V2.md`.
 | B3 | Render plan (manifest v2) in Dart | done | |
 | B4 | On-device preview and export | done | |
 | B5 | Save to gallery and share | done (phone not verified) | |
-| B6 | Audio-only analysis API | todo | |
+| B6 | Audio-only analysis API | done | |
 | B7 | Cloud speech-to-text providers + bake-off script | todo | API keys |
 | B8 | Voice clarity + pause detection | todo | |
 | B9 | Project LLM pass | todo | Gemini API key |
-| B10 | Toggles UI + pace slider | todo | |
-| B11 | Subtitles and captions | todo | |
+| B10 | Toggles UI + pace slider | done (light/music render in B13/B14) | |
+| B11 | Subtitles and captions | subtitles done; captions wait for B9 | |
 | B12 | Image suggestions | todo | Pexels/Pixabay keys |
-| B13 | Light, auto-zoom, reframing | todo | |
-| B14 | Music | todo | Licensed tracks |
+| B13 | Light, auto-zoom, reframing | light + zoom + reframe done; face detection next | |
+| B14 | Music | mixing done; catalogue needs tracks | Licensed tracks |
 | B15 | Real sign-in (Supabase) | todo | Supabase project |
 | B16 | Deploy backend | todo | Cloud account |
 | B17 | Quotas and costs | todo | |

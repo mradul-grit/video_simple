@@ -1,0 +1,466 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/theme.dart';
+import '../projects/clip_importer.dart';
+import 'edit_controller.dart';
+import 'edit_settings.dart';
+import 'suggestions.dart';
+
+/// Opens the sheet for one editor category.
+Future<void> showCategorySheet(
+  BuildContext context, {
+  required String projectId,
+  required String category,
+  required void Function(EditItem item) onSeek,
+}) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  showDragHandle: true,
+  builder: (_) => DraggableScrollableSheet(
+    expand: false,
+    initialChildSize: 0.55,
+    minChildSize: 0.3,
+    maxChildSize: 0.92,
+    builder: (context, scroll) => Consumer(
+      builder: (context, ref, _) {
+        final st = ref.watch(editorProvider(projectId));
+        final ctl = ref.read(editorProvider(projectId).notifier);
+        return switch (category) {
+          'cuts' => _CutsSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
+          'subtitles' => _SubtitlesSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
+          'voice' => _VoiceSheet(st: st, ctl: ctl, scroll: scroll),
+          'look' => _LookSheet(st: st, ctl: ctl, scroll: scroll),
+          'music' => _MusicSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
+          _ => _ComingSheet(category: category, scroll: scroll),
+        };
+      },
+    ),
+  ),
+);
+
+String _t(double s) {
+  final m = s ~/ 60, sec = (s % 60).floor();
+  return '$m:${sec.toString().padLeft(2, '0')}';
+}
+
+class _Header extends StatelessWidget {
+  const _Header({required this.title, required this.subtitle, this.value, this.onChanged});
+
+  final String title;
+  final String subtitle;
+  final bool? value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(SfSpace.lg, 0, SfSpace.md, SfSpace.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: t.titleLarge),
+                const SizedBox(height: 2),
+                Text(subtitle, style: t.bodyMedium),
+              ],
+            ),
+          ),
+          if (value != null) Switch(value: value!, onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+}
+
+class _ItemTile extends StatelessWidget {
+  const _ItemTile({required this.item, required this.on, required this.enabled, required this.onToggle, required this.onTap});
+
+  final EditItem item;
+  final bool on;
+  final bool enabled;
+  final VoidCallback onToggle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final low = item.kind.startsWith('cut.') && item.confidence < 0.8;
+    return ListTile(
+      dense: true,
+      onTap: onTap,
+      leading: SizedBox(
+        width: 44,
+        child: Text(_t(item.start), style: t.bodySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+      ),
+      title: Text(item.label, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: item.kind.startsWith('cut.')
+          ? Text('${item.length.toStringAsFixed(1)} s${low ? ' \u00b7 there is some sound here' : ''}', style: t.bodySmall)
+          : null,
+      trailing: Switch(value: on, onChanged: enabled ? (_) => onToggle() : null),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- Cuts
+
+class _CutsSheet extends StatelessWidget {
+  const _CutsSheet({required this.st, required this.ctl, required this.scroll, required this.onSeek});
+
+  final EditorState st;
+  final EditorController ctl;
+  final ScrollController scroll;
+  final void Function(EditItem) onSeek;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = st.settings;
+    final cuts = st.items.where((i) => i.kind.startsWith('cut.')).toList()..sort((a, b) => a.start.compareTo(b.start));
+    final onCount = cuts.where(st.isOn).length;
+    return ListView(
+      controller: scroll,
+      children: [
+        _Header(
+          title: 'Cuts',
+          subtitle: st.analysed
+              ? '$onCount cuts \u00b7 ${st.cutSeconds.toStringAsFixed(1)} s removed'
+              : 'Cuts appear when the analysis is done',
+          value: s.cuts,
+          onChanged: (v) => ctl.update((s) => s.copyWith(cuts: v)),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+          child: SegmentedButton<Pace>(
+            segments: [for (final p in Pace.values) ButtonSegment(value: p, label: Text(p.label))],
+            selected: {s.pace},
+            onSelectionChanged: s.cuts ? (v) => ctl.update((s) => s.copyWith(pace: v.first)) : null,
+          ),
+        ),
+        const SizedBox(height: SfSpace.sm),
+        SwitchListTile(
+          title: const Text('Silences and pauses'),
+          value: s.cutSilence,
+          onChanged: s.cuts ? (v) => ctl.update((s) => s.copyWith(cutSilence: v)) : null,
+        ),
+        SwitchListTile(
+          title: const Text('Filler words (um, uh)'),
+          value: s.cutFillers,
+          onChanged: s.cuts ? (v) => ctl.update((s) => s.copyWith(cutFillers: v)) : null,
+        ),
+        const Divider(),
+        for (final c in cuts)
+          _ItemTile(
+            item: c,
+            on: st.isOn(c),
+            enabled: s.cuts,
+            onToggle: () => ctl.toggleItem(c),
+            onTap: () => onSeek(c),
+          ),
+        const SizedBox(height: SfSpace.lg),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------- Subtitles
+
+class _SubtitlesSheet extends StatelessWidget {
+  const _SubtitlesSheet({required this.st, required this.ctl, required this.scroll, required this.onSeek});
+
+  final EditorState st;
+  final EditorController ctl;
+  final ScrollController scroll;
+  final void Function(EditItem) onSeek;
+
+  Future<void> _edit(BuildContext context, EditItem item) async {
+    final c = TextEditingController(text: st.settings.subtitleEdits[item.id] ?? item.label);
+    final text = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Edit subtitle'),
+        content: TextField(controller: c, autofocus: true, maxLength: 60),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, item.label), child: const Text('Reset')),
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (text == null) return;
+    ctl.update((s) {
+      final edits = {...s.subtitleEdits};
+      if (text.isEmpty || text == item.label) {
+        edits.remove(item.id);
+      } else {
+        edits[item.id] = text;
+      }
+      return s.copyWith(subtitleEdits: edits);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = st.settings;
+    final chunks = st.ofKind('subtitle').toList();
+    return ListView(
+      controller: scroll,
+      children: [
+        _Header(
+          title: 'Subtitles',
+          subtitle: st.analysed ? '${chunks.length} lines, word by word' : 'Subtitles appear when the analysis is done',
+          value: s.subtitles,
+          onChanged: (v) => ctl.update((s) => s.copyWith(subtitles: v)),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+          child: Wrap(
+            spacing: SfSpace.sm,
+            runSpacing: SfSpace.sm,
+            children: [
+              for (final style in SubtitleStyle.values)
+                ChoiceChip(
+                  label: Text(style.label),
+                  selected: s.subtitleStyle == style,
+                  onSelected: (_) => ctl.update((s) => s.copyWith(subtitleStyle: style)),
+                ),
+            ],
+          ),
+        ),
+        ListTile(
+          title: const Text('Size'),
+          subtitle: Slider(
+            value: s.subtitleScale,
+            min: 0.7,
+            max: 1.4,
+            divisions: 7,
+            onChanged: (v) => ctl.update((s) => s.copyWith(subtitleScale: v)),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+          child: SegmentedButton<double>(
+            segments: const [
+              ButtonSegment(value: 0.22, label: Text('Top')),
+              ButtonSegment(value: 0.5, label: Text('Middle')),
+              ButtonSegment(value: 0.72, label: Text('Bottom')),
+            ],
+            selected: {
+              const [0.22, 0.5, 0.72].reduce((a, b) => (a - s.subtitleY).abs() < (b - s.subtitleY).abs() ? a : b),
+            },
+            onSelectionChanged: (v) => ctl.update((s) => s.copyWith(subtitleY: v.first)),
+          ),
+        ),
+        const Divider(),
+        for (final c in chunks)
+          ListTile(
+            dense: true,
+            onTap: () => onSeek(c),
+            leading: SizedBox(width: 44, child: Text(_t(c.start), style: Theme.of(context).textTheme.bodySmall)),
+            title: Text(s.subtitleEdits[c.id] ?? c.label),
+            trailing: IconButton(icon: const Icon(Icons.edit_outlined, size: 20), onPressed: () => _edit(context, c)),
+          ),
+        const SizedBox(height: SfSpace.lg),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------- Voice
+
+class _VoiceSheet extends StatelessWidget {
+  const _VoiceSheet({required this.st, required this.ctl, required this.scroll});
+
+  final EditorState st;
+  final EditorController ctl;
+  final ScrollController scroll;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = st.settings;
+    final ready = st.cleanVoice.length;
+    final t = Theme.of(context).textTheme;
+    return ListView(
+      controller: scroll,
+      children: [
+        _Header(
+          title: 'Voice clarity',
+          subtitle: ready == st.clips.length
+              ? 'Background noise removed and level evened out'
+              : 'Clean voice ready for $ready of ${st.clips.length} clips',
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+          child: SegmentedButton<VoiceMode>(
+            segments: [for (final v in VoiceMode.values) ButtonSegment(value: v, label: Text(v.label))],
+            selected: {s.voice},
+            onSelectionChanged: (v) => ctl.update((s) => s.copyWith(voice: v.first)),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(SfSpace.lg),
+          child: Text(
+            switch (s.voice) {
+              VoiceMode.off => 'Your recording as it is.',
+              VoiceMode.clean => 'Removes hum and room noise, and sets a steady, loud-enough level for phones.',
+              VoiceMode.studio => 'Clean, plus warmth, clarity and gentle compression, like a podcast voice.',
+            },
+            style: t.bodyMedium,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------- Look (light, zoom, framing)
+
+class _LookSheet extends StatelessWidget {
+  const _LookSheet({required this.st, required this.ctl, required this.scroll});
+
+  final EditorState st;
+  final EditorController ctl;
+  final ScrollController scroll;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = st.settings;
+    return ListView(
+      controller: scroll,
+      children: [
+        const _Header(title: 'Look', subtitle: 'Light, zoom and framing'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+          child: Wrap(
+            spacing: SfSpace.sm,
+            runSpacing: SfSpace.sm,
+            children: [
+              for (final l in [LightPreset.off, LightPreset.auto, LightPreset.ring, LightPreset.softLeft])
+                ChoiceChip(
+                  label: Text(l.label),
+                  selected: s.light == l || (l == LightPreset.softLeft && s.light == LightPreset.softRight),
+                  onSelected: (_) => ctl.update((s) => s.copyWith(light: l)),
+                ),
+            ],
+          ),
+        ),
+        if (s.light != LightPreset.off)
+          ListTile(
+            title: const Text('Strength'),
+            subtitle: Slider(
+              value: s.lightStrength,
+              onChanged: (v) => ctl.update((s) => s.copyWith(lightStrength: v)),
+            ),
+          ),
+        if (s.light == LightPreset.softLeft || s.light == LightPreset.softRight)
+          SwitchListTile(
+            title: const Text('Light from the right'),
+            value: s.light == LightPreset.softRight,
+            onChanged: (v) => ctl.update((s) => s.copyWith(light: v ? LightPreset.softRight : LightPreset.softLeft)),
+          ),
+        const Divider(),
+        SwitchListTile(
+          title: const Text('Auto zoom'),
+          subtitle: const Text('A slight punch-in after each cut, so jump cuts look intended'),
+          value: s.autoZoom,
+          onChanged: (v) => ctl.update((s) => s.copyWith(autoZoom: v)),
+        ),
+        SwitchListTile(
+          title: const Text('Fill the frame'),
+          subtitle: const Text('Crop landscape clips to vertical around you'),
+          value: s.reframe,
+          onChanged: (v) => ctl.update((s) => s.copyWith(reframe: v)),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------- Music
+
+class _MusicSheet extends ConsumerWidget {
+  const _MusicSheet({required this.st, required this.ctl, required this.scroll, required this.projectId});
+
+  final EditorState st;
+  final EditorController ctl;
+  final ScrollController scroll;
+  final String projectId;
+
+  Future<void> _pick(WidgetRef ref) async {
+    final picked = await FilePicker.pickFile(type: FileType.audio);
+    final path = picked?.path;
+    if (path == null) return;
+    final dir = Directory('${(await ref.read(projectsDirProvider)()).path}/$projectId/music')..createSync(recursive: true);
+    final name = path.split(RegExp(r'[\\/]')).last;
+    final copy = await File(path).copy('${dir.path}/$name');
+    ctl.update((s) => s.copyWith(musicTrack: copy.path, music: true));
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = st.settings;
+    final name = s.musicTrack?.split(RegExp(r'[\\/]')).last;
+    return ListView(
+      controller: scroll,
+      children: [
+        _Header(
+          title: 'Music',
+          subtitle: name == null ? 'Quiet background music that dips while you talk' : name,
+          value: name == null ? null : s.music,
+          onChanged: (v) => ctl.update((s) => s.copyWith(music: v)),
+        ),
+        ListTile(
+          leading: const Icon(Icons.library_music_outlined),
+          title: Text(name == null ? 'Choose a track from this phone' : 'Choose another track'),
+          subtitle: const Text('Use music you have the rights to publish'),
+          onTap: () => _pick(ref),
+        ),
+        if (name != null)
+          ListTile(
+            title: const Text('Music volume'),
+            subtitle: Slider(
+              value: s.musicVolume,
+              min: 0.05,
+              max: 0.6,
+              onChanged: (v) => ctl.update((s) => s.copyWith(musicVolume: v)),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ComingSheet extends StatelessWidget {
+  const _ComingSheet({required this.category, required this.scroll});
+
+  final String category;
+  final ScrollController scroll;
+
+  @override
+  Widget build(BuildContext context) {
+    final (title, text) = switch (category) {
+      'captions' => (
+        'Captions',
+        'Short headlines for each main point and an opening hook, written from what you say. '
+            'They need the AI writing service, which is not switched on for this server yet.',
+      ),
+      _ => (
+        'Images',
+        'Pictures at the moments where they help, with a slow zoom or as a card above you. '
+            'They need the AI writing and image search services, which are not switched on yet.',
+      ),
+    };
+    return ListView(
+      controller: scroll,
+      children: [
+        _Header(title: title, subtitle: 'Not available yet'),
+        Padding(padding: const EdgeInsets.all(SfSpace.lg), child: Text(text)),
+      ],
+    );
+  }
+}

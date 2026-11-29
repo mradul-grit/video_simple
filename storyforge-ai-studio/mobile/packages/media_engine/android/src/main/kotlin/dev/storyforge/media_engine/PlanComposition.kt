@@ -1,5 +1,7 @@
 package dev.storyforge.media_engine
 
+import android.content.Context
+import android.media.MediaMetadataRetriever
 import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
@@ -7,6 +9,8 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Crop
 import androidx.media3.effect.FrameDropEffect
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.TextureOverlay
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -24,7 +28,11 @@ import kotlin.math.abs
  */
 @UnstableApi
 internal object PlanComposition {
-    fun build(plan: Plan): Composition {
+    /**
+     * [forExport] burns in the subtitles. The live preview leaves them out because the app
+     * draws them over the preview itself, so switching them on or off is instant.
+     */
+    fun build(context: Context, plan: Plan, forExport: Boolean = false): Composition {
         val video = plan.segments.map { seg ->
             val src = plan.sources.getValue(seg.clipId)
             EditedMediaItem.Builder(mediaItem(src.uri, seg))
@@ -60,9 +68,60 @@ internal object PlanComposition {
                 }
             }
         }.build()
-        val builder = Composition.Builder(videoSequence, voiceSequence)
+        val sequences = mutableListOf(videoSequence, voiceSequence)
+        plan.music?.let { music -> musicSequence(context, music, plan.durationMs / 1000.0)?.let { sequences += it } }
+        val builder = Composition.Builder(sequences)
+        val overlays = mutableListOf<TextureOverlay>()
+        if (forExport && plan.subtitles.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.subtitles)
+        if (overlays.isNotEmpty()) {
+            // Composition-level effects see output time, which is what the overlays are timed in.
+            builder.setEffects(Effects(emptyList<AudioProcessor>(), listOf<Effect>(OverlayEffect(overlays))))
+        }
         if (plan.hasHdr) builder.setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
         return builder.build()
+    }
+
+    /**
+     * The track repeated until the video ends (the last copy trimmed), each copy with its own
+     * ducking processor that knows where it starts on the output timeline.
+     */
+    private fun musicSequence(context: Context, music: PlanMusic, totalS: Double): EditedMediaItemSequence? {
+        val trackUs = durationUs(context, music.path) ?: return null
+        if (trackUs <= 0 || totalS <= 0) return null
+        val envelope = MusicEnvelope(music, totalS)
+        val items = mutableListOf<EditedMediaItem>()
+        var startUs = 0L
+        val totalUs = (totalS * 1_000_000).toLong()
+        while (startUs < totalUs && items.size < 200) {
+            val lengthUs = minOf(trackUs, totalUs - startUs)
+            val item = MediaItem.Builder()
+                .setUri(Uris.parse(music.path))
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setEndPositionMs(lengthUs / 1000).build(),
+                )
+                .build()
+            items += EditedMediaItem.Builder(item)
+                .setRemoveVideo(true)
+                .setDurationUs(trackUs)
+                .setEffects(
+                    Effects(listOf<AudioProcessor>(MusicDuckProcessor(envelope, startUs / 1e6)), emptyList<Effect>()),
+                )
+                .build()
+            startUs += lengthUs
+        }
+        return EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).addItems(items).build()
+    }
+
+    private fun durationUs(context: Context, path: String): Long? {
+        val mmr = MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(context, Uris.parse(path))
+            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.times(1000)
+        } catch (e: Exception) {
+            null
+        } finally {
+            mmr.release()
+        }
     }
 
     private fun mediaItem(uri: String, seg: PlanSegment): MediaItem =
@@ -97,6 +156,13 @@ internal object PlanComposition {
             Presentation.LAYOUT_SCALE_TO_FIT
         }
         effects += Presentation.createForWidthAndHeight(plan.width, plan.height, layout)
+        plan.light?.let { (preset, strength) ->
+            // The face position inside the output frame: crop and zoom move it.
+            val (fx, fy) = src.face ?: (0.5 to 0.38)
+            val ox = ((fx - c.x) / c.w).coerceIn(0.0, 1.0)
+            val oy = ((fy - c.y) / c.h).coerceIn(0.0, 1.0)
+            effects += LightEffect(preset, strength.toFloat(), src.stats, ox.toFloat(), oy.toFloat())
+        }
         if (src.fps > plan.fps + 1) effects += FrameDropEffect.createDefaultFrameDropEffect(plan.fps.toFloat())
         return effects
     }

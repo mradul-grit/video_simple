@@ -68,7 +68,7 @@ internal class PreviewController(
     fun setPlan(plan: Plan, keepPosition: Boolean) {
         val p = player ?: throw FlutterError("PREVIEW_NOT_CREATED", "The preview was not created.", null)
         val composition = try {
-            PlanComposition.build(plan)
+            PlanComposition.build(context, plan)
         } catch (e: Exception) {
             throw FlutterError("PLAN_UNSUPPORTED", "This edit can't be previewed.", describe(e))
         }

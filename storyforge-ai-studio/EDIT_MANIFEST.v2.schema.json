@@ -62,7 +62,19 @@
           "rotation": {"enum": [0, 90, 180, 270]},
           "fps": {"type": "number", "exclusiveMinimum": 0},
           "has_audio": {"type": "boolean"},
-          "is_hdr": {"type": "boolean"}
+          "is_hdr": {"type": "boolean"},
+          "stats": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["luma", "r", "g", "b"],
+            "properties": {"luma": {"$ref": "#/$defs/fraction"}, "r": {"$ref": "#/$defs/fraction"}, "g": {"$ref": "#/$defs/fraction"}, "b": {"$ref": "#/$defs/fraction"}}
+          },
+          "face": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["x", "y"],
+            "properties": {"x": {"$ref": "#/$defs/fraction"}, "y": {"$ref": "#/$defs/fraction"}}
+          }
         }
       }
     },

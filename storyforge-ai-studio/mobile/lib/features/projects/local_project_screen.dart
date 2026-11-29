@@ -63,7 +63,8 @@ class LocalProjectScreen extends ConsumerWidget {
       if (ok != true) return;
       await repo.delete(projectId);
       await ref.read(clipImporterProvider).deleteProjectFiles(projectId);
-      if (context.mounted) context.pop();
+      // Back past the editor to the project list.
+      if (context.mounted) context.go('/');
     }
 
     return Scaffold(
@@ -120,11 +121,8 @@ class LocalProjectScreen extends ConsumerWidget {
                 label: const Text('Add more videos'),
               ),
               const SizedBox(height: SfSpace.lg),
-              PrimaryButton(
-                label: 'Preview and export',
-                icon: Icons.play_arrow_rounded,
-                onPressed: value.isEmpty ? () {} : () => context.push('/p/$projectId/preview'),
-              ),
+              const SizedBox(height: SfSpace.sm),
+              Text('Changes to the clips update the editor straight away.', style: t.bodySmall),
             ],
           ),
           _ => const LoadingView(label: 'Loading clips'),

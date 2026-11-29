@@ -56,6 +56,9 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
 
     override fun cancel(taskId: String) = tasks.cancel(taskId)
 
+    override suspend fun detectFace(uri: String, samples: Long): FaceInfo =
+        FaceFinder.run(context, Uris.parse(uri), samples.toInt())
+
     override suspend fun createPreview(width: Long, height: Long): Long {
         preview?.dispose()
         val controller = PreviewController(

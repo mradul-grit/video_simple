@@ -206,6 +206,82 @@ class ClipInfo {
   }
 }
 
+/// Median face position in a clip, as fractions of the displayed frame.
+class FaceInfo {
+  FaceInfo({
+    required this.found,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    required this.samples,
+    required this.hits,
+  });
+
+  bool found;
+
+  double x;
+
+  double y;
+
+  double w;
+
+  double h;
+
+  int samples;
+
+  int hits;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      found,
+      x,
+      y,
+      w,
+      h,
+      samples,
+      hits,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static FaceInfo decode(Object result) {
+    result as List<Object?>;
+    return FaceInfo(
+      found: result[0]! as bool,
+      x: result[1]! as double,
+      y: result[2]! as double,
+      w: result[3]! as double,
+      h: result[4]! as double,
+      samples: result[5]! as int,
+      hits: result[6]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! FaceInfo || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(found, other.found) && _deepEquals(x, other.x) && _deepEquals(y, other.y) && _deepEquals(w, other.w) && _deepEquals(h, other.h) && _deepEquals(samples, other.samples) && _deepEquals(hits, other.hits);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'FaceInfo(found: $found, x: $x, y: $y, w: $w, h: $h, samples: $samples, hits: $hits)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -217,6 +293,9 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is ClipInfo) {
       buffer.putUint8(129);
       writeValue(buffer, value.encode());
+    }    else if (value is FaceInfo) {
+      buffer.putUint8(130);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -227,6 +306,8 @@ class _PigeonCodec extends StandardMessageCodec {
     switch (type) {
       case 129:
         return ClipInfo.decode(readValue(buffer)!);
+      case 130:
+        return FaceInfo.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -345,6 +426,25 @@ class MediaEngineHostApi {
         isNullValid: true,
     )
     ;
+  }
+
+  /// Finds the speaker's face on [samples] frames spread over the clip (on device).
+  Future<FaceInfo> detectFace(String uri, int samples) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.media_engine.MediaEngineHostApi.detectFace$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[uri, samples]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as FaceInfo;
   }
 
   /// Creates the preview and returns the texture id for `Texture(textureId: ...)`.

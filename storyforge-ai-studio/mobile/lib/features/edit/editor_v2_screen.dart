@@ -1,0 +1,409 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:media_engine/media_engine.dart';
+
+import '../../app/theme.dart';
+import '../../core/db/db_providers.dart';
+import '../analysis/analysis_runner.dart';
+import '../editor/render_plan.dart';
+import '../projects/clip_importer.dart';
+import '../projects/clip_list.dart';
+import 'edit_controller.dart';
+import 'edit_settings.dart';
+import 'export_flow.dart';
+import 'sheets.dart';
+import 'subtitle_overlay.dart';
+import 'suggestions.dart';
+
+/// The editor: the suggested edit plays at once; category chips switch things on and off.
+class EditorV2Screen extends ConsumerStatefulWidget {
+  const EditorV2Screen({super.key, required this.projectId});
+
+  final String projectId;
+
+  @override
+  ConsumerState<EditorV2Screen> createState() => _EditorV2ScreenState();
+}
+
+class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  late final MediaEngine _engine = ref.read(mediaEngineProvider);
+  StreamSubscription<PreviewState>? _stateSub;
+  StreamSubscription<String>? _errorSub;
+  late final Ticker _ticker;
+  int? _texture;
+  String? _previewError;
+  PreviewState _state = const PreviewState(positionMs: 0, durationMs: 0, playing: false, ended: false);
+  DateTime _stateAt = DateTime.now();
+  double _position = 0; // seconds, smoothed between engine updates
+  bool _scrubbing = false;
+  Timer? _planTimer;
+  String? _sentPlan;
+  List<TimedChunk> _chunks = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _ticker = createTicker(_tick)..start();
+    unawaited(_startPreview());
+    // Analysis runs in the background as soon as the editor opens; it survives leaving the screen.
+    unawaited(Future(() => ref.read(projectAnalysisProvider(widget.projectId).notifier).run()));
+  }
+
+  Future<void> _startPreview() async {
+    _stateSub = _engine.previewState.listen((s) {
+      if (_scrubbing || !mounted) return;
+      _state = s;
+      _stateAt = DateTime.now();
+    });
+    _errorSub = _engine.previewErrors.listen((e) {
+      if (mounted) setState(() => _previewError = e);
+    });
+    try {
+      final id = await _engine.createPreview();
+      if (mounted) setState(() => _texture = id);
+      _sendPlan(ref.read(editorProvider(widget.projectId)).plan, immediate: true);
+    } catch (e) {
+      if (mounted) setState(() => _previewError = '$e');
+    }
+  }
+
+  void _tick(Duration _) {
+    final s = _state;
+    var p = s.positionMs / 1000;
+    if (s.playing && !_scrubbing) p += DateTime.now().difference(_stateAt).inMilliseconds / 1000;
+    final d = (ref.read(editorProvider(widget.projectId)).plan?.durationS ?? 0);
+    p = p.clamp(0, d == 0 ? 0 : d).toDouble();
+    if ((p - _position).abs() > 0.015) setState(() => _position = p);
+  }
+
+  /// Pushes the plan to the engine, debounced so dragging a slider doesn't rebuild every frame.
+  void _sendPlan(RenderPlan? plan, {bool immediate = false}) {
+    if (plan == null || _texture == null) return;
+    _planTimer?.cancel();
+    void go() {
+      final json = jsonEncode(plan.json);
+      if (json == _sentPlan) return;
+      _sentPlan = json;
+      unawaited(_engine.setPlan(json).catchError((Object e) {
+        if (mounted) setState(() => _previewError = '$e');
+      }));
+    }
+
+    immediate ? go() : _planTimer = Timer(const Duration(milliseconds: 180), go);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) unawaited(_engine.pause());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _ticker.dispose();
+    _planTimer?.cancel();
+    _stateSub?.cancel();
+    _errorSub?.cancel();
+    unawaited(_engine.disposePreview());
+    super.dispose();
+  }
+
+  void _togglePlay() => _state.playing ? _engine.pause() : _engine.play();
+
+  void _seek(double s) {
+    _state = PreviewState(positionMs: (s * 1000).round(), durationMs: _state.durationMs, playing: _state.playing, ended: false);
+    _stateAt = DateTime.now();
+    setState(() => _position = s);
+    unawaited(_engine.seekTo((s * 1000).round()));
+  }
+
+  void _seekToItem(EditorState st, EditItem item) {
+    final plan = st.plan;
+    if (plan == null) return;
+    // A cut is shown from a second before it, so you hear what joins up.
+    final t = outputTimeFor(plan, item.clipId, item.kind.startsWith('cut.') ? item.start - 1 : item.start);
+    if (t != null) _seek(t);
+  }
+
+  Future<void> _export(EditorState st) async {
+    final plan = st.plan;
+    if (plan == null) return;
+    if (!st.analysed) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('Analysis still running'),
+          content: const Text('Cuts, subtitles and clean voice are not ready yet. Export the joined clips as they are?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Wait')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Export anyway')),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+    }
+    await runExport(context, ref, projectId: widget.projectId, plan: plan);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = ref.watch(editorProvider(widget.projectId));
+    final analysis = ref.watch(projectAnalysisProvider(widget.projectId));
+    final project = ref.watch(localProjectProvider(widget.projectId)).value;
+    final ctl = ref.read(editorProvider(widget.projectId).notifier);
+
+    ref.listen(editorProvider(widget.projectId), (prev, next) {
+      _sendPlan(next.plan);
+      if (next.plan != null && !identical(prev?.plan, next.plan)) {
+        final clipOf = {for (final i in next.items) i.id: i.clipId};
+        _chunks = timedChunks(next.plan!, clipOf);
+      }
+    });
+    if (_chunks.isEmpty && st.plan != null && st.items.isNotEmpty) {
+      _chunks = timedChunks(st.plan!, {for (final i in st.items) i.id: i.clipId});
+    }
+
+    final duration = st.outputSeconds;
+    final t = Theme.of(context).textTheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(project?.title ?? 'Editor', maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(tooltip: 'Undo', onPressed: st.canUndo ? ctl.undo : null, icon: const Icon(Icons.undo_rounded)),
+          IconButton(tooltip: 'Redo', onPressed: st.canRedo ? ctl.redo : null, icon: const Icon(Icons.redo_rounded)),
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              if (v == 'clips') context.push('/p/${widget.projectId}/clips');
+            },
+            itemBuilder: (_) => const [PopupMenuItem(value: 'clips', child: Text('Clips and order'))],
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(SfSpace.md, SfSpace.sm, SfSpace.md, 0),
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: 9 / 16,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(SfRadius.md),
+                      child: ColoredBox(
+                        color: Colors.black,
+                        child: GestureDetector(
+                          onTap: _togglePlay,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (_texture != null) Texture(textureId: _texture!),
+                              if (_texture == null && _previewError == null)
+                                const Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
+                              SubtitleOverlay(chunks: _chunks, positionS: _position, settings: st.settings),
+                              if (!_state.playing && _texture != null)
+                                const Center(child: Icon(Icons.play_circle_fill_rounded, size: 72, color: Colors.white70)),
+                              if (_previewError != null)
+                                Positioned(
+                                  left: 12,
+                                  right: 12,
+                                  bottom: 12,
+                                  child: Text(_previewError!, style: t.bodySmall?.copyWith(color: SfColors.danger)),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: SfSpace.md),
+              child: Row(
+                children: [
+                  IconButton(
+                    onPressed: _texture == null ? null : _togglePlay,
+                    icon: Icon(_state.playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                  ),
+                  Text(formatClipDuration((_position * 1000).round()), style: t.bodySmall),
+                  Expanded(
+                    child: Slider(
+                      value: _position.clamp(0, duration <= 0 ? 1 : duration).toDouble(),
+                      max: duration <= 0 ? 1 : duration,
+                      onChangeStart: (_) => _scrubbing = true,
+                      onChanged: _seek,
+                      onChangeEnd: (_) => _scrubbing = false,
+                    ),
+                  ),
+                  Text(formatClipDuration((duration * 1000).round()), style: t.bodySmall),
+                ],
+              ),
+            ),
+            _StatusLine(st: st, analysis: analysis, onRetry: (id) => ref.read(projectAnalysisProvider(widget.projectId).notifier).retry(id)),
+            _ChipRow(
+              st: st,
+              onOpen: (category) => showCategorySheet(
+                context,
+                projectId: widget.projectId,
+                category: category,
+                onSeek: (item) => _seekToItem(ref.read(editorProvider(widget.projectId)), item),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(SfSpace.md, SfSpace.sm, SfSpace.md, SfSpace.md),
+              child: SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: FilledButton.icon(
+                  onPressed: st.plan == null ? null : () => _export(st),
+                  icon: const Icon(Icons.ios_share_rounded),
+                  label: const Text('Export'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusLine extends StatelessWidget {
+  const _StatusLine({required this.st, required this.analysis, required this.onRetry});
+
+  final EditorState st;
+  final ProjectAnalysisState analysis;
+  final void Function(String clipId) onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    if (!st.loaded) return const SizedBox(height: 40);
+    final failed = analysis.clips.entries.where((e) => e.value.phase == ClipPhase.failed).toList();
+    if (failed.isNotEmpty) {
+      final f = failed.first;
+      final i = st.clips.indexWhere((c) => c.id == f.key);
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+        child: Row(
+          children: [
+            const Icon(Icons.error_outline_rounded, color: SfColors.danger, size: 18),
+            const SizedBox(width: SfSpace.sm),
+            Expanded(
+              child: Text(
+                'Clip ${i + 1}: ${f.value.error ?? 'analysis failed'}',
+                style: t.bodySmall,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (f.value.retryable) TextButton(onPressed: () => onRetry(f.key), child: const Text('Retry')),
+          ],
+        ),
+      );
+    }
+    if (!st.analysed) {
+      final current = analysis.clips.entries.where((e) => e.value.phase != ClipPhase.done).firstOrNull;
+      final i = current == null ? -1 : st.clips.indexWhere((c) => c.id == current.key);
+      final label = current == null
+          ? 'Starting analysis'
+          : '${current.value.detail ?? current.value.phase.label}${st.clips.length > 1 && i >= 0 ? ' \u00b7 clip ${i + 1} of ${st.clips.length}' : ''}';
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg, vertical: SfSpace.xs),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: t.bodySmall),
+            const SizedBox(height: 4),
+            LinearProgressIndicator(value: analysis.overall == 0 ? null : analysis.overall, borderRadius: BorderRadius.circular(2)),
+          ],
+        ),
+      );
+    }
+    final removed = st.cutSeconds;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg, vertical: SfSpace.xs),
+      child: Text(
+        '${formatClipDuration((st.sourceSeconds * 1000).round())} \u2192 ${formatClipDuration((st.outputSeconds * 1000).round())}'
+        '${removed >= 0.5 ? ' \u00b7 ${removed.toStringAsFixed(0)} s of silence and fillers removed' : ''}',
+        style: t.bodySmall,
+      ),
+    );
+  }
+}
+
+class _ChipRow extends StatelessWidget {
+  const _ChipRow({required this.st, required this.onOpen});
+
+  final EditorState st;
+  final void Function(String category) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = st.settings;
+    final chips = <(String, IconData, String, bool)>[
+      ('cuts', Icons.content_cut_rounded, 'Cuts', s.cuts),
+      ('subtitles', Icons.subtitles_outlined, 'Subtitles', s.subtitles),
+      ('voice', Icons.graphic_eq_rounded, 'Voice', s.voice != VoiceMode.off),
+      ('look', Icons.wb_sunny_outlined, 'Look', s.light != LightPreset.off || s.autoZoom),
+      ('music', Icons.music_note_outlined, 'Music', s.music && s.musicTrack != null),
+      ('captions', Icons.title_rounded, 'Captions', false),
+      ('images', Icons.image_outlined, 'Images', false),
+    ];
+    return SizedBox(
+      height: 76,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: SfSpace.md, vertical: SfSpace.xs),
+        itemCount: chips.length,
+        separatorBuilder: (_, _) => const SizedBox(width: SfSpace.sm),
+        itemBuilder: (context, i) {
+          final (id, icon, label, on) = chips[i];
+          return _CategoryChip(icon: icon, label: label, on: on, onTap: () => onOpen(id));
+        },
+      ),
+    );
+  }
+}
+
+class _CategoryChip extends StatelessWidget {
+  const _CategoryChip({required this.icon, required this.label, required this.on, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = on ? SfColors.accent : SfColors.textSecondary;
+    return InkWell(
+      borderRadius: BorderRadius.circular(SfRadius.md),
+      onTap: onTap,
+      child: Container(
+        width: 72,
+        decoration: BoxDecoration(
+          color: on ? SfColors.accent.withValues(alpha: .12) : SfColors.surfaceRaised,
+          borderRadius: BorderRadius.circular(SfRadius.md),
+          border: Border.all(color: on ? SfColors.accent.withValues(alpha: .6) : SfColors.outline),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(height: 4),
+            Text(label, style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
+  }
+}

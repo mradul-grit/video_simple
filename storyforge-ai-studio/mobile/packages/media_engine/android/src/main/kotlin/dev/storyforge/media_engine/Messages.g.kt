@@ -284,12 +284,82 @@ data class ClipInfo (
     return "ClipInfo(uri=$uri, durationMs=$durationMs, width=$width, height=$height, rotation=$rotation, fps=$fps, hasAudio=$hasAudio, isHdr=$isHdr, createdAtMs=$createdAtMs, displayName=$displayName, sizeBytes=$sizeBytes)"
   }
 }
+
+/**
+ * Median face position in a clip, as fractions of the displayed frame.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class FaceInfo (
+  val found: Boolean,
+  val x: Double,
+  val y: Double,
+  val w: Double,
+  val h: Double,
+  val samples: Long,
+  val hits: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): FaceInfo {
+      val found = pigeonVar_list[0] as Boolean
+      val x = pigeonVar_list[1] as Double
+      val y = pigeonVar_list[2] as Double
+      val w = pigeonVar_list[3] as Double
+      val h = pigeonVar_list[4] as Double
+      val samples = pigeonVar_list[5] as Long
+      val hits = pigeonVar_list[6] as Long
+      return FaceInfo(found, x, y, w, h, samples, hits)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      found,
+      x,
+      y,
+      w,
+      h,
+      samples,
+      hits,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as FaceInfo
+    return MessagesPigeonUtils.deepEquals(this.found, other.found) && MessagesPigeonUtils.deepEquals(this.x, other.x) && MessagesPigeonUtils.deepEquals(this.y, other.y) && MessagesPigeonUtils.deepEquals(this.w, other.w) && MessagesPigeonUtils.deepEquals(this.h, other.h) && MessagesPigeonUtils.deepEquals(this.samples, other.samples) && MessagesPigeonUtils.deepEquals(this.hits, other.hits)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.found)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.x)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.y)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.w)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.h)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.samples)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.hits)
+    return result
+  }
+  override fun toString(): String {
+    return "FaceInfo(found=$found, x=$x, y=$y, w=$w, h=$h, samples=$samples, hits=$hits)"
+  }
+}
 private open class MessagesPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
       129.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           ClipInfo.fromList(it)
+        }
+      }
+      130.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          FaceInfo.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -299,6 +369,10 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
     when (value) {
       is ClipInfo -> {
         stream.write(129)
+        writeValue(stream, value.toList())
+      }
+      is FaceInfo -> {
+        stream.write(130)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -328,6 +402,8 @@ interface MediaEngineHostApi {
   suspend fun thumbnails(uri: String, count: Long, maxSize: Long, outDir: String): List<String>
   /** Cancels a running task. No-op if it already finished. */
   fun cancel(taskId: String)
+  /** Finds the speaker's face on [samples] frames spread over the clip (on device). */
+  suspend fun detectFace(uri: String, samples: Long): FaceInfo
   /**
    * Creates the preview and returns the texture id for `Texture(textureId: ...)`.
    * [width] x [height] is the render size of the preview (smaller than the export).
@@ -459,6 +535,26 @@ interface MediaEngineHostApi {
               MessagesPigeonUtils.wrapError(exception)
             }
             reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.media_engine.MediaEngineHostApi.detectFace$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val uriArg = args[0] as String
+            val samplesArg = args[1] as Long
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.detectFace(uriArg, samplesArg))
+              } catch (exception: Throwable) {
+                MessagesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
           }
         } else {
           channel.setMessageHandler(null)

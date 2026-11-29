@@ -14,6 +14,9 @@ internal data class PlanSource(
     val fps: Double,
     val hasAudio: Boolean,
     val isHdr: Boolean,
+    val stats: ClipStats? = null,
+    /** Face centre as fractions of the displayed frame, when known. */
+    val face: Pair<Double, Double>? = null,
 ) {
     val displayWidth get() = if (rotation % 180 == 90) height else width
     val displayHeight get() = if (rotation % 180 == 90) width else height
@@ -43,11 +46,17 @@ internal data class Plan(
     val segments: List<PlanSegment>,
     val voice: Map<String, VoiceSource>,
     val fadeMs: Int,
+    val subtitles: List<PlanSubtitle> = emptyList(),
+    /** (preset, strength) or null when the light is off. */
+    val light: Pair<String, Double>? = null,
+    val music: PlanMusic? = null,
 ) {
     val hasHdr get() = sources.values.any { it.isHdr }
 }
 
 internal object PlanParser {
+    private fun us(seconds: Double) = (seconds * 1_000_000).roundToLong()
+
     fun parse(json: String): Plan {
         val root = try {
             JSONObject(json)
@@ -71,6 +80,10 @@ internal object PlanParser {
                         fps = s.getDouble("fps"),
                         hasAudio = s.getBoolean("has_audio"),
                         isHdr = s.optBoolean("is_hdr", false),
+                        stats = s.optJSONObject("stats")?.let {
+                            ClipStats(it.getDouble("luma"), it.getDouble("r"), it.getDouble("g"), it.getDouble("b"))
+                        },
+                        face = s.optJSONObject("face")?.let { it.getDouble("x") to it.getDouble("y") },
                     )
                 }
             }
@@ -100,6 +113,25 @@ internal object PlanParser {
                     VoiceSource(if (v.getString("kind") == "file" && !v.isNull("path")) v.getString("path") else null)
                 }
             }
+            val subtitles = root.optJSONObject("overlays")?.optJSONArray("subtitles")?.let { arr ->
+                (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->
+                    val p = o.getJSONObject("payload")
+                    val words = p.optJSONArray("out_words")?.let { w ->
+                        (0 until w.length()).map { w.getJSONObject(it) }.map {
+                            Triple(it.getString("t"), us(it.getDouble("s")), us(it.getDouble("e")))
+                        }
+                    } ?: emptyList()
+                    PlanSubtitle(
+                        startUs = us(o.getDouble("start")),
+                        endUs = us(o.getDouble("end")),
+                        text = p.optString("text", ""),
+                        words = words,
+                        style = p.optString("style", "highlight"),
+                        y = p.optDouble("y", 0.72),
+                        scale = p.optDouble("scale", 1.0),
+                    )
+                }
+            } ?: emptyList()
             return Plan(
                 width = out.getInt("width"),
                 height = out.getInt("height"),
@@ -109,6 +141,18 @@ internal object PlanParser {
                 segments = segments,
                 voice = voiceSources,
                 fadeMs = voice.getInt("fade_ms"),
+                subtitles = subtitles,
+                light = root.optJSONObject("light")?.let { it.getString("preset") to it.getDouble("strength") },
+                music = root.optJSONObject("music")?.let { m ->
+                    val sp = m.getJSONArray("speech")
+                    PlanMusic(
+                        path = m.getString("path"),
+                        volume = m.getDouble("volume"),
+                        fadeOutS = m.getDouble("fade_out_s"),
+                        duckDb = m.getDouble("duck_db"),
+                        speech = (0 until sp.length()).map { sp.getJSONArray(it).let { r -> r.getDouble(0) to r.getDouble(1) } },
+                    )
+                },
             )
         } catch (e: FlutterError) {
             throw e

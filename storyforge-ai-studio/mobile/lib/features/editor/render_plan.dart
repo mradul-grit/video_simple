@@ -16,10 +16,14 @@ class PlanClip {
     this.fps = 30,
     this.hasAudio = true,
     this.isHdr = false,
+    this.stats,
   });
 
   final String id;
   final String uri;
+
+  /// Mean brightness and colour (0..1) for auto light; null when not measured yet.
+  final ({double luma, double r, double g, double b})? stats;
   final double durationS;
   final int width;
   final int height;
@@ -214,6 +218,16 @@ class OutputTimeline {
 
   double get durationS => segments.isEmpty ? 0 : segments.last.outEnd;
 
+  /// Output time of clip time [t]; the next kept moment if [t] was cut, null after the last one.
+  double? timeOf(String clipId, double t) {
+    for (final s in segments) {
+      if (s.clipId != clipId) continue;
+      if (t < s.srcStart) return s.outStart;
+      if (t <= s.srcEnd) return s.outStart + (t - s.srcStart);
+    }
+    return null;
+  }
+
   /// Output ranges covered by source range [start, end] of [clipId]. A range that spans a cut
   /// is split in two; pieces shorter than [minLen] are dropped.
   List<OutRange> mapRange(String clipId, double start, double end, {double minLen = 0.2}) {
@@ -326,13 +340,29 @@ Map<String, Object?> _toJson(
     for (final s in suggestions) {
       if (s.kind != kind || s.clipId == null || !isEnabled(s, st.switches)) continue;
       var piece = 0;
+      // Word timings in output time, for the word-by-word highlight.
+      final words = s.payload['words'];
+      final payload = words is! List
+          ? s.payload
+          : {
+              ...s.payload,
+              'out_words': [
+                for (final w in words)
+                  if (w is Map && tl.timeOf(s.clipId!, (w['s']! as num).toDouble()) != null)
+                    {
+                      't': w['t'],
+                      's': _r(tl.timeOf(s.clipId!, (w['s']! as num).toDouble())!),
+                      'e': _r(tl.timeOf(s.clipId!, (w['e']! as num).toDouble()) ?? tl.durationS),
+                    },
+              ],
+            };
       for (final (a, b) in tl.mapRange(s.clipId!, s.start, s.end)) {
         items.add({
           'id': piece == 0 ? s.id : '${s.id}_$piece',
           'suggestion_id': s.id,
           'start': _r(a),
           'end': _r(b),
-          'payload': s.payload,
+          'payload': payload,
         });
         piece++;
       }
@@ -371,6 +401,9 @@ Map<String, Object?> _toJson(
           'fps': c.fps,
           'has_audio': c.hasAudio,
           'is_hdr': c.isHdr,
+          if (c.stats != null)
+            'stats': {'luma': _r(c.stats!.luma), 'r': _r(c.stats!.r), 'g': _r(c.stats!.g), 'b': _r(c.stats!.b)},
+          if (st.faces[c.id] != null) 'face': {'x': _r(st.faces[c.id]!.x), 'y': _r(st.faces[c.id]!.y)},
         },
     ],
     'video': [

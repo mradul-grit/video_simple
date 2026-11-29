@@ -1,0 +1,159 @@
+import 'dart:math' as math;
+
+import '../analysis/clip_result.dart';
+import 'edit_settings.dart';
+
+/// One item the user can switch on or off. [start]/[end] are clip seconds.
+class EditItem {
+  const EditItem({
+    required this.id,
+    required this.kind,
+    required this.clipId,
+    required this.start,
+    required this.end,
+    required this.label,
+    this.confidence = 1,
+    this.defaultOn = true,
+    this.payload = const {},
+  });
+
+  final String id;
+
+  /// cut.silence | cut.filler | subtitle
+  final String kind;
+  final String clipId;
+  final double start;
+  final double end;
+  final String label;
+  final double confidence;
+
+  /// Whether the item applies when its category is on and the user has not touched it.
+  final bool defaultOn;
+  final Map<String, Object?> payload;
+
+  double get length => end - start;
+}
+
+/// Whether [item] is part of the edit under [s].
+bool itemOn(EditItem item, EditSettings s) {
+  final category = switch (item.kind) {
+    'cut.silence' => s.cuts && s.cutSilence,
+    'cut.filler' => s.cuts && s.cutFillers,
+    'subtitle' => s.subtitles,
+    _ => false,
+  };
+  final o = s.overrides[item.id];
+  if (o != null) return o && categoryOn(item.kind, s);
+  return category && item.defaultOn;
+}
+
+/// The master switch an item belongs to (overrides never beat a switched-off category).
+bool categoryOn(String kind, EditSettings s) => switch (kind) {
+  'cut.silence' || 'cut.filler' => s.cuts,
+  'subtitle' => s.subtitles,
+  _ => false,
+};
+
+/// Silence cuts for one clip at the chosen pace.
+///
+/// A pause between words keeps half of [Pace.keepS] on each side so speech never starts
+/// abruptly. Silence before the first word and after the last is cut down to the same margin.
+List<EditItem> silenceCuts(String clipId, ClipResult r, Pace pace) {
+  final out = <EditItem>[];
+  final firstWord = r.speech.isEmpty ? null : r.speech.first.$1;
+  final lastWord = r.speech.isEmpty ? null : r.speech.last.$2;
+  for (final p in r.pauses) {
+    final atStart = firstWord != null && p.end <= firstWord + 0.05;
+    final atEnd = lastWord != null && p.start >= lastWord - 0.05;
+    final double a, b;
+    final String label;
+    if (atStart) {
+      (a, b, label) = (0.0, p.end - pace.keepS, 'Silence before you start');
+    } else if (atEnd) {
+      (a, b, label) = (p.start + pace.keepS, r.durationS, 'Silence after you finish');
+    } else {
+      (a, b, label) = (p.start + pace.keepS / 2, p.end - pace.keepS / 2, 'Pause ${p.length.toStringAsFixed(1)} s');
+    }
+    if (b - a < 0.15) continue;
+    out.add(
+      EditItem(
+        id: 'pause:$clipId:${p.start.toStringAsFixed(2)}',
+        kind: 'cut.silence',
+        clipId: clipId,
+        start: math.max(0.0, a),
+        end: math.min(r.durationS, b),
+        label: label,
+        confidence: p.confidence,
+        defaultOn: atStart || atEnd || (p.length >= pace.minPauseS && p.confidence >= pace.minConfidence),
+      ),
+    );
+  }
+  return out;
+}
+
+List<EditItem> fillerCuts(String clipId, ClipResult r) => [
+  for (final f in r.fillers)
+    EditItem(
+      id: 'filler:$clipId:${f.start.toStringAsFixed(2)}',
+      kind: 'cut.filler',
+      clipId: clipId,
+      start: f.start,
+      end: f.end,
+      label: f.label,
+      confidence: f.confidence,
+      defaultOn: f.confidence >= 0.8,
+    ),
+];
+
+/// Word-by-word subtitle chunks: 1-3 words, a new chunk at punctuation, at a gap in speech
+/// and when the line would get long. Each chunk keeps its words for the highlight.
+List<EditItem> subtitleChunks(String clipId, ClipResult r, {int maxWords = 3, int maxChars = 18}) {
+  final out = <EditItem>[];
+  var chunk = <ClipWord>[];
+  void flush() {
+    if (chunk.isEmpty) return;
+    final text = chunk.map((w) => w.text).join(' ');
+    out.add(
+      EditItem(
+        id: 'sub:$clipId:${chunk.first.start.toStringAsFixed(2)}',
+        kind: 'subtitle',
+        clipId: clipId,
+        start: chunk.first.start,
+        // Hold briefly after the last word so short chunks stay readable.
+        end: chunk.last.end + 0.12,
+        label: text,
+        payload: {
+          'text': text,
+          'words': [
+            for (final w in chunk) {'t': w.text, 's': w.start, 'e': w.end},
+          ],
+        },
+      ),
+    );
+    chunk = [];
+  }
+
+  for (final seg in r.segments) {
+    for (final w in seg.words) {
+      if (chunk.isNotEmpty) {
+        final gap = w.start - chunk.last.end;
+        final chars = chunk.fold<int>(0, (a, x) => a + x.text.length + 1) + w.text.length;
+        final ended = RegExp(r'[.!?,;:\u0964]$').hasMatch(chunk.last.text);
+        if (chunk.length >= maxWords || chars > maxChars || gap > 0.45 || ended) flush();
+      }
+      chunk.add(w);
+    }
+    flush(); // never join across segments
+  }
+  return out;
+}
+
+/// Every item for a project, in clip order.
+List<EditItem> allItems(Map<String, ClipResult> results, List<String> clipOrder, EditSettings s) => [
+  for (final id in clipOrder)
+    if (results[id] != null) ...[
+      ...silenceCuts(id, results[id]!, s.pace),
+      ...fillerCuts(id, results[id]!),
+      ...subtitleChunks(id, results[id]!),
+    ],
+];
