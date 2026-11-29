@@ -25,4 +25,8 @@ public class MediaEnginePlugin: NSObject, FlutterPlugin, MediaEngineHostApi {
   func seekTo(outputMs: Int64) throws { throw notImplemented() }
   func disposePreview() throws {}
   func exportPlan(planJson: String, outPath: String, taskId: String) async throws -> String { throw notImplemented() }
+  func saveToGallery(path: String, displayName: String) async throws -> String { throw notImplemented() }
+  func shareVideo(uri: String, title: String) throws { throw notImplemented() }
+  func canShareToReels() throws -> Bool { false }
+  func shareToReels(uri: String, appId: String) throws { throw notImplemented() }
 }

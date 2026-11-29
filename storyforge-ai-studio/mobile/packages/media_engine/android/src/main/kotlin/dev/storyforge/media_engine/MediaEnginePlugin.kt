@@ -2,7 +2,10 @@ package dev.storyforge.media_engine
 
 import android.content.Context
 import androidx.media3.common.util.UnstableApi
+import android.app.Activity
 import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.view.TextureRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,13 +15,19 @@ import kotlinx.coroutines.launch
 
 /** Flutter entry point. Media work lives in Probe, AudioExtractor, Thumbnails, PreviewController and Exporter. */
 @UnstableApi
-class MediaEnginePlugin : FlutterPlugin, MediaEngineHostApi {
+class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
     private lateinit var context: Context
     private lateinit var textures: TextureRegistry
     private lateinit var flutterApi: MediaEngineFlutterApi
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val tasks = TaskRegistry()
     private var preview: PreviewController? = null
+    private var activity: Activity? = null
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) { activity = binding.activity }
+    override fun onDetachedFromActivityForConfigChanges() { activity = null }
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) { activity = binding.activity }
+    override fun onDetachedFromActivity() { activity = null }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
@@ -79,6 +88,15 @@ class MediaEnginePlugin : FlutterPlugin, MediaEngineHostApi {
 
     override suspend fun exportPlan(planJson: String, outPath: String, taskId: String): String =
         Exporter(context).run(PlanParser.parse(planJson), outPath, taskId, tasks) { p -> progress(taskId, p) }
+
+    override suspend fun saveToGallery(path: String, displayName: String): String =
+        Sharing.saveToGallery(context, path, displayName)
+
+    override fun shareVideo(uri: String, title: String) = Sharing.shareVideo(context, activity, uri, title)
+
+    override fun canShareToReels(): Boolean = Sharing.canShareToReels(context)
+
+    override fun shareToReels(uri: String, appId: String) = Sharing.shareToReels(context, activity, uri, appId)
 
     private fun progress(taskId: String, value: Double) {
         scope.launch { runCatching { flutterApi.onProgress(taskId, value) } }

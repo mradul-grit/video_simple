@@ -71,6 +71,19 @@ class MediaEngine {
   Future<String> exportPlan(String planJson, String outPath, {String? taskId, void Function(double)? onProgress}) =>
       _withProgress(taskId ?? newTaskId(), (id) => _api.exportPlan(planJson, outPath, id), onProgress);
 
+  // ---- Leaving the app ----
+
+  /// Copies an exported MP4 into the gallery (Movies/StoryForge). Returns its content:// URI.
+  Future<String> saveToGallery(String path, {required String displayName}) => _api.saveToGallery(path, displayName);
+
+  /// System share sheet for a gallery URI.
+  Future<void> shareVideo(String uri, {String title = 'Share video'}) => _api.shareVideo(uri, title);
+
+  Future<bool> canShareToReels() => _api.canShareToReels();
+
+  /// Opens Instagram's Reels composer. Needs a Meta app id; videos must be 3-60 s.
+  Future<void> shareToReels(String uri, {required String appId}) => _api.shareToReels(uri, appId);
+
   Future<T> _withProgress<T>(String id, Future<T> Function(String id) run, void Function(double)? onProgress) async {
     if (onProgress != null) _Router.listeners[id] = onProgress;
     try {

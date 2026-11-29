@@ -97,15 +97,38 @@ class EditDocs extends Table {
   Set<Column> get primaryKey => {projectId};
 }
 
-@DriftDatabase(tables: [Projects, Clips, AnalysisResults, Suggestions, EditDocs])
+/// A finished export kept on this phone. The file lives in app storage; [galleryUri] is set once
+/// it is saved to the gallery.
+@DataClassName('ExportRow')
+class Exports extends Table {
+  TextColumn get id => text()();
+  TextColumn get projectId => text().nullable().references(Projects, #id, onDelete: KeyAction.setNull)();
+  TextColumn get title => text()();
+  TextColumn get path => text()();
+  TextColumn get galleryUri => text().nullable()();
+  IntColumn get durationMs => integer()();
+  IntColumn get sizeBytes => integer()();
+  IntColumn get width => integer()();
+  IntColumn get height => integer()();
+  TextColumn get thumbnailPath => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DriftDatabase(tables: [Projects, Clips, AnalysisResults, Suggestions, EditDocs, Exports])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? driftDatabase(name: 'storyforge'));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+    onUpgrade: (m, from, to) async {
+      if (from < 2) await m.createTable(exports);
+    },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },

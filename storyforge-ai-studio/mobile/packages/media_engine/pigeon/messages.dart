@@ -93,6 +93,21 @@ abstract class MediaEngineHostApi {
   /// through [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it.
   @async
   String exportPlan(String planJson, String outPath, String taskId);
+
+  // ---- Leaving the app ----
+
+  /// Copies the MP4 at [path] into the gallery (Movies/StoryForge). Returns its content:// URI.
+  @async
+  String saveToGallery(String path, String displayName);
+
+  /// Opens the system share sheet for a gallery URI.
+  void shareVideo(String uri, String title);
+
+  /// True when Instagram is installed and accepts "Share to Reels".
+  bool canShareToReels();
+
+  /// Opens Instagram's Reels composer with the video. [appId] is the Meta app id.
+  void shareToReels(String uri, String appId);
 }
 
 @FlutterApi()

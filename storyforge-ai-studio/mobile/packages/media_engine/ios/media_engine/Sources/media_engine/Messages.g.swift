@@ -345,6 +345,14 @@ protocol MediaEngineHostApi {
   /// Keeps running in the background through a foreground service. Progress arrives
   /// through [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it.
   func exportPlan(planJson: String, outPath: String, taskId: String) async throws -> String
+  /// Copies the MP4 at [path] into the gallery (Movies/StoryForge). Returns its content:// URI.
+  func saveToGallery(path: String, displayName: String) async throws -> String
+  /// Opens the system share sheet for a gallery URI.
+  func shareVideo(uri: String, title: String) throws
+  /// True when Instagram is installed and accepts "Share to Reels".
+  func canShareToReels() throws -> Bool
+  /// Opens Instagram's Reels composer with the video. [appId] is the Meta app id.
+  func shareToReels(uri: String, appId: String) throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -563,6 +571,73 @@ class MediaEngineHostApiSetup {
       }
     } else {
       exportPlanChannel.setMessageHandler(nil)
+    }
+    /// Copies the MP4 at [path] into the gallery (Movies/StoryForge). Returns its content:// URI.
+    let saveToGalleryChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.saveToGallery\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      saveToGalleryChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let pathArg = args[0] as! String
+        let displayNameArg = args[1] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.saveToGallery(path: pathArg, displayName: displayNameArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      saveToGalleryChannel.setMessageHandler(nil)
+    }
+    /// Opens the system share sheet for a gallery URI.
+    let shareVideoChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.shareVideo\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      shareVideoChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let uriArg = args[0] as! String
+        let titleArg = args[1] as! String
+        do {
+          try api.shareVideo(uri: uriArg, title: titleArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      shareVideoChannel.setMessageHandler(nil)
+    }
+    /// True when Instagram is installed and accepts "Share to Reels".
+    let canShareToReelsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.canShareToReels\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      canShareToReelsChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.canShareToReels()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      canShareToReelsChannel.setMessageHandler(nil)
+    }
+    /// Opens Instagram's Reels composer with the video. [appId] is the Meta app id.
+    let shareToReelsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.shareToReels\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      shareToReelsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let uriArg = args[0] as! String
+        let appIdArg = args[1] as! String
+        do {
+          try api.shareToReels(uri: uriArg, appId: appIdArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      shareToReelsChannel.setMessageHandler(nil)
     }
   }
 }

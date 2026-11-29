@@ -2767,6 +2767,679 @@ class EditDocsCompanion extends UpdateCompanion<EditDocRow> {
   }
 }
 
+class $ExportsTable extends Exports with TableInfo<$ExportsTable, ExportRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ExportsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta(
+    'projectId',
+  );
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES projects (id) ON DELETE SET NULL',
+    ),
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pathMeta = const VerificationMeta('path');
+  @override
+  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+    'path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _galleryUriMeta = const VerificationMeta(
+    'galleryUri',
+  );
+  @override
+  late final GeneratedColumn<String> galleryUri = GeneratedColumn<String>(
+    'gallery_uri',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _durationMsMeta = const VerificationMeta(
+    'durationMs',
+  );
+  @override
+  late final GeneratedColumn<int> durationMs = GeneratedColumn<int>(
+    'duration_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sizeBytesMeta = const VerificationMeta(
+    'sizeBytes',
+  );
+  @override
+  late final GeneratedColumn<int> sizeBytes = GeneratedColumn<int>(
+    'size_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _widthMeta = const VerificationMeta('width');
+  @override
+  late final GeneratedColumn<int> width = GeneratedColumn<int>(
+    'width',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _heightMeta = const VerificationMeta('height');
+  @override
+  late final GeneratedColumn<int> height = GeneratedColumn<int>(
+    'height',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _thumbnailPathMeta = const VerificationMeta(
+    'thumbnailPath',
+  );
+  @override
+  late final GeneratedColumn<String> thumbnailPath = GeneratedColumn<String>(
+    'thumbnail_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    projectId,
+    title,
+    path,
+    galleryUri,
+    durationMs,
+    sizeBytes,
+    width,
+    height,
+    thumbnailPath,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'exports';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ExportRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(
+        _projectIdMeta,
+        projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta),
+      );
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('path')) {
+      context.handle(
+        _pathMeta,
+        path.isAcceptableOrUnknown(data['path']!, _pathMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pathMeta);
+    }
+    if (data.containsKey('gallery_uri')) {
+      context.handle(
+        _galleryUriMeta,
+        galleryUri.isAcceptableOrUnknown(data['gallery_uri']!, _galleryUriMeta),
+      );
+    }
+    if (data.containsKey('duration_ms')) {
+      context.handle(
+        _durationMsMeta,
+        durationMs.isAcceptableOrUnknown(data['duration_ms']!, _durationMsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_durationMsMeta);
+    }
+    if (data.containsKey('size_bytes')) {
+      context.handle(
+        _sizeBytesMeta,
+        sizeBytes.isAcceptableOrUnknown(data['size_bytes']!, _sizeBytesMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sizeBytesMeta);
+    }
+    if (data.containsKey('width')) {
+      context.handle(
+        _widthMeta,
+        width.isAcceptableOrUnknown(data['width']!, _widthMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_widthMeta);
+    }
+    if (data.containsKey('height')) {
+      context.handle(
+        _heightMeta,
+        height.isAcceptableOrUnknown(data['height']!, _heightMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_heightMeta);
+    }
+    if (data.containsKey('thumbnail_path')) {
+      context.handle(
+        _thumbnailPathMeta,
+        thumbnailPath.isAcceptableOrUnknown(
+          data['thumbnail_path']!,
+          _thumbnailPathMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ExportRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ExportRow(
+      id:
+          attachedDatabase.typeMapping.read(
+            DriftSqlType.string,
+            data['${effectivePrefix}id'],
+          )!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}project_id'],
+      ),
+      title:
+          attachedDatabase.typeMapping.read(
+            DriftSqlType.string,
+            data['${effectivePrefix}title'],
+          )!,
+      path:
+          attachedDatabase.typeMapping.read(
+            DriftSqlType.string,
+            data['${effectivePrefix}path'],
+          )!,
+      galleryUri: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}gallery_uri'],
+      ),
+      durationMs:
+          attachedDatabase.typeMapping.read(
+            DriftSqlType.int,
+            data['${effectivePrefix}duration_ms'],
+          )!,
+      sizeBytes:
+          attachedDatabase.typeMapping.read(
+            DriftSqlType.int,
+            data['${effectivePrefix}size_bytes'],
+          )!,
+      width:
+          attachedDatabase.typeMapping.read(
+            DriftSqlType.int,
+            data['${effectivePrefix}width'],
+          )!,
+      height:
+          attachedDatabase.typeMapping.read(
+            DriftSqlType.int,
+            data['${effectivePrefix}height'],
+          )!,
+      thumbnailPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}thumbnail_path'],
+      ),
+      createdAt:
+          attachedDatabase.typeMapping.read(
+            DriftSqlType.dateTime,
+            data['${effectivePrefix}created_at'],
+          )!,
+    );
+  }
+
+  @override
+  $ExportsTable createAlias(String alias) {
+    return $ExportsTable(attachedDatabase, alias);
+  }
+}
+
+class ExportRow extends DataClass implements Insertable<ExportRow> {
+  final String id;
+  final String? projectId;
+  final String title;
+  final String path;
+  final String? galleryUri;
+  final int durationMs;
+  final int sizeBytes;
+  final int width;
+  final int height;
+  final String? thumbnailPath;
+  final DateTime createdAt;
+  const ExportRow({
+    required this.id,
+    this.projectId,
+    required this.title,
+    required this.path,
+    this.galleryUri,
+    required this.durationMs,
+    required this.sizeBytes,
+    required this.width,
+    required this.height,
+    this.thumbnailPath,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    if (!nullToAbsent || projectId != null) {
+      map['project_id'] = Variable<String>(projectId);
+    }
+    map['title'] = Variable<String>(title);
+    map['path'] = Variable<String>(path);
+    if (!nullToAbsent || galleryUri != null) {
+      map['gallery_uri'] = Variable<String>(galleryUri);
+    }
+    map['duration_ms'] = Variable<int>(durationMs);
+    map['size_bytes'] = Variable<int>(sizeBytes);
+    map['width'] = Variable<int>(width);
+    map['height'] = Variable<int>(height);
+    if (!nullToAbsent || thumbnailPath != null) {
+      map['thumbnail_path'] = Variable<String>(thumbnailPath);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  ExportsCompanion toCompanion(bool nullToAbsent) {
+    return ExportsCompanion(
+      id: Value(id),
+      projectId:
+          projectId == null && nullToAbsent
+              ? const Value.absent()
+              : Value(projectId),
+      title: Value(title),
+      path: Value(path),
+      galleryUri:
+          galleryUri == null && nullToAbsent
+              ? const Value.absent()
+              : Value(galleryUri),
+      durationMs: Value(durationMs),
+      sizeBytes: Value(sizeBytes),
+      width: Value(width),
+      height: Value(height),
+      thumbnailPath:
+          thumbnailPath == null && nullToAbsent
+              ? const Value.absent()
+              : Value(thumbnailPath),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory ExportRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ExportRow(
+      id: serializer.fromJson<String>(json['id']),
+      projectId: serializer.fromJson<String?>(json['projectId']),
+      title: serializer.fromJson<String>(json['title']),
+      path: serializer.fromJson<String>(json['path']),
+      galleryUri: serializer.fromJson<String?>(json['galleryUri']),
+      durationMs: serializer.fromJson<int>(json['durationMs']),
+      sizeBytes: serializer.fromJson<int>(json['sizeBytes']),
+      width: serializer.fromJson<int>(json['width']),
+      height: serializer.fromJson<int>(json['height']),
+      thumbnailPath: serializer.fromJson<String?>(json['thumbnailPath']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'projectId': serializer.toJson<String?>(projectId),
+      'title': serializer.toJson<String>(title),
+      'path': serializer.toJson<String>(path),
+      'galleryUri': serializer.toJson<String?>(galleryUri),
+      'durationMs': serializer.toJson<int>(durationMs),
+      'sizeBytes': serializer.toJson<int>(sizeBytes),
+      'width': serializer.toJson<int>(width),
+      'height': serializer.toJson<int>(height),
+      'thumbnailPath': serializer.toJson<String?>(thumbnailPath),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  ExportRow copyWith({
+    String? id,
+    Value<String?> projectId = const Value.absent(),
+    String? title,
+    String? path,
+    Value<String?> galleryUri = const Value.absent(),
+    int? durationMs,
+    int? sizeBytes,
+    int? width,
+    int? height,
+    Value<String?> thumbnailPath = const Value.absent(),
+    DateTime? createdAt,
+  }) => ExportRow(
+    id: id ?? this.id,
+    projectId: projectId.present ? projectId.value : this.projectId,
+    title: title ?? this.title,
+    path: path ?? this.path,
+    galleryUri: galleryUri.present ? galleryUri.value : this.galleryUri,
+    durationMs: durationMs ?? this.durationMs,
+    sizeBytes: sizeBytes ?? this.sizeBytes,
+    width: width ?? this.width,
+    height: height ?? this.height,
+    thumbnailPath:
+        thumbnailPath.present ? thumbnailPath.value : this.thumbnailPath,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  ExportRow copyWithCompanion(ExportsCompanion data) {
+    return ExportRow(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      title: data.title.present ? data.title.value : this.title,
+      path: data.path.present ? data.path.value : this.path,
+      galleryUri:
+          data.galleryUri.present ? data.galleryUri.value : this.galleryUri,
+      durationMs:
+          data.durationMs.present ? data.durationMs.value : this.durationMs,
+      sizeBytes: data.sizeBytes.present ? data.sizeBytes.value : this.sizeBytes,
+      width: data.width.present ? data.width.value : this.width,
+      height: data.height.present ? data.height.value : this.height,
+      thumbnailPath:
+          data.thumbnailPath.present
+              ? data.thumbnailPath.value
+              : this.thumbnailPath,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ExportRow(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('title: $title, ')
+          ..write('path: $path, ')
+          ..write('galleryUri: $galleryUri, ')
+          ..write('durationMs: $durationMs, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('width: $width, ')
+          ..write('height: $height, ')
+          ..write('thumbnailPath: $thumbnailPath, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    projectId,
+    title,
+    path,
+    galleryUri,
+    durationMs,
+    sizeBytes,
+    width,
+    height,
+    thumbnailPath,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ExportRow &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.title == this.title &&
+          other.path == this.path &&
+          other.galleryUri == this.galleryUri &&
+          other.durationMs == this.durationMs &&
+          other.sizeBytes == this.sizeBytes &&
+          other.width == this.width &&
+          other.height == this.height &&
+          other.thumbnailPath == this.thumbnailPath &&
+          other.createdAt == this.createdAt);
+}
+
+class ExportsCompanion extends UpdateCompanion<ExportRow> {
+  final Value<String> id;
+  final Value<String?> projectId;
+  final Value<String> title;
+  final Value<String> path;
+  final Value<String?> galleryUri;
+  final Value<int> durationMs;
+  final Value<int> sizeBytes;
+  final Value<int> width;
+  final Value<int> height;
+  final Value<String?> thumbnailPath;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const ExportsCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.path = const Value.absent(),
+    this.galleryUri = const Value.absent(),
+    this.durationMs = const Value.absent(),
+    this.sizeBytes = const Value.absent(),
+    this.width = const Value.absent(),
+    this.height = const Value.absent(),
+    this.thumbnailPath = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ExportsCompanion.insert({
+    required String id,
+    this.projectId = const Value.absent(),
+    required String title,
+    required String path,
+    this.galleryUri = const Value.absent(),
+    required int durationMs,
+    required int sizeBytes,
+    required int width,
+    required int height,
+    this.thumbnailPath = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       title = Value(title),
+       path = Value(path),
+       durationMs = Value(durationMs),
+       sizeBytes = Value(sizeBytes),
+       width = Value(width),
+       height = Value(height),
+       createdAt = Value(createdAt);
+  static Insertable<ExportRow> custom({
+    Expression<String>? id,
+    Expression<String>? projectId,
+    Expression<String>? title,
+    Expression<String>? path,
+    Expression<String>? galleryUri,
+    Expression<int>? durationMs,
+    Expression<int>? sizeBytes,
+    Expression<int>? width,
+    Expression<int>? height,
+    Expression<String>? thumbnailPath,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (title != null) 'title': title,
+      if (path != null) 'path': path,
+      if (galleryUri != null) 'gallery_uri': galleryUri,
+      if (durationMs != null) 'duration_ms': durationMs,
+      if (sizeBytes != null) 'size_bytes': sizeBytes,
+      if (width != null) 'width': width,
+      if (height != null) 'height': height,
+      if (thumbnailPath != null) 'thumbnail_path': thumbnailPath,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ExportsCompanion copyWith({
+    Value<String>? id,
+    Value<String?>? projectId,
+    Value<String>? title,
+    Value<String>? path,
+    Value<String?>? galleryUri,
+    Value<int>? durationMs,
+    Value<int>? sizeBytes,
+    Value<int>? width,
+    Value<int>? height,
+    Value<String?>? thumbnailPath,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return ExportsCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      title: title ?? this.title,
+      path: path ?? this.path,
+      galleryUri: galleryUri ?? this.galleryUri,
+      durationMs: durationMs ?? this.durationMs,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      width: width ?? this.width,
+      height: height ?? this.height,
+      thumbnailPath: thumbnailPath ?? this.thumbnailPath,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (path.present) {
+      map['path'] = Variable<String>(path.value);
+    }
+    if (galleryUri.present) {
+      map['gallery_uri'] = Variable<String>(galleryUri.value);
+    }
+    if (durationMs.present) {
+      map['duration_ms'] = Variable<int>(durationMs.value);
+    }
+    if (sizeBytes.present) {
+      map['size_bytes'] = Variable<int>(sizeBytes.value);
+    }
+    if (width.present) {
+      map['width'] = Variable<int>(width.value);
+    }
+    if (height.present) {
+      map['height'] = Variable<int>(height.value);
+    }
+    if (thumbnailPath.present) {
+      map['thumbnail_path'] = Variable<String>(thumbnailPath.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ExportsCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('title: $title, ')
+          ..write('path: $path, ')
+          ..write('galleryUri: $galleryUri, ')
+          ..write('durationMs: $durationMs, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('width: $width, ')
+          ..write('height: $height, ')
+          ..write('thumbnailPath: $thumbnailPath, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2777,6 +3450,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $SuggestionsTable suggestions = $SuggestionsTable(this);
   late final $EditDocsTable editDocs = $EditDocsTable(this);
+  late final $ExportsTable exports = $ExportsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2787,6 +3461,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     analysisResults,
     suggestions,
     editDocs,
+    exports,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -2824,6 +3499,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('suggestions', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'projects',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('exports', kind: UpdateKind.update)],
     ),
   ]);
 }
@@ -2905,6 +3587,25 @@ final class $$ProjectsTableReferences
     ).filter((f) => f.projectId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_suggestionsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$ExportsTable, List<ExportRow>> _exportsRefsTable(
+    _$AppDatabase db,
+  ) => MultiTypedResultKey.fromTable(
+    db.exports,
+    aliasName: 'projects__id__exports__project_id',
+  );
+
+  $$ExportsTableProcessedTableManager get exportsRefs {
+    final manager = $$ExportsTableTableManager(
+      $_db,
+      $_db.exports,
+    ).filter((f) => f.projectId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_exportsRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -3016,6 +3717,31 @@ class $$ProjectsTableFilterComposer
           }) => $$SuggestionsTableFilterComposer(
             $db: $db,
             $table: $db.suggestions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> exportsRefs(
+    Expression<bool> Function($$ExportsTableFilterComposer f) f,
+  ) {
+    final $$ExportsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.exports,
+      getReferencedColumn: (t) => t.projectId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ExportsTableFilterComposer(
+            $db: $db,
+            $table: $db.exports,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -3169,6 +3895,31 @@ class $$ProjectsTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> exportsRefs<T extends Object>(
+    Expression<T> Function($$ExportsTableAnnotationComposer a) f,
+  ) {
+    final $$ExportsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.exports,
+      getReferencedColumn: (t) => t.projectId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ExportsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.exports,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$ProjectsTableTableManager
@@ -3188,6 +3939,7 @@ class $$ProjectsTableTableManager
             bool clipsRefs,
             bool analysisResultsRefs,
             bool suggestionsRefs,
+            bool exportsRefs,
           })
         > {
   $$ProjectsTableTableManager(_$AppDatabase db, $ProjectsTable table)
@@ -3251,6 +4003,7 @@ class $$ProjectsTableTableManager
             clipsRefs = false,
             analysisResultsRefs = false,
             suggestionsRefs = false,
+            exportsRefs = false,
           }) {
             return PrefetchHooks(
               db: db,
@@ -3258,6 +4011,7 @@ class $$ProjectsTableTableManager
                 if (clipsRefs) db.clips,
                 if (analysisResultsRefs) db.analysisResults,
                 if (suggestionsRefs) db.suggestions,
+                if (exportsRefs) db.exports,
               ],
               addJoins: null,
               getPrefetchedDataCallback: (items) async {
@@ -3325,6 +4079,27 @@ class $$ProjectsTableTableManager
                       referencedColumn: 'project_id',
                       typedResults: items,
                     ),
+                  if (exportsRefs)
+                    await $_getPrefetchedDataByColumns<
+                      ProjectRow,
+                      $ProjectsTable,
+                      ExportRow,
+                      $ExportsTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$ProjectsTableReferences
+                          ._exportsRefsTable(db),
+                      managerFromTypedResult:
+                          (p0) =>
+                              $$ProjectsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).exportsRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'project_id',
+                      typedResults: items,
+                    ),
                 ];
               },
             );
@@ -3349,6 +4124,7 @@ typedef $$ProjectsTableProcessedTableManager =
         bool clipsRefs,
         bool analysisResultsRefs,
         bool suggestionsRefs,
+        bool exportsRefs,
       })
     >;
 typedef $$ClipsTableCreateCompanionBuilder =
@@ -5247,6 +6023,443 @@ typedef $$EditDocsTableProcessedTableManager =
       EditDocRow,
       PrefetchHooks Function()
     >;
+typedef $$ExportsTableCreateCompanionBuilder =
+    ExportsCompanion Function({
+      required String id,
+      Value<String?> projectId,
+      required String title,
+      required String path,
+      Value<String?> galleryUri,
+      required int durationMs,
+      required int sizeBytes,
+      required int width,
+      required int height,
+      Value<String?> thumbnailPath,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$ExportsTableUpdateCompanionBuilder =
+    ExportsCompanion Function({
+      Value<String> id,
+      Value<String?> projectId,
+      Value<String> title,
+      Value<String> path,
+      Value<String?> galleryUri,
+      Value<int> durationMs,
+      Value<int> sizeBytes,
+      Value<int> width,
+      Value<int> height,
+      Value<String?> thumbnailPath,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+final class $$ExportsTableReferences
+    extends BaseReferences<_$AppDatabase, $ExportsTable, ExportRow> {
+  $$ExportsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $ProjectsTable _projectIdTable(_$AppDatabase db) =>
+      db.projects.createAlias('exports__project_id__projects__id');
+
+  $$ProjectsTableProcessedTableManager? get projectId {
+    final $_column = $_itemColumn<String>('project_id');
+    if ($_column == null) return null;
+    final manager = $$ProjectsTableTableManager(
+      $_db,
+      $_db.projects,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_projectIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$ExportsTableFilterComposer
+    extends Composer<_$AppDatabase, $ExportsTable> {
+  $$ExportsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get galleryUri => $composableBuilder(
+    column: $table.galleryUri,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get durationMs => $composableBuilder(
+    column: $table.durationMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get width => $composableBuilder(
+    column: $table.width,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get height => $composableBuilder(
+    column: $table.height,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get thumbnailPath => $composableBuilder(
+    column: $table.thumbnailPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$ProjectsTableFilterComposer get projectId {
+    final $$ProjectsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.projectId,
+      referencedTable: $db.projects,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ProjectsTableFilterComposer(
+            $db: $db,
+            $table: $db.projects,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ExportsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ExportsTable> {
+  $$ExportsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get galleryUri => $composableBuilder(
+    column: $table.galleryUri,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get durationMs => $composableBuilder(
+    column: $table.durationMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get width => $composableBuilder(
+    column: $table.width,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get height => $composableBuilder(
+    column: $table.height,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get thumbnailPath => $composableBuilder(
+    column: $table.thumbnailPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$ProjectsTableOrderingComposer get projectId {
+    final $$ProjectsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.projectId,
+      referencedTable: $db.projects,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ProjectsTableOrderingComposer(
+            $db: $db,
+            $table: $db.projects,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ExportsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ExportsTable> {
+  $$ExportsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => column);
+
+  GeneratedColumn<String> get galleryUri => $composableBuilder(
+    column: $table.galleryUri,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get durationMs => $composableBuilder(
+    column: $table.durationMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get sizeBytes =>
+      $composableBuilder(column: $table.sizeBytes, builder: (column) => column);
+
+  GeneratedColumn<int> get width =>
+      $composableBuilder(column: $table.width, builder: (column) => column);
+
+  GeneratedColumn<int> get height =>
+      $composableBuilder(column: $table.height, builder: (column) => column);
+
+  GeneratedColumn<String> get thumbnailPath => $composableBuilder(
+    column: $table.thumbnailPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$ProjectsTableAnnotationComposer get projectId {
+    final $$ProjectsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.projectId,
+      referencedTable: $db.projects,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ProjectsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.projects,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ExportsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ExportsTable,
+          ExportRow,
+          $$ExportsTableFilterComposer,
+          $$ExportsTableOrderingComposer,
+          $$ExportsTableAnnotationComposer,
+          $$ExportsTableCreateCompanionBuilder,
+          $$ExportsTableUpdateCompanionBuilder,
+          (ExportRow, $$ExportsTableReferences),
+          ExportRow,
+          PrefetchHooks Function({bool projectId})
+        > {
+  $$ExportsTableTableManager(_$AppDatabase db, $ExportsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer:
+              () => $$ExportsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer:
+              () => $$ExportsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer:
+              () => $$ExportsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String?> projectId = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> path = const Value.absent(),
+                Value<String?> galleryUri = const Value.absent(),
+                Value<int> durationMs = const Value.absent(),
+                Value<int> sizeBytes = const Value.absent(),
+                Value<int> width = const Value.absent(),
+                Value<int> height = const Value.absent(),
+                Value<String?> thumbnailPath = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ExportsCompanion(
+                id: id,
+                projectId: projectId,
+                title: title,
+                path: path,
+                galleryUri: galleryUri,
+                durationMs: durationMs,
+                sizeBytes: sizeBytes,
+                width: width,
+                height: height,
+                thumbnailPath: thumbnailPath,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String?> projectId = const Value.absent(),
+                required String title,
+                required String path,
+                Value<String?> galleryUri = const Value.absent(),
+                required int durationMs,
+                required int sizeBytes,
+                required int width,
+                required int height,
+                Value<String?> thumbnailPath = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ExportsCompanion.insert(
+                id: id,
+                projectId: projectId,
+                title: title,
+                path: path,
+                galleryUri: galleryUri,
+                durationMs: durationMs,
+                sizeBytes: sizeBytes,
+                width: width,
+                height: height,
+                thumbnailPath: thumbnailPath,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper:
+              (p0) =>
+                  p0
+                      .map(
+                        (e) => (
+                          e.readTable<$ExportsTable, ExportRow>(table),
+                          $$ExportsTableReferences(db, table, e),
+                        ),
+                      )
+                      .toList(),
+          prefetchHooksCallback: ({projectId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins: <
+                T extends TableManagerState<
+                  dynamic,
+                  dynamic,
+                  dynamic,
+                  dynamic,
+                  dynamic,
+                  dynamic,
+                  dynamic,
+                  dynamic,
+                  dynamic,
+                  dynamic,
+                  dynamic
+                >
+              >(state) {
+                if (projectId) {
+                  state =
+                      state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.projectId,
+                            referencedTable: $$ExportsTableReferences
+                                ._projectIdTable(db),
+                            referencedColumn:
+                                $$ExportsTableReferences._projectIdTable(db).id,
+                          )
+                          as T;
+                }
+
+                return state;
+              },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$ExportsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ExportsTable,
+      ExportRow,
+      $$ExportsTableFilterComposer,
+      $$ExportsTableOrderingComposer,
+      $$ExportsTableAnnotationComposer,
+      $$ExportsTableCreateCompanionBuilder,
+      $$ExportsTableUpdateCompanionBuilder,
+      (ExportRow, $$ExportsTableReferences),
+      ExportRow,
+      PrefetchHooks Function({bool projectId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -5261,4 +6474,6 @@ class $AppDatabaseManager {
       $$SuggestionsTableTableManager(_db, _db.suggestions);
   $$EditDocsTableTableManager get editDocs =>
       $$EditDocsTableTableManager(_db, _db.editDocs);
+  $$ExportsTableTableManager get exports =>
+      $$ExportsTableTableManager(_db, _db.exports);
 }

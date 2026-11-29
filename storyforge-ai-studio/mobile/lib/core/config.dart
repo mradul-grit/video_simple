@@ -8,6 +8,10 @@ abstract final class AppConfig {
 
   static const apiPrefix = '/api/v1';
 
+  /// Meta app id for Instagram "Share to Reels" (public, not a secret). Empty hides the button.
+  ///   --dart-define=SF_META_APP_ID=1234567890
+  static const metaAppId = String.fromEnvironment('SF_META_APP_ID');
+
   /// Job polling cadence and ceiling. Long renders keep polling while the screen is open.
   static const pollInterval = Duration(seconds: 1);
   static const pollTimeout = Duration(minutes: 15);

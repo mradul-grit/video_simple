@@ -14,7 +14,7 @@ Rules: `.kiro/steering/build-mode.md`. Architecture: `docs/ARCHITECTURE_V2.md`.
 | B2 | Drift store + multi-clip import | done (real picker UX: owner to try) | |
 | B3 | Render plan (manifest v2) in Dart | done | |
 | B4 | On-device preview and export | done | |
-| B5 | Save to gallery and share | todo | |
+| B5 | Save to gallery and share | done (phone not verified) | |
 | B6 | Audio-only analysis API | todo | |
 | B7 | Cloud speech-to-text providers + bake-off script | todo | API keys |
 | B8 | Voice clarity + pause detection | todo | |

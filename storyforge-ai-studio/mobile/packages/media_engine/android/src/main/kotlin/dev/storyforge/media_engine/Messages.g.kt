@@ -349,6 +349,14 @@ interface MediaEngineHostApi {
    * through [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it.
    */
   suspend fun exportPlan(planJson: String, outPath: String, taskId: String): String
+  /** Copies the MP4 at [path] into the gallery (Movies/StoryForge). Returns its content:// URI. */
+  suspend fun saveToGallery(path: String, displayName: String): String
+  /** Opens the system share sheet for a gallery URI. */
+  fun shareVideo(uri: String, title: String)
+  /** True when Instagram is installed and accepts "Share to Reels". */
+  fun canShareToReels(): Boolean
+  /** Opens Instagram's Reels composer with the video. [appId] is the Meta app id. */
+  fun shareToReels(uri: String, appId: String)
 
   companion object {
     /** The codec used by MediaEngineHostApi. */
@@ -579,6 +587,79 @@ interface MediaEngineHostApi {
               }
               reply.reply(wrapped)
             }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.media_engine.MediaEngineHostApi.saveToGallery$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val pathArg = args[0] as String
+            val displayNameArg = args[1] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.saveToGallery(pathArg, displayNameArg))
+              } catch (exception: Throwable) {
+                MessagesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.media_engine.MediaEngineHostApi.shareVideo$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val uriArg = args[0] as String
+            val titleArg = args[1] as String
+            val wrapped: List<Any?> = try {
+              api.shareVideo(uriArg, titleArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.media_engine.MediaEngineHostApi.canShareToReels$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.canShareToReels())
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.media_engine.MediaEngineHostApi.shareToReels$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val uriArg = args[0] as String
+            val appIdArg = args[1] as String
+            val wrapped: List<Any?> = try {
+              api.shareToReels(uriArg, appIdArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

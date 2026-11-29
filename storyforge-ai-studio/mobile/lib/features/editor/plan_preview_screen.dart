@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +10,7 @@ import '../../app/theme.dart';
 import '../../core/db/app_database.dart';
 import '../../core/db/db_providers.dart';
 import '../../shared/widgets.dart';
+import '../exports/local_exports.dart';
 import '../projects/clip_importer.dart';
 import '../projects/clip_list.dart';
 import 'render_plan.dart';
@@ -48,7 +48,7 @@ class _PlanPreviewScreenState extends ConsumerState<PlanPreviewScreen> with Widg
   RenderPlan? _plan;
   bool _scrubbing = false;
   double? _exportProgress;
-  String? _exported;
+  ExportRow? _exported;
 
   @override
   void initState() {
@@ -106,8 +106,22 @@ class _PlanPreviewScreenState extends ConsumerState<PlanPreviewScreen> with Widg
       final path = await _engine.exportPlan(jsonEncode(plan.json), out, onProgress: (p) {
         if (mounted) setState(() => _exportProgress = p);
       });
-      final mb = (await File(path).length()) / (1024 * 1024);
-      if (mounted) setState(() => _exported = 'Saved ${mb.toStringAsFixed(1)} MB\n$path');
+      final thumbs = await _engine
+          .thumbnails(path, outDir: '${base.path}/exports/thumbs/$stamp', count: 1, maxSize: 360)
+          .catchError((_) => <String>[]);
+      final project = await ref.read(localProjectsRepoProvider).project(widget.projectId);
+      final row = await ref
+          .read(localExportsRepoProvider)
+          .add(
+            projectId: widget.projectId,
+            title: project?.title ?? 'Video',
+            path: path,
+            durationMs: (plan.durationS * 1000).round(),
+            width: (plan.json['output']! as Map)['width']! as int,
+            height: (plan.json['output']! as Map)['height']! as int,
+            thumbnailPath: thumbs.isEmpty ? null : thumbs.first,
+          );
+      if (mounted) setState(() => _exported = row);
     } catch (e) {
       if (mounted) setState(() => _error = "Export failed. $e");
     } finally {
@@ -179,8 +193,14 @@ class _PlanPreviewScreenState extends ConsumerState<PlanPreviewScreen> with Widg
               const SizedBox(height: SfSpace.sm),
             ],
             if (_exported != null) ...[
-              Text(_exported!, style: t.bodyMedium?.copyWith(color: SfColors.success)),
+              Text(
+                'Exported \u00b7 ${formatClipDuration(_exported!.durationMs)} \u00b7 '
+                '${(_exported!.sizeBytes / (1 << 20)).toStringAsFixed(1)} MB',
+                style: t.bodyMedium?.copyWith(color: SfColors.success),
+              ),
               const SizedBox(height: SfSpace.sm),
+              ExportActions(export: _exported!),
+              const SizedBox(height: SfSpace.md),
             ],
             if (_exportProgress != null) ...[
               LinearProgressIndicator(value: _exportProgress == 0 ? null : _exportProgress),

@@ -5,6 +5,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Package visibility (Android 11+): needed to find Instagram for Share to Reels. -->
+    <queries>
+        <package android:name="com.instagram.android" />
+    </queries>
+
     <application>
         <service
             android:name="dev.storyforge.media_engine.ExportService"
