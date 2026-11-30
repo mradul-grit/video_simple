@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     ollama_timeout_seconds: int = 300
     ollama_num_ctx: int = 4096  # prompts are ~500-1,500 tokens; output ~600
     story_window_segments: int = 60  # transcript segments per model call (long videos)
+    # Editorial pass over a whole project (retakes, captions, images). Empty: use llm_provider.
+    edit_llm_provider: str = ""  # gemini | ollama | mock
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
 
     visual_search_provider: str = "openverse"
     image_generation_provider: str = "disabled"

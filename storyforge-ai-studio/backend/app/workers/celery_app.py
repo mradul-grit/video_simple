@@ -21,6 +21,7 @@ celery_app.conf.update(
     task_routes={
         "app.workers.clip_tasks.run_clip_analysis": {"queue": "clips"},
         "app.workers.clip_tasks.purge_expired_clip_jobs": {"queue": "clips"},
+        "app.workers.clip_tasks.run_project_ai": {"queue": "clips"},
     },
     beat_schedule={
         "purge-expired-clip-jobs": {

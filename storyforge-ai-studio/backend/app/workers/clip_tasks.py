@@ -194,3 +194,87 @@ def purge_expired_clip_jobs() -> dict:
     if purged:
         logger.info("purged %d expired clip jobs", purged)
     return {"purged": purged}
+
+
+@celery_app.task(
+    bind=True,
+    name="app.workers.clip_tasks.run_project_ai",
+    autoretry_for=(OSError,),
+    retry_backoff=True,
+    max_retries=2,
+    acks_late=True,
+)
+def run_project_ai(self: Task, job_id: str) -> dict:
+    """Retakes, off-topic runs, hook, captions, image moments and music mood for a project."""
+    from app.ai.base import ProviderError
+    from app.ai.edit_brain import Line, get_edit_brain, to_suggestions, validate
+    from app.config import settings
+    from app.db.base import SessionLocal
+    from app.db.models import ClipJob, ProjectAiJob
+
+    db = SessionLocal()
+    try:
+        job = db.get(ProjectAiJob, job_id)
+        if job is None or job.status not in ("queued", "running"):
+            return {"status": "skipped"}
+        job.status, job.stage, job.progress = "running", "reading", 10
+        db.commit()
+
+        lines: list[Line] = []
+        for jid in job.clip_job_ids:
+            clip = db.get(ClipJob, jid)
+            for seg in (clip.result or {}).get("segments", []) if clip else []:
+                text = " ".join(str(seg.get("text", "")).split())
+                if text:
+                    lines.append(
+                        Line(len(lines) + 1, clip.client_clip_id, seg["start"], seg["end"], text)
+                    )
+        if not lines:
+            job.status, job.stage, job.progress = "completed", "completed", 100
+            job.message, job.completed_at = "No speech to edit", datetime.now(UTC)
+            job.result = {"version": 1, "cuts": [], "captions": [], "hook": None, "images": [],
+                          "music_mood": "calm", "dropped": 0}  # fmt: skip
+            db.commit()
+            return {"status": "completed", "lines": 0}
+
+        brain = get_edit_brain(settings)
+        job.stage, job.progress = "thinking", 30
+        db.commit()
+        started = datetime.now(UTC)
+        raw = brain.analyse(lines)
+        result = to_suggestions(validate(raw, lines), lines)
+        db.refresh(job)
+        if job.status != "running":
+            return {"status": "cancelled"}
+        job.status, job.stage, job.progress = "completed", "completed", 100
+        job.message = "Demo suggestions" if brain.info.is_demo else "Ready"
+        job.result = result
+        job.provenance = {
+            **brain.info.as_dict(),
+            "lines": len(lines),
+            "seconds": round((datetime.now(UTC) - started).total_seconds(), 1),
+        }
+        job.completed_at = datetime.now(UTC)
+        db.commit()
+        return {"status": "completed", "lines": len(lines)}
+    except ProviderError as exc:
+        db.rollback()
+        job = db.get(ProjectAiJob, job_id)
+        if job is not None:
+            job.status, job.error_code, job.message = "failed", exc.code, exc.message
+            db.commit()
+        return {"status": "failed", "error_code": exc.code}
+    except Exception:
+        logger.exception("project ai job %s failed", job_id)
+        db.rollback()
+        job = db.get(ProjectAiJob, job_id)
+        if job is not None:
+            job.status, job.error_code, job.message = (
+                "failed",
+                "ANALYSIS_ERROR",
+                "AI editing failed. Try again.",
+            )
+            db.commit()
+        raise
+    finally:
+        db.close()
