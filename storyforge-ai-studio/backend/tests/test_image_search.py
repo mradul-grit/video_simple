@@ -73,6 +73,20 @@ def test_same_query_is_served_from_the_cache(client, alice, openverse):
     assert len(calls) == 1
 
 
+def test_a_too_specific_query_is_widened(client, alice, openverse, monkeypatch):
+    _, calls = openverse
+    found = {"railway station": [ov(1), ov(2)], "station": [ov(2), ov(3), ov(4)]}
+
+    def fake_get(url, params, headers, timeout):
+        calls.append(params)
+        return httpx.Response(200, json={"results": found.get(params["q"], [])})
+
+    monkeypatch.setattr(image_search.httpx, "get", fake_get)
+    r = client.get("/api/v1/images/search", params={"q": "Patna railway station"}, headers=alice)
+    assert [c["q"] for c in calls] == ["patna railway station", "railway station", "station"]
+    assert [i["id"] for i in r.json()["items"]] == ["id1", "id2", "id3"]
+
+
 def test_openverse_trouble_is_a_retryable_503(client, alice, openverse):
     state, _ = openverse
     state["status"] = 429

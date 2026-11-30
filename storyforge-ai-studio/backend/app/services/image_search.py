@@ -151,6 +151,14 @@ def search(query: str, limit: int = 3) -> list[dict[str, Any]]:
     if hit is not None:
         return json.loads(hit)[:limit]
     items = _fetch(q)
+    # Very specific queries ("patna railway station") often find nothing: widen by dropping
+    # leading words ("railway station", then "station") until there are enough pictures.
+    words = q.split()
+    for n in range(1, min(len(words), 3)):
+        if len(items) >= limit:
+            break
+        seen = {i["id"] for i in items}
+        items += [i for i in _fetch(" ".join(words[n:])) if i["id"] not in seen]
     try:
         cache.set(key, json.dumps(items), CACHE_SECONDS)
     except Exception:
