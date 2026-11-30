@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:storyforge_mobile/features/analysis/audio_consent.dart';
 import 'package:storyforge_mobile/core/models.dart';
 import 'package:storyforge_mobile/features/projects/project_screen.dart';
 
@@ -73,44 +75,61 @@ void main() {
     expect(find.text('Development sign-in'), findsOneWidget);
   });
 
-  testWidgets('create a project, upload with consent, analyse, open the editor', (tester) async {
-    final api = FakeApi();
-    await pumpApp(tester, api: api, picker: () async => (path: '/tmp/talk.mp4', name: 'talk.mp4', size: 5000000));
-
+  testWidgets('new video: title is suggested, a project needs at least one clip', (tester) async {
+    await pumpApp(tester, api: FakeApi());
     await tester.tap(find.text('New video'));
     await tester.pumpAndSettle();
+    expect(find.text('Choose videos'), findsOneWidget);
+    expect(find.textContaining('Video '), findsWidgets); // suggested title, e.g. "Video 29 Nov"
+
+    await tester.tap(find.text('Create project'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add at least one video.'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField), '   ');
     await tester.tap(find.text('Create project'));
     await tester.pumpAndSettle();
     expect(find.text('Give your video a title'), findsOneWidget);
+  });
 
-    await tester.enterText(find.byType(TextFormField), 'How a tap works');
-    await tester.tap(find.text('Create project'));
+  testWidgets('audio is only sent after consent, and consent is remembered', (tester) async {
+    final consent = MemoryConsentStore();
+    late WidgetRef ref;
+    late BuildContext ctx;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [consentStoreProvider.overrideWithValue(consent)],
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, r, _) {
+              ref = r;
+              ctx = context;
+              return const Scaffold();
+            },
+          ),
+        ),
+      ),
+    );
+    var result = ensureAudioConsent(ctx, ref);
     await tester.pumpAndSettle();
-
-    expect(find.text('How a tap works'), findsOneWidget);
-    expect(find.textContaining('up to 100.0 MB'), findsOneWidget);
-    expect(find.textContaining('Demo mode'), findsOneWidget);
-
-    await tester.tap(find.text('Choose video'));
+    expect(find.text('Send your voice for analysis?'), findsOneWidget);
+    expect(find.textContaining('Your video stays on this phone'), findsOneWidget);
+    await tester.tap(find.text('Not now'));
     await tester.pumpAndSettle();
-    expect(find.text('Upload this video?'), findsOneWidget);
-    expect(find.textContaining('localhost'), findsOneWidget);
-    await tester.tap(find.text('Upload'));
-    await tester.pumpAndSettle();
+    expect(await result, isFalse);
+    expect(consent.given, isFalse);
 
-    expect(api.uploads, ['talk.mp4:video/mp4']);
-    expect(find.text('talk.mp4'), findsOneWidget);
-    expect(find.text('Original kept'), findsOneWidget);
-
-    api.analysis['p1'] = demoAnalysis();
-    await tester.tap(find.text('Analyse video'));
+    result = ensureAudioConsent(ctx, ref);
     await tester.pumpAndSettle();
-    expect(find.text('Ready to edit'), findsOneWidget);
-
-    await tester.tap(find.text('Open editor'));
+    await tester.tap(find.text('Send audio'));
     await tester.pumpAndSettle();
-    expect(find.text('Edit'), findsOneWidget);
-    expect(find.textContaining('2 cuts to review'), findsOneWidget);
+    expect(await result, isTrue);
+    expect(consent.given, isTrue);
+
+    // Asked once: the next call answers without a dialog.
+    expect(await ensureAudioConsent(ctx, ref), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('Send your voice for analysis?'), findsNothing);
   });
 
   testWidgets('declining the consent dialog uploads nothing', (tester) async {
@@ -207,8 +226,8 @@ void main() {
       ],
     );
     expect(api.savedManifests.single['audio_adjustments'], isNotNull);
-    expect(find.text('Exports'), findsWidgets);
-    expect(find.text('Ready'), findsOneWidget);
+    // Server renders of earlier projects play from that project; the Exports tab lists only
+    // videos exported on this phone (architecture v2).
   });
 
   testWidgets('editor shows transcript and grounded key points', (tester) async {
@@ -250,14 +269,13 @@ void main() {
     expect(find.text('No projects yet'), findsOneWidget);
   });
 
-  testWidgets('a server error offers retry', (tester) async {
+  testWidgets('Home works without the server: local projects stay, earlier ones are hidden', (tester) async {
     final api = _FailingProjectsApi();
     await pumpApp(tester, api: api);
-    expect(find.text("Couldn't load this"), findsOneWidget);
-    api.fail = false;
-    await tester.tap(find.text('Try again'));
-    await tester.pumpAndSettle();
+    expect(find.text("Couldn't load this"), findsNothing);
+    expect(find.text('Earlier projects'), findsNothing);
     expect(find.text('No projects yet'), findsOneWidget);
+    expect(find.text('New video'), findsOneWidget);
   });
 }
 

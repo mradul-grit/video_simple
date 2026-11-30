@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import '../../app/theme.dart';
 import '../../core/db/db_providers.dart';
 import '../../core/db/local_projects.dart';
+import '../../core/models.dart';
+import '../../core/providers.dart';
 import '../../shared/widgets.dart';
 import 'clip_list.dart';
 
@@ -16,6 +18,8 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final projects = ref.watch(projectSummariesProvider);
+    // Server projects from the earlier version; an unreachable server just hides the section.
+    final earlier = ref.watch(projectsProvider);
     final t = Theme.of(context).textTheme;
     return Scaffold(
       body: SafeArea(
@@ -41,6 +45,7 @@ class HomeScreen extends ConsumerWidget {
                   child: ErrorView(error: error, onRetry: () => ref.invalidate(projectSummariesProvider)),
                 ),
               ],
+              AsyncData(:final value) when value.isEmpty && (earlier.value?.isNotEmpty ?? false) => const <Widget>[],
               AsyncData(:final value) when value.isEmpty => [
                 const SliverFillRemaining(
                   hasScrollBody: false,
@@ -63,7 +68,74 @@ class HomeScreen extends ConsumerWidget {
               ],
               _ => [const SliverFillRemaining(hasScrollBody: false, child: LoadingView(label: 'Loading projects'))],
             },
+            // Projects made with the earlier, upload-based version stay reachable.
+            ...switch (earlier) {
+              AsyncData(:final value) when value.isNotEmpty => [
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+                  sliver: SliverToBoxAdapter(
+                    child: SectionHeader('Earlier projects', trailing: Text('on the server', style: t.bodySmall)),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(SfSpace.lg, 0, SfSpace.lg, SfSpace.xl),
+                  sliver: SliverList.separated(
+                    itemCount: value.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: SfSpace.sm),
+                    itemBuilder: (_, i) => _EarlierTile(project: value[i]),
+                  ),
+                ),
+              ],
+              _ => const <Widget>[],
+            },
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EarlierTile extends StatelessWidget {
+  const _EarlierTile({required this.project});
+
+  final Project project;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final d = project.updatedAt;
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(SfRadius.md),
+        onTap: () => context.push('/projects/${project.id}'),
+        child: Padding(
+          padding: const EdgeInsets.all(SfSpace.md),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: SfColors.surfaceRaised,
+                  borderRadius: BorderRadius.circular(SfRadius.sm),
+                  border: Border.all(color: SfColors.outline),
+                ),
+                child: const Icon(Icons.cloud_outlined, color: SfColors.textSecondary),
+              ),
+              const SizedBox(width: SfSpace.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(project.title, style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    const SizedBox(height: 2),
+                    Text('Updated ${d.day}/${d.month}/${d.year} \u00b7 ${project.outputPreset}', style: t.bodyMedium),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: SfColors.textSecondary),
+            ],
+          ),
         ),
       ),
     );

@@ -1,4 +1,6 @@
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show DatabaseConnection;
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +8,8 @@ import 'package:storyforge_mobile/app/app.dart';
 import 'package:storyforge_mobile/core/api_client.dart';
 import 'package:storyforge_mobile/core/models.dart';
 import 'package:storyforge_mobile/core/providers.dart';
+import 'package:storyforge_mobile/core/db/app_database.dart';
+import 'package:storyforge_mobile/core/db/db_providers.dart';
 import 'package:storyforge_mobile/core/server_address.dart';
 import 'package:storyforge_mobile/features/editor/autosave.dart';
 import 'package:storyforge_mobile/features/projects/project_screen.dart';
@@ -278,6 +282,12 @@ Future<void> pumpApp(
         if (videoFactory != null) videoControllerFactoryProvider.overrideWithValue(videoFactory),
         draftStoreProvider.overrideWithValue(drafts ?? MemoryDraftStore()),
         if (picker != null) videoPickerProvider.overrideWithValue(picker),
+        // Local projects live in SQLite; tests use a fresh in-memory database.
+        databaseProvider.overrideWith((ref) {
+          final db = AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
+          ref.onDispose(db.close);
+          return db;
+        }),
       ],
       child: const StoryForgeApp(),
     ),

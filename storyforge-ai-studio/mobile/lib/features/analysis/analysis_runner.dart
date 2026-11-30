@@ -60,12 +60,34 @@ class ClipAnalysisState {
   };
 }
 
+enum AiPhase {
+  idle,
+  running,
+  done,
+  failed,
+
+  /// Older analyses without a server job to build on: re-analyse the clip to get AI suggestions.
+  unavailable,
+}
+
 @immutable
 class ProjectAnalysisState {
-  const ProjectAnalysisState({this.clips = const {}, this.running = false});
+  const ProjectAnalysisState({this.clips = const {}, this.running = false, this.ai = AiPhase.idle, this.aiError});
 
   final Map<String, ClipAnalysisState> clips;
   final bool running;
+
+  /// The editorial AI pass (retakes, captions, images) that runs once every clip is done.
+  final AiPhase ai;
+  final String? aiError;
+
+  ProjectAnalysisState copyWith({Map<String, ClipAnalysisState>? clips, bool? running, AiPhase? ai, String? aiError}) =>
+      ProjectAnalysisState(
+        clips: clips ?? this.clips,
+        running: running ?? this.running,
+        ai: ai ?? this.ai,
+        aiError: aiError,
+      );
 
   bool get allDone => clips.isNotEmpty && clips.values.every((c) => c.phase == ClipPhase.done);
   bool get anyFailed => clips.values.any((c) => c.phase == ClipPhase.failed);
@@ -86,17 +108,44 @@ class ClipFiles {
 
 /// Stored analysis for one project, read back by the editor.
 class ProjectAnalysis {
-  const ProjectAnalysis({required this.results, required this.cleanVoice, required this.studioVoice});
+  const ProjectAnalysis({required this.results, required this.cleanVoice, required this.studioVoice, this.ai});
 
   /// Clip id -> result. Clips not analysed yet are missing.
   final Map<String, ClipResult> results;
   final Map<String, String> cleanVoice;
   final Map<String, String> studioVoice;
+
+  /// Project AI suggestions (retakes, off-topic, captions, hook, images, music mood), or null.
+  final ProjectAi? ai;
+}
+
+/// The editorial AI pass for a project, in clip seconds per clip.
+class ProjectAi {
+  const ProjectAi({required this.cuts, required this.captions, required this.images, this.hook, this.musicMood});
+
+  factory ProjectAi.fromJson(Map<String, dynamic> j) {
+    List<Map<String, dynamic>> list(String k) => [for (final x in (j[k] as List? ?? const [])) (x as Map).cast()];
+    return ProjectAi(
+      cuts: list('cuts'),
+      captions: list('captions'),
+      images: list('images'),
+      hook: (j['hook'] as Map?)?.cast(),
+      musicMood: j['music_mood'] as String?,
+    );
+  }
+
+  final List<Map<String, dynamic>> cuts;
+  final List<Map<String, dynamic>> captions;
+  final List<Map<String, dynamic>> images;
+  final Map<String, dynamic>? hook;
+  final String? musicMood;
 }
 
 const _kindResult = 'clip_result_v1';
 const _kindJob = 'clip_job';
 const _kindFace = 'face_v1';
+const _kindDoneJob = 'clip_job_done';
+const _kindProjectAi = 'project_ai_v1';
 
 class AnalysisStore {
   AnalysisStore(this.db);
@@ -157,10 +206,49 @@ class AnalysisStore {
   /// Stored face position, or null when not detected yet. `found: false` means no face.
   Future<Map<String, dynamic>?> face(String projectId, String clipId) => _get(projectId, clipId, _kindFace);
 
-  Stream<int> watchResultCount(String projectId) =>
-      (db.select(db.analysisResults)..where((r) => r.projectId.equals(projectId) & r.kind.equals(_kindResult)))
+  /// The finished server job of a clip: the project AI pass reads its transcript from there.
+  Future<void> saveDoneJob(String projectId, String clipId, String jobId) =>
+      _put(projectId, clipId, _kindDoneJob, {'job_id': jobId});
+
+  Future<String?> doneJobId(String projectId, String clipId) async =>
+      (await _get(projectId, clipId, _kindDoneJob))?['job_id'] as String?;
+
+  /// Project-wide AI suggestions (no clip). [clipJobIds] records what they were made from.
+  Future<void> saveProjectAi(String projectId, Map<String, dynamic> result, List<String> clipJobIds, Object? provenance) =>
+      db.transaction(() async {
+        await (db.delete(db.analysisResults)
+              ..where((r) => r.projectId.equals(projectId) & r.clipId.isNull() & r.kind.equals(_kindProjectAi)))
+            .go();
+        await db
+            .into(db.analysisResults)
+            .insert(
+              AnalysisResultsCompanion.insert(
+                id: const Uuid().v4(),
+                projectId: projectId,
+                kind: _kindProjectAi,
+                json: jsonEncode({...result, 'clip_job_ids': clipJobIds}),
+                provenance: Value(provenance == null ? null : jsonEncode(provenance)),
+                createdAt: DateTime.now(),
+              ),
+            );
+      });
+
+  Future<Map<String, dynamic>?> projectAi(String projectId) async {
+    final row =
+        await (db.select(db.analysisResults)
+              ..where((r) => r.projectId.equals(projectId) & r.clipId.isNull() & r.kind.equals(_kindProjectAi))
+              ..limit(1))
+            .getSingleOrNull();
+    return row == null ? null : (jsonDecode(row.json) as Map).cast<String, dynamic>();
+  }
+
+  /// Fires when a clip result or the project AI result is stored.
+  Stream<String> watchResultCount(String projectId) =>
+      (db.select(db.analysisResults)
+            ..where((r) => r.projectId.equals(projectId) & r.kind.isIn([_kindResult, _kindProjectAi])))
           .watch()
-          .map((rows) => rows.length);
+          .map((rows) => (rows.map((r) => r.id).toList()..sort()).join(','))
+          .distinct();
 }
 
 final analysisStoreProvider = Provider<AnalysisStore>((ref) => AnalysisStore(ref.watch(databaseProvider)));
@@ -184,7 +272,12 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
 
   void _set(String clipId, ClipAnalysisState s) {
     if (_disposed) return;
-    state = ProjectAnalysisState(clips: {...state.clips, clipId: s}, running: state.running);
+    state = state.copyWith(clips: {...state.clips, clipId: s}, aiError: state.aiError);
+  }
+
+  void _setAi(AiPhase phase, [String? error]) {
+    if (_disposed) return;
+    state = state.copyWith(ai: phase, aiError: error);
   }
 
   ClipAnalysisState _of(String clipId) => state.clips[clipId] ?? const ClipAnalysisState();
@@ -192,7 +285,7 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
   /// Analyses every clip that has no stored result yet. Safe to call repeatedly.
   Future<void> run({Set<String>? only}) async {
     if (state.running) return;
-    state = ProjectAnalysisState(clips: state.clips, running: true);
+    state = state.copyWith(running: true, aiError: state.aiError);
     try {
       final repo = ref.read(localProjectsRepoProvider);
       final project = await repo.project(projectId);
@@ -223,8 +316,64 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
         if (started != null) polls.add(_finish(c.id, started, ClipFiles(dir, c.id)));
       }
       await Future.wait(polls);
+      if (!_disposed && clips.isNotEmpty && clips.every((c) => _of(c.id).phase == ClipPhase.done)) {
+        await _runAi(clips);
+      }
     } finally {
-      if (!_disposed) state = ProjectAnalysisState(clips: state.clips, running: false);
+      if (!_disposed) state = state.copyWith(running: false, aiError: state.aiError);
+    }
+  }
+
+  /// The editorial pass over all clips: retakes, off-topic runs, captions, hook, images.
+  /// Runs again only when the set of clip analyses changed.
+  Future<void> _runAi(List<ClipRow> clips) async {
+    final store = ref.read(analysisStoreProvider);
+    final ids = <String>[];
+    for (final c in clips) {
+      final id = await store.doneJobId(projectId, c.id);
+      if (id == null) {
+        _setAi(AiPhase.unavailable);
+        return;
+      }
+      ids.add(id);
+    }
+    final saved = await store.projectAi(projectId);
+    if (saved != null && listEquals((saved['clip_job_ids'] as List?)?.cast<String>(), ids)) {
+      _setAi(AiPhase.done);
+      return;
+    }
+    final api = ref.read(clipJobsApiProvider);
+    _setAi(AiPhase.running);
+    try {
+      var job = await api.createProjectAi(projectId: projectId, clipJobIds: ids);
+      final started = DateTime.now();
+      while (!job.isDone && !_disposed) {
+        if (DateTime.now().difference(started) > const Duration(minutes: 30)) {
+          _setAi(AiPhase.failed, 'AI editing took too long.');
+          return;
+        }
+        await Future<void>.delayed(const Duration(seconds: 2));
+        job = await api.getProjectAi(job.id);
+      }
+      if (job.status == 'completed' && job.result != null) {
+        await store.saveProjectAi(projectId, job.result!, ids, job.provenance);
+        _setAi(AiPhase.done);
+      } else {
+        _setAi(AiPhase.failed, job.message ?? 'AI editing failed.');
+      }
+    } catch (e) {
+      _setAi(AiPhase.failed, _describe(e));
+    }
+  }
+
+  Future<void> retryAi() async {
+    if (state.running) return;
+    state = state.copyWith(running: true);
+    try {
+      final clips = await ref.read(localProjectsRepoProvider).clips(projectId);
+      await _runAi(clips);
+    } finally {
+      if (!_disposed) state = state.copyWith(running: false, aiError: state.aiError);
     }
   }
 
@@ -308,6 +457,7 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
           _set(clipId, const ClipAnalysisState(phase: ClipPhase.downloading, progress: 0.5));
           if (job.studioAudioUrl != null) await api.download(job.studioAudioUrl!, files.studio);
           await store.saveResult(projectId, clipId, job.result!);
+          await store.saveDoneJob(projectId, clipId, jobId);
           await store.clearJob(projectId, clipId);
           // The extracted audio was only needed for the upload.
           final audio = File(files.audio);
@@ -374,7 +524,13 @@ final projectAnalysisDataProvider = StreamProvider.autoDispose.family<ProjectAna
       if (File(f.clean).existsSync()) clean[c.id] = f.clean;
       if (File(f.studio).existsSync()) studio[c.id] = f.studio;
     }
-    yield ProjectAnalysis(results: results, cleanVoice: clean, studioVoice: studio);
+    final ai = await store.projectAi(projectId);
+    yield ProjectAnalysis(
+      results: results,
+      cleanVoice: clean,
+      studioVoice: studio,
+      ai: ai == null ? null : ProjectAi.fromJson(ai),
+    );
   }
 });
 

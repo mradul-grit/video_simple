@@ -66,6 +66,8 @@ class EditSettings {
     this.cuts = true,
     this.cutSilence = true,
     this.cutFillers = true,
+    this.cutRetakes = false,
+    this.cutOfftopic = false,
     this.pace = Pace.natural,
     this.subtitles = true,
     this.subtitleStyle = SubtitleStyle.highlight,
@@ -93,6 +95,8 @@ class EditSettings {
       cuts: j['cuts'] as bool? ?? d.cuts,
       cutSilence: j['cut_silence'] as bool? ?? d.cutSilence,
       cutFillers: j['cut_fillers'] as bool? ?? d.cutFillers,
+      cutRetakes: j['cut_retakes'] as bool? ?? d.cutRetakes,
+      cutOfftopic: j['cut_offtopic'] as bool? ?? d.cutOfftopic,
       pace: pick(Pace.values, j['pace'], d.pace),
       subtitles: j['subtitles'] as bool? ?? d.subtitles,
       subtitleStyle: pick(SubtitleStyle.values, j['subtitle_style'], d.subtitleStyle),
@@ -116,6 +120,10 @@ class EditSettings {
   final bool cuts;
   final bool cutSilence;
   final bool cutFillers;
+
+  /// AI suggestions: repeated takes and off-topic asides. Off until the user turns them on.
+  final bool cutRetakes;
+  final bool cutOfftopic;
   final Pace pace;
   final bool subtitles;
   final SubtitleStyle subtitleStyle;
@@ -144,6 +152,8 @@ class EditSettings {
     bool? cuts,
     bool? cutSilence,
     bool? cutFillers,
+    bool? cutRetakes,
+    bool? cutOfftopic,
     Pace? pace,
     bool? subtitles,
     SubtitleStyle? subtitleStyle,
@@ -165,6 +175,8 @@ class EditSettings {
     cuts: cuts ?? this.cuts,
     cutSilence: cutSilence ?? this.cutSilence,
     cutFillers: cutFillers ?? this.cutFillers,
+    cutRetakes: cutRetakes ?? this.cutRetakes,
+    cutOfftopic: cutOfftopic ?? this.cutOfftopic,
     pace: pace ?? this.pace,
     subtitles: subtitles ?? this.subtitles,
     subtitleStyle: subtitleStyle ?? this.subtitleStyle,
@@ -200,6 +212,8 @@ class EditSettings {
     'cuts': cuts,
     'cut_silence': cutSilence,
     'cut_fillers': cutFillers,
+    'cut_retakes': cutRetakes,
+    'cut_offtopic': cutOfftopic,
     'pace': pace.name,
     'subtitles': subtitles,
     'subtitle_style': subtitleStyle.name,
