@@ -19,6 +19,7 @@ class ClipDraft {
     this.displayName,
     this.thumbnailPath,
     this.accessPersisted = false,
+    this.isImage = false,
   });
 
   final String id;
@@ -35,6 +36,27 @@ class ClipDraft {
   final String? displayName;
   final String? thumbnailPath;
   final bool accessPersisted;
+
+  /// A photo shown for [durationMs].
+  final bool isImage;
+
+  ClipDraft withDuration(int ms) => ClipDraft(
+    id: id,
+    uri: uri,
+    durationMs: ms,
+    width: width,
+    height: height,
+    rotation: rotation,
+    fps: fps,
+    hasAudio: hasAudio,
+    isHdr: isHdr,
+    recordedAtMs: recordedAtMs,
+    sizeBytes: sizeBytes,
+    displayName: displayName,
+    thumbnailPath: thumbnailPath,
+    accessPersisted: accessPersisted,
+    isImage: isImage,
+  );
 }
 
 /// Orders clips by recording time. Clips without a known time keep their pick order and go last,
@@ -172,6 +194,14 @@ FROM projects p ORDER BY p.updated_at DESC''',
     await _touch(projectId);
   });
 
+  /// How long a photo stays on screen.
+  Future<void> setPhotoDuration(String projectId, String clipId, int durationMs) async {
+    await (db.update(db.clips)..where((c) => c.id.equals(clipId) & c.isImage.equals(true))).write(
+      ClipsCompanion(durationMs: Value(durationMs)),
+    );
+    await _touch(projectId);
+  }
+
   Future<void> rename(String projectId, String title) async {
     await (db.update(db.projects)..where((p) => p.id.equals(projectId))).write(ProjectsCompanion(title: Value(title)));
     await _touch(projectId);
@@ -206,6 +236,7 @@ FROM projects p ORDER BY p.updated_at DESC''',
               sizeBytes: Value(c.sizeBytes),
               thumbnailPath: Value(c.thumbnailPath),
               accessPersisted: Value(c.accessPersisted),
+              isImage: Value(c.isImage),
             ),
           );
     }

@@ -90,7 +90,7 @@ internal class SubtitleOverlay(
     private fun draw(s: PlanSubtitle, highlighted: Int) {
         frame.eraseColor(Color.TRANSPARENT)
         val canvas = Canvas(frame)
-        val k = width / 1080f
+        val k = minOf(width, height) / 1080f // shorter side: landscape exports stay readable
         val fontSize = (76 * k * s.scale).toFloat()
         val card = s.style == "boxed" || s.style == "caption"
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {

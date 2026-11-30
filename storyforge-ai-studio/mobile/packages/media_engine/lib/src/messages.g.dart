@@ -121,6 +121,7 @@ class ClipInfo {
     this.createdAtMs,
     this.displayName,
     this.sizeBytes,
+    this.isImage,
   });
 
   String uri;
@@ -148,6 +149,9 @@ class ClipInfo {
 
   int? sizeBytes;
 
+  /// A still photo (see [MediaEngineHostApi.importPhoto]); [durationMs] is how long it shows.
+  bool? isImage;
+
   List<Object?> _toList() {
     return <Object?>[
       uri,
@@ -161,6 +165,7 @@ class ClipInfo {
       createdAtMs,
       displayName,
       sizeBytes,
+      isImage,
     ];
   }
 
@@ -181,6 +186,7 @@ class ClipInfo {
       createdAtMs: result[8] as int?,
       displayName: result[9] as String?,
       sizeBytes: result[10] as int?,
+      isImage: result[11] as bool?,
     );
   }
 
@@ -193,7 +199,7 @@ class ClipInfo {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(uri, other.uri) && _deepEquals(durationMs, other.durationMs) && _deepEquals(width, other.width) && _deepEquals(height, other.height) && _deepEquals(rotation, other.rotation) && _deepEquals(fps, other.fps) && _deepEquals(hasAudio, other.hasAudio) && _deepEquals(isHdr, other.isHdr) && _deepEquals(createdAtMs, other.createdAtMs) && _deepEquals(displayName, other.displayName) && _deepEquals(sizeBytes, other.sizeBytes);
+    return _deepEquals(uri, other.uri) && _deepEquals(durationMs, other.durationMs) && _deepEquals(width, other.width) && _deepEquals(height, other.height) && _deepEquals(rotation, other.rotation) && _deepEquals(fps, other.fps) && _deepEquals(hasAudio, other.hasAudio) && _deepEquals(isHdr, other.isHdr) && _deepEquals(createdAtMs, other.createdAtMs) && _deepEquals(displayName, other.displayName) && _deepEquals(sizeBytes, other.sizeBytes) && _deepEquals(isImage, other.isImage);
   }
 
   @override
@@ -202,7 +208,7 @@ class ClipInfo {
 
   @override
   String toString() {
-    return 'ClipInfo(uri: $uri, durationMs: $durationMs, width: $width, height: $height, rotation: $rotation, fps: $fps, hasAudio: $hasAudio, isHdr: $isHdr, createdAtMs: $createdAtMs, displayName: $displayName, sizeBytes: $sizeBytes)';
+    return 'ClipInfo(uri: $uri, durationMs: $durationMs, width: $width, height: $height, rotation: $rotation, fps: $fps, hasAudio: $hasAudio, isHdr: $isHdr, createdAtMs: $createdAtMs, displayName: $displayName, sizeBytes: $sizeBytes, isImage: $isImage)';
   }
 }
 
@@ -408,6 +414,27 @@ class MediaEngineHostApi {
     )
     ;
     return (pigeonVar_replyValue! as List<Object?>).cast<String>();
+  }
+
+  /// Copies a gallery photo to [outPath] as an upright JPEG, longest side at most [maxSize] px,
+  /// so the engine never decodes a huge original. Returns its facts with isImage = true and a
+  /// default on-screen time of 3 s.
+  Future<ClipInfo> importPhoto(String uri, String outPath, int maxSize) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.media_engine.MediaEngineHostApi.importPhoto$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[uri, outPath, maxSize]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as ClipInfo;
   }
 
   /// Cancels a running task. No-op if it already finished.

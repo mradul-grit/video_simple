@@ -20,7 +20,7 @@ class EditItem {
 
   final String id;
 
-  /// cut.silence | cut.filler | subtitle
+  /// cut.silence | cut.filler | cut.retake | cut.offtopic | subtitle | caption | image
   final String kind;
   final String clipId;
   final double start;
@@ -44,6 +44,7 @@ bool itemOn(EditItem item, EditSettings s) {
     'cut.offtopic' => s.cuts && s.cutOfftopic,
     'subtitle' => s.subtitles,
     'caption' => s.captions,
+    'image' => s.images,
     _ => false,
   };
   final o = s.overrides[item.id];
@@ -56,6 +57,7 @@ bool categoryOn(String kind, EditSettings s) => switch (kind) {
   'cut.silence' || 'cut.filler' || 'cut.retake' || 'cut.offtopic' => s.cuts,
   'subtitle' => s.subtitles,
   'caption' => s.captions,
+  'image' => s.images,
   _ => false,
 };
 
@@ -153,7 +155,7 @@ List<EditItem> subtitleChunks(String clipId, ClipResult r, {int maxWords = 3, in
   return out;
 }
 
-/// Retakes, off-topic runs and captions from the project AI pass.
+/// Retakes, off-topic runs, captions and image moments from the project AI pass.
 List<EditItem> aiItems(ProjectAi ai, Set<String> clipIds) {
   double d(Object? v) => (v as num).toDouble();
   final out = <EditItem>[];
@@ -188,8 +190,30 @@ List<EditItem> aiItems(ProjectAi ai, Set<String> clipIds) {
       ),
     );
   }
+  for (final m in ai.images) {
+    final clip = m['clip_id'] as String?;
+    final query = (m['query'] as String? ?? '').trim();
+    if (clip == null || !clipIds.contains(clip) || query.isEmpty) continue;
+    final start = d(m['start']);
+    out.add(
+      EditItem(
+        id: 'image:$clip:${start.toStringAsFixed(2)}',
+        kind: 'image',
+        clipId: clip,
+        start: start,
+        // The spoken line; the layout decides how much of it the picture covers (see imageEnd).
+        end: d(m['end']),
+        label: query,
+        payload: {'query': query, 'why': m['why'] ?? ''},
+      ),
+    );
+  }
   return out;
 }
+
+/// Clip time at which a picture for [item] goes away under [layout].
+double imageEnd(EditItem item, ImageLayout layout) =>
+    item.start + item.length.clamp(layout.minS, layout.maxS).toDouble();
 
 /// Every item for a project, in clip order.
 List<EditItem> allItems(Map<String, ClipResult> results, List<String> clipOrder, EditSettings s, {ProjectAi? ai}) => [

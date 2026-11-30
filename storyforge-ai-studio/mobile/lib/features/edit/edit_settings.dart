@@ -58,6 +58,45 @@ enum SubtitleStyle {
   final String label;
 }
 
+/// The picture chosen for one image moment. No [candidateId] and no [ownPath] means the first
+/// free picture found for it.
+@immutable
+class ImagePick {
+  const ImagePick({this.candidateId, this.ownPath, this.layout = ImageLayout.full});
+
+  factory ImagePick.fromJson(Map<String, dynamic> j) => ImagePick(
+    candidateId: j['candidate'] as String?,
+    ownPath: j['own'] as String?,
+    layout: ImageLayout.values.firstWhere((l) => l.name == j['layout'], orElse: () => ImageLayout.full),
+  );
+
+  final String? candidateId;
+
+  /// A photo from the user's gallery, copied into the project.
+  final String? ownPath;
+  final ImageLayout layout;
+
+  ImagePick copyWith({ImageLayout? layout}) =>
+      ImagePick(candidateId: candidateId, ownPath: ownPath, layout: layout ?? this.layout);
+
+  Map<String, dynamic> toJson() => {'candidate': candidateId, 'own': ownPath, 'layout': layout.name};
+
+  @override
+  String toString() => 'ImagePick($candidateId, $ownPath, ${layout.name})';
+}
+
+enum ImageLayout {
+  full('Full screen', maxS: 3.5, minS: 2.5),
+  card('Card', maxS: 5, minS: 3);
+
+  const ImageLayout(this.label, {required this.maxS, required this.minS});
+  final String label;
+
+  /// How long the picture stays up: the spoken line, within these bounds.
+  final double maxS;
+  final double minS;
+}
+
 /// Everything the user chose for one project. Immutable: every change makes a new value,
 /// which is what undo/redo stores.
 @immutable
@@ -85,6 +124,7 @@ class EditSettings {
     this.reframe = true,
     this.overrides = const {},
     this.subtitleEdits = const {},
+    this.imagePicks = const {},
   });
 
   factory EditSettings.fromJson(Map<String, dynamic> j) {
@@ -114,6 +154,9 @@ class EditSettings {
       reframe: j['reframe'] as bool? ?? d.reframe,
       overrides: ((j['overrides'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, v as bool)),
       subtitleEdits: ((j['subtitle_edits'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, v as String)),
+      imagePicks: ((j['image_picks'] as Map?) ?? const {}).map(
+        (k, v) => MapEntry(k as String, ImagePick.fromJson((v as Map).cast())),
+      ),
     );
   }
 
@@ -148,6 +191,9 @@ class EditSettings {
   /// User corrections of subtitle chunks (chunk id -> text).
   final Map<String, String> subtitleEdits;
 
+  /// Picture and layout per image moment (moment id -> pick).
+  final Map<String, ImagePick> imagePicks;
+
   EditSettings copyWith({
     bool? cuts,
     bool? cutSilence,
@@ -171,6 +217,7 @@ class EditSettings {
     bool? reframe,
     Map<String, bool>? overrides,
     Map<String, String>? subtitleEdits,
+    Map<String, ImagePick>? imagePicks,
   }) => EditSettings(
     cuts: cuts ?? this.cuts,
     cutSilence: cutSilence ?? this.cutSilence,
@@ -194,6 +241,7 @@ class EditSettings {
     reframe: reframe ?? this.reframe,
     overrides: overrides ?? this.overrides,
     subtitleEdits: subtitleEdits ?? this.subtitleEdits,
+    imagePicks: imagePicks ?? this.imagePicks,
   );
 
   /// Flip one item: back to "follow the category" if it already differed.
@@ -231,10 +279,13 @@ class EditSettings {
     'reframe': reframe,
     'overrides': overrides,
     'subtitle_edits': subtitleEdits,
+    'image_picks': {for (final e in imagePicks.entries) e.key: e.value.toJson()},
   };
 
   @override
-  bool operator ==(Object other) => other is EditSettings && mapEquals(toJson().map((k, v) => MapEntry(k, '$v')), other.toJson().map((k, v) => MapEntry(k, '$v')));
+  bool operator ==(Object other) =>
+      other is EditSettings &&
+      mapEquals(toJson().map((k, v) => MapEntry(k, '$v')), other.toJson().map((k, v) => MapEntry(k, '$v')));
 
   @override
   int get hashCode => Object.hashAll(toJson().values.map((v) => '$v'));

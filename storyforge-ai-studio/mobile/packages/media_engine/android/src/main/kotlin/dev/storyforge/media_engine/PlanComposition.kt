@@ -35,26 +35,36 @@ internal object PlanComposition {
     fun build(context: Context, plan: Plan, forExport: Boolean = false): Composition {
         val video = plan.segments.map { seg ->
             val src = plan.sources.getValue(seg.clipId)
-            EditedMediaItem.Builder(mediaItem(src.uri, seg))
-                .setRemoveAudio(true)
-                .setDurationUs(src.durationUs)
-                .setEffects(Effects(emptyList<AudioProcessor>(), videoEffects(plan, seg, src)))
-                .build()
+            if (src.isImage) {
+                // A photo: shown for its segment, framed like a video (crop, zoom, light).
+                val item = MediaItem.Builder()
+                    .setUri(Uris.parse(src.uri))
+                    .setImageDurationMs(seg.srcEndMs - seg.srcStartMs)
+                    .build()
+                EditedMediaItem.Builder(item)
+                    .setFrameRate(plan.fps.toInt().coerceAtLeast(1))
+                    .setEffects(Effects(emptyList<AudioProcessor>(), videoEffects(plan, seg, src)))
+                    .build()
+            } else {
+                EditedMediaItem.Builder(mediaItem(src.uri, seg))
+                    .setRemoveAudio(true)
+                    .setDurationUs(src.durationUs)
+                    .setEffects(Effects(emptyList<AudioProcessor>(), videoEffects(plan, seg, src)))
+                    .build()
+            }
         }
         val videoSequence = EditedMediaItemSequence.withVideoFrom(video)
         // The voice sequence must be declared audio-only: otherwise CompositionPlayer also builds a
         // video pipeline for it, which clashes with the single-input video graph.
         val voiceSequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).apply {
-            plan.segments.forEachIndexed { i, seg ->
+            plan.segments.forEach { seg ->
                 val src = plan.sources.getValue(seg.clipId)
                 val cleaned = plan.voice[seg.clipId]?.path
                 val lengthUs = (seg.srcEndMs - seg.srcStartMs) * 1000
-                if (cleaned == null && !src.hasAudio) {
-                    // Silent clip: a gap keeps the voice track in step with the video.
-                    if (i == 0) {
-                        throw FlutterError("PLAN_UNSUPPORTED", "The first clip has no sound. Put a clip with sound first.", null)
-                    }
-                    addGap(lengthUs)
+                if (cleaned == null && (!src.hasAudio || src.isImage)) {
+                    // Photos and silent clips: real silence keeps the voice track in step with the
+                    // video (a gap cannot start a sequence, so silence works in any position).
+                    silence(context, lengthUs).forEach { addItem(it) }
                 } else {
                     addItem(
                         EditedMediaItem.Builder(mediaItem(cleaned ?: src.uri, seg))
@@ -72,6 +82,9 @@ internal object PlanComposition {
         plan.music?.let { music -> musicSequence(context, music, plan.durationMs / 1000.0)?.let { sequences += it } }
         val builder = Composition.Builder(sequences)
         val overlays = mutableListOf<TextureOverlay>()
+        // Pictures first, so subtitles and captions stay readable on top of them. Shown in the
+        // preview too: the zoom and fades are part of the look.
+        if (plan.images.isNotEmpty()) overlays += ImageOverlay(plan.width, plan.height, plan.images)
         if (forExport && plan.subtitles.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.subtitles)
         if (forExport && plan.captions.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.captions)
         if (overlays.isNotEmpty()) {
@@ -112,6 +125,25 @@ internal object PlanComposition {
         }
         return EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).addItems(items).build()
     }
+
+    /** [lengthUs] of silence from the bundled 60 s track, in as many pieces as needed. */
+    private fun silence(context: Context, lengthUs: Long): List<EditedMediaItem> {
+        val uri = android.net.Uri.parse("android.resource://${context.packageName}/${R.raw.sf_silence}")
+        val out = mutableListOf<EditedMediaItem>()
+        var left = lengthUs
+        while (left > 0) {
+            val pieceUs = minOf(left, SILENCE_US - 1_000_000)
+            val item = MediaItem.Builder()
+                .setUri(uri)
+                .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionUs(pieceUs).build())
+                .build()
+            out += EditedMediaItem.Builder(item).setRemoveVideo(true).setDurationUs(SILENCE_US).build()
+            left -= pieceUs
+        }
+        return out
+    }
+
+    private const val SILENCE_US = 60_000_000L
 
     private fun durationUs(context: Context, path: String): Long? {
         val mmr = MediaMetadataRetriever()

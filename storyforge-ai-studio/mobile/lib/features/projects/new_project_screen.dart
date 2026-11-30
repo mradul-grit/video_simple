@@ -11,6 +11,7 @@ import '../../core/db/local_projects.dart';
 import '../../shared/widgets.dart';
 import 'clip_importer.dart';
 import 'clip_list.dart';
+import 'output_format.dart';
 
 /// Language hint passed to transcription. Accuracy claims need an evaluation set first.
 const projectLanguages = <(String, String, String?)>[
@@ -19,9 +20,6 @@ const projectLanguages = <(String, String, String?)>[
   ('hi', 'Hindi', null),
   ('hi-en', 'Hinglish (Hindi + English)', 'Mixed-language accuracy has not been evaluated yet. Review the transcript.'),
 ];
-
-/// All presets export 1080\u00d71920 (9:16); they differ only in the intended platform.
-const outputPresets = <(String, String)>[('reels', 'Instagram Reel'), ('shorts', 'YouTube Short'), ('story', 'Story')];
 
 String defaultTitle(DateTime now) {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -80,7 +78,7 @@ class _NewProjectScreenState extends ConsumerState<NewProjectScreen> {
             existingUris: {for (final c in _clips) c.uri},
             room: room,
             onProgress: (done, total) {
-              if (mounted) setState(() => _importing = done < total ? 'Reading video ${done + 1} of $total\u2026' : null);
+              if (mounted) setState(() => _importing = done < total ? 'Reading ${done + 1} of $total\u2026' : null);
             },
           );
       if (!mounted) return;
@@ -109,7 +107,7 @@ class _NewProjectScreenState extends ConsumerState<NewProjectScreen> {
   Future<void> _create() async {
     if (!_form.currentState!.validate()) return;
     if (_clips.isEmpty) {
-      showSnack(context, 'Add at least one video.');
+      showSnack(context, 'Add at least one video or photo.');
       return;
     }
     setState(() => _busy = true);
@@ -155,6 +153,10 @@ class _NewProjectScreenState extends ConsumerState<NewProjectScreen> {
                   clips: [for (final c in _clips) _item(c)],
                   onReorder: _reorder,
                   onRemove: (id) => setState(() => _clips.removeWhere((c) => c.id == id)),
+                  onPhotoDuration: (id, ms) => setState(() {
+                    final i = _clips.indexWhere((c) => c.id == id);
+                    if (i >= 0) _clips[i] = _clips[i].withDuration(ms);
+                  }),
                 ),
                 Text('Ordered by recording time. Drag to change the order.', style: t.bodySmall),
                 const SizedBox(height: SfSpace.sm),
@@ -162,7 +164,7 @@ class _NewProjectScreenState extends ConsumerState<NewProjectScreen> {
               OutlinedButton.icon(
                 onPressed: _importing == null ? _addVideos : null,
                 icon: const Icon(Icons.video_library_outlined),
-                label: Text(_importing ?? (_clips.isEmpty ? 'Choose videos' : 'Add more videos')),
+                label: Text(_importing ?? (_clips.isEmpty ? 'Choose videos or photos' : 'Add more videos or photos')),
               ),
               const SectionHeader('Title'),
               TextFormField(
@@ -206,7 +208,7 @@ class _NewProjectScreenState extends ConsumerState<NewProjectScreen> {
                 ],
               ),
               const SizedBox(height: SfSpace.sm),
-              Text('Exports are vertical 1080\u00d71920 MP4. You publish them yourself.', style: t.bodyMedium),
+              Text(presetDescription(_preset), style: t.bodyMedium),
               const SizedBox(height: SfSpace.xl),
               PrimaryButton(label: 'Create project', onPressed: _importing == null ? _create : () {}, busy: _busy),
             ],
@@ -219,7 +221,7 @@ class _NewProjectScreenState extends ConsumerState<NewProjectScreen> {
 
 ClipItem _item(ClipDraft c) => ClipItem(
   id: c.id,
-  name: c.displayName ?? 'Video',
+  name: c.displayName ?? (c.isImage ? 'Photo' : 'Video'),
   durationMs: c.durationMs,
   width: c.width,
   height: c.height,
@@ -229,4 +231,5 @@ ClipItem _item(ClipDraft c) => ClipItem(
   recordedAtMs: c.recordedAtMs,
   thumbnailPath: c.thumbnailPath,
   needsRepick: !c.accessPersisted && c.uri.startsWith('content://'),
+  isImage: c.isImage,
 );

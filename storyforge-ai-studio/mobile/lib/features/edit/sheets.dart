@@ -8,6 +8,7 @@ import '../../app/theme.dart';
 import '../projects/clip_importer.dart';
 import 'edit_controller.dart';
 import 'edit_settings.dart';
+import 'images_sheet.dart';
 import 'suggestions.dart';
 
 /// Opens the sheet for one editor category.
@@ -36,6 +37,8 @@ Future<void> showCategorySheet(
           'look' => _LookSheet(st: st, ctl: ctl, scroll: scroll),
           'music' => _MusicSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
           'captions' when st.ofKind('caption').isNotEmpty => _CaptionsSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
+          'images' when st.ofKind('image').isNotEmpty =>
+            ImagesSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek, projectId: projectId),
           _ => _ComingSheet(category: category, scroll: scroll),
         };
       },
@@ -536,8 +539,8 @@ class _ComingSheet extends StatelessWidget {
       ),
       _ => (
         'Images',
-        'Pictures at the moments where they help, with a slow zoom or as a card above you. '
-            'They need the AI writing and image search services, which are not switched on yet.',
+        'Pictures at the moments where they help, full screen with a slow zoom or as a card above you. '
+            'The AI suggests the moments once your clips are analysed; they appear here then.',
       ),
     };
     return ListView(

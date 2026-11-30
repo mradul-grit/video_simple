@@ -17,6 +17,8 @@ internal data class PlanSource(
     val stats: ClipStats? = null,
     /** Face centre as fractions of the displayed frame, when known. */
     val face: Pair<Double, Double>? = null,
+    /** A still photo shown for [durationUs]. */
+    val isImage: Boolean = false,
 ) {
     val displayWidth get() = if (rotation % 180 == 90) height else width
     val displayHeight get() = if (rotation % 180 == 90) width else height
@@ -48,6 +50,7 @@ internal data class Plan(
     val fadeMs: Int,
     val subtitles: List<PlanSubtitle> = emptyList(),
     val captions: List<PlanSubtitle> = emptyList(),
+    val images: List<PlanImage> = emptyList(),
     /** (preset, strength) or null when the light is off. */
     val light: Pair<String, Double>? = null,
     val music: PlanMusic? = null,
@@ -85,6 +88,7 @@ internal object PlanParser {
                             ClipStats(it.getDouble("luma"), it.getDouble("r"), it.getDouble("g"), it.getDouble("b"))
                         },
                         face = s.optJSONObject("face")?.let { it.getDouble("x") to it.getDouble("y") },
+                        isImage = s.optBoolean("is_image", false),
                     )
                 }
             }
@@ -135,6 +139,18 @@ internal object PlanParser {
             } ?: emptyList()
             val subtitles = overlays("subtitles")
             val captions = overlays("captions")
+            val images = root.optJSONObject("overlays")?.optJSONArray("images")?.let { arr ->
+                (0 until arr.length()).map { arr.getJSONObject(it) }.mapNotNull { o ->
+                    val p = o.getJSONObject("payload")
+                    val path = p.optString("path", "")
+                    if (path.isEmpty()) null else PlanImage(
+                        startUs = us(o.getDouble("start")),
+                        endUs = us(o.getDouble("end")),
+                        path = path,
+                        layout = if (p.optString("layout") == "card") "card" else "full",
+                    )
+                }
+            } ?: emptyList()
             return Plan(
                 width = out.getInt("width"),
                 height = out.getInt("height"),
@@ -146,6 +162,7 @@ internal object PlanParser {
                 fadeMs = voice.getInt("fade_ms"),
                 subtitles = subtitles,
                 captions = captions,
+                images = images,
                 light = root.optJSONObject("light")?.let { it.getString("preset") to it.getDouble("strength") },
                 music = root.optJSONObject("music")?.let { m ->
                     val sp = m.getJSONArray("speech")

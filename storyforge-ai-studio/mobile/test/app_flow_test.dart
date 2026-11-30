@@ -188,12 +188,18 @@ void main() {
     await pumpApp(tester, api: FakeApi());
     await tester.tap(find.text('New video'));
     await tester.pumpAndSettle();
-    expect(find.text('Choose videos'), findsOneWidget);
+    expect(find.text('Choose videos or photos'), findsOneWidget);
     expect(find.textContaining('Video '), findsWidgets); // suggested title, e.g. "Video 29 Nov"
+
+    // The "Video" format keeps the clips' own shape; the others are vertical 1080x1920.
+    expect(find.textContaining('vertical 1080'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Video'));
+    await tester.pumpAndSettle();
+    expect(find.text('Exports keep your video\u2019s own size and shape. Nothing is cropped.'), findsOneWidget);
 
     await tester.tap(find.text('Create project'));
     await tester.pumpAndSettle();
-    expect(find.text('Add at least one video.'), findsOneWidget);
+    expect(find.text('Add at least one video or photo.'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField), '   ');
     await tester.tap(find.text('Create project'));

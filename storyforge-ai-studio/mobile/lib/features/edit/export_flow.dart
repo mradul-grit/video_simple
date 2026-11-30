@@ -67,6 +67,7 @@ Future<ExportRow?> runExport(BuildContext context, WidgetRef ref, {required Stri
       errorOf: () => error,
       onCancel: () => engine.cancel(taskId),
       durationS: plan.durationS,
+      size: '${(plan.json['output']! as Map)['width']}\u00d7${(plan.json['output']! as Map)['height']}',
     ),
   );
   return result.future;
@@ -79,6 +80,7 @@ class _ExportSheet extends StatefulWidget {
     required this.errorOf,
     required this.onCancel,
     required this.durationS,
+    required this.size,
   });
 
   final ValueNotifier<double> progress;
@@ -86,6 +88,9 @@ class _ExportSheet extends StatefulWidget {
   final Object? Function() errorOf;
   final VoidCallback onCancel;
   final double durationS;
+
+  /// Export size, e.g. 1080×1920.
+  final String size;
 
   @override
   State<_ExportSheet> createState() => _ExportSheetState();
@@ -124,7 +129,7 @@ class _ExportSheetState extends State<_ExportSheet> {
             if (!_finished) ...[
               Text('Exporting your video', style: t.titleLarge),
               const SizedBox(height: SfSpace.xs),
-              Text('${formatClipDuration((widget.durationS * 1000).round())} \u00b7 1080\u00d71920 \u00b7 on this phone', style: t.bodyMedium),
+              Text('${formatClipDuration((widget.durationS * 1000).round())} \u00b7 ${widget.size} \u00b7 on this phone', style: t.bodyMedium),
               const SizedBox(height: SfSpace.lg),
               ValueListenableBuilder<double>(
                 valueListenable: widget.progress,

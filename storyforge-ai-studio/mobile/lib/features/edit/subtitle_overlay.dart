@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../editor/render_plan.dart';
@@ -76,8 +78,8 @@ class SubtitleOverlay extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         if (active == null || !settings.subtitles) return const SizedBox.expand();
-        // Sizes are relative to a 1080-wide frame so preview and export match.
-        final k = box.maxWidth / 1080;
+        // Sizes are relative to a frame whose shorter side is 1080, so preview and export match.
+        final k = math.min(box.maxWidth, box.maxHeight) / 1080; // shorter side, like the export
         final fontSize = 76 * k * settings.subtitleScale;
         return Stack(
           children: [
@@ -167,7 +169,7 @@ class CaptionOverlay extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         if (active == null) return const SizedBox.expand();
-        final k = box.maxWidth / 1080;
+        final k = math.min(box.maxWidth, box.maxHeight) / 1080; // shorter side, like the export
         final fontSize = 76 * k * 0.8;
         return Stack(
           children: [
