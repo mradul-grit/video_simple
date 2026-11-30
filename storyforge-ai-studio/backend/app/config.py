@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     # Rate limiting (fixed window). Backend: redis (shared) or memory (tests, single process).
     rate_limit_enabled: bool = True
     rate_limit_backend: str = "redis"
+    # Short-lived lookups (image search results). redis (shared) or memory (tests).
+    cache_backend: str = "redis"
 
     # AI providers. "mock" = labelled demo output for development and tests, never real AI.
     # Real providers fail with an explicit error; they never fall back to demo output.
