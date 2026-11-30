@@ -36,6 +36,9 @@ abstract interface class StoryForgeApi {
   Future<SystemInfo> systemInfo();
   Future<String> devLogin(String email);
 
+  /// Deletes the signed-in user's data on the server and their sign-in account.
+  Future<void> deleteAccount();
+
   Future<List<Project>> listProjects();
   Future<Project> createProject({required String title, required String language, required String preset});
   Future<Project> getProject(String id);
@@ -154,6 +157,11 @@ class DioStoryForgeApi implements StoryForgeApi {
   Future<String> devLogin(String email) => _guard(() async {
     final r = await _dio.post('/auth/dev-login', data: {'email': email});
     return _map(r)['access_token'] as String;
+  });
+
+  @override
+  Future<void> deleteAccount() => _guard(() async {
+    await _dio.delete('/account', options: _auth);
   });
 
   @override

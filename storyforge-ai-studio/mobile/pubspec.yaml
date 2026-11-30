@@ -21,6 +21,7 @@ dependencies:
     path: packages/media_engine
   path_provider: ^2.1.6
   shared_preferences: ^2.5.3
+  supabase_flutter: 2.18.3
   uuid: ^4.6.0
   video_player: ^2.10.1
 

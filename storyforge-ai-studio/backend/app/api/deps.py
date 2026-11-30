@@ -157,7 +157,17 @@ def get_current_user(
     return user
 
 
+def get_token_claims(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> tuple[str, dict[str, Any]]:
+    """(kind, claims) of the verified bearer token: kind is "supabase" or "dev"."""
+    if credentials is None:
+        raise _unauthorized("Missing token")
+    return _decode_token(credentials.credentials)
+
+
 CurrentUser = Annotated[User, Depends(get_current_user)]
+TokenClaims = Annotated[tuple[str, dict[str, Any]], Depends(get_token_claims)]
 DbSession = Annotated[Session, Depends(get_db)]
 
 # Export token creator for the dev-login endpoint

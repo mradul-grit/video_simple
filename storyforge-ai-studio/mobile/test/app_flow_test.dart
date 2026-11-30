@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storyforge_mobile/features/analysis/audio_consent.dart';
+import 'package:storyforge_mobile/core/api_client.dart';
+import 'package:storyforge_mobile/core/cloud_auth.dart';
 import 'package:storyforge_mobile/core/models.dart';
 import 'package:storyforge_mobile/features/projects/project_screen.dart';
 
@@ -55,8 +57,115 @@ void main() {
 
   testWidgets('sign-in is not offered when the server is not in development mode', (tester) async {
     await pumpApp(tester, api: FakeApi(info: fakeSystemInfo(env: 'production')), tokens: MemoryTokenStore());
-    expect(find.text('Sign-in not available yet'), findsOneWidget);
+    expect(find.text('Sign-in is not set up on this server'), findsOneWidget);
     expect(find.text('Continue'), findsNothing);
+  });
+
+  group('email sign-in link', () {
+    testWidgets('sends a link, signs in when it is opened, and survives a token refresh', (tester) async {
+      final cloud = FakeCloudAuth();
+      final api = FakeApi(info: fakeSystemInfo(env: 'production', cloud: fakeCloudConfig));
+      await pumpApp(tester, api: api, tokens: MemoryTokenStore(), cloud: cloud);
+      expect(find.text('Use a development test account'), findsNothing, reason: 'production server');
+
+      await tester.tap(find.text('Email me a sign-in link'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a valid email'), findsOneWidget);
+      expect(cloud.sentLinks, isEmpty);
+
+      await tester.enterText(find.byKey(const Key('sign-in-email')), ' Me@Example.com ');
+      await tester.tap(find.text('Email me a sign-in link'));
+      await tester.pump();
+      expect(cloud.sentLinks, ['Me@Example.com']);
+      expect(find.textContaining('We sent a sign-in link to Me@Example.com'), findsOneWidget);
+      expect(find.text('Send again in 60 s'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 61));
+      expect(find.text('Send the link again'), findsOneWidget);
+
+      cloud.openLink('supabase-token-1');
+      await tester.pumpAndSettle();
+      expect(find.text('Your videos'), findsOneWidget);
+      expect(api.token, 'supabase-token-1');
+
+      cloud.refresh('supabase-token-2');
+      await tester.pumpAndSettle();
+      expect(api.token, 'supabase-token-2');
+      expect(find.text('Your videos'), findsOneWidget);
+
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Signed in as Me@Example.com.'), findsOneWidget);
+      await tester.tap(find.text('Sign out'));
+      await tester.pumpAndSettle();
+      expect(cloud.signOuts, 1);
+      expect(api.token, isNull);
+      expect(find.text('Email me a sign-in link'), findsOneWidget);
+    });
+
+    testWidgets('a saved session opens straight to Home and replaces a development token', (tester) async {
+      final tokens = MemoryTokenStore('dev-token');
+      final api = FakeApi(info: fakeSystemInfo(cloud: fakeCloudConfig));
+      await pumpApp(tester, api: api, tokens: tokens, cloud: FakeCloudAuth(token: 'saved', email: 'a@b.co'));
+      expect(find.text('Your videos'), findsOneWidget);
+      expect(api.token, 'saved');
+    });
+
+    testWidgets('shows why the email could not be sent', (tester) async {
+      final cloud = FakeCloudAuth()..sendError = const CloudAuthException('Too many sign-in emails were sent.');
+      await pumpApp(
+        tester,
+        api: FakeApi(info: fakeSystemInfo(cloud: fakeCloudConfig)),
+        tokens: MemoryTokenStore(),
+        cloud: cloud,
+      ); // fmt: skip
+      await tester.enterText(find.byKey(const Key('sign-in-email')), 'me@example.com');
+      await tester.tap(find.text('Email me a sign-in link'));
+      await tester.pumpAndSettle();
+      expect(find.text('Too many sign-in emails were sent.'), findsOneWidget);
+      expect(find.text('Check your email'), findsNothing);
+    });
+
+    testWidgets('delete my account: cancel keeps it, confirm deletes and signs out', (tester) async {
+      final cloud = FakeCloudAuth(token: 'saved', email: 'a@b.co');
+      final api = FakeApi(info: fakeSystemInfo(cloud: fakeCloudConfig));
+      await pumpApp(tester, api: api, cloud: cloud);
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('delete-account')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(api.accountDeletes, 0);
+
+      api.deleteAccountError = ApiException('Account deletion is not set up on this server yet. Nothing was deleted.');
+      await tester.tap(find.byKey(const Key('delete-account')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete account'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Nothing was deleted'), findsOneWidget);
+      expect(find.text('Signed in as a@b.co.'), findsOneWidget, reason: 'still signed in');
+
+      api.deleteAccountError = null;
+      await tester.tap(find.byKey(const Key('delete-account')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete account'));
+      await tester.pumpAndSettle();
+      expect(api.accountDeletes, 1);
+      expect(cloud.signOuts, 1);
+      expect(find.text('Email me a sign-in link'), findsOneWidget);
+    });
+
+    testWidgets('development servers still offer the test account', (tester) async {
+      final api = FakeApi(info: fakeSystemInfo(cloud: fakeCloudConfig));
+      await pumpApp(tester, api: api, tokens: MemoryTokenStore());
+      await tester.tap(find.text('Use a development test account'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('sign-in-email')), 'dev@example.com');
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(api.token, 'token-for-dev@example.com');
+    });
   });
 
   testWidgets('bottom navigation reaches Exports and Settings with honest content', (tester) async {

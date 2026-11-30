@@ -53,13 +53,22 @@ class SettingsScreen extends ConsumerWidget {
               _ => [const Padding(padding: EdgeInsets.all(SfSpace.md), child: LinearProgressIndicator())],
             },
             const SectionHeader('Account'),
-            Text('Signed in with a development test account.', style: Theme.of(context).textTheme.bodyMedium),
+            Text(
+              switch (ref.read(sessionProvider.notifier)) {
+                final s when s.isCloudAccount => 'Signed in as ${s.email ?? 'your account'}.',
+                _ => 'Signed in with a development test account.',
+              },
+              key: const Key('account-line'),
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
             const SizedBox(height: SfSpace.md),
             OutlinedButton.icon(
               onPressed: () => ref.read(sessionProvider.notifier).signOut(),
               icon: const Icon(Icons.logout_rounded),
               label: const Text('Sign out'),
             ),
+            const SizedBox(height: SfSpace.sm),
+            const _DeleteAccountButton(),
             const SizedBox(height: SfSpace.xl),
           ],
         ),
@@ -86,6 +95,63 @@ class SettingsScreen extends ConsumerWidget {
       ),
     ),
   ];
+}
+
+/// Permanently deletes the account after a confirmation. Required by app stores.
+class _DeleteAccountButton extends ConsumerStatefulWidget {
+  const _DeleteAccountButton();
+
+  @override
+  ConsumerState<_DeleteAccountButton> createState() => _DeleteAccountButtonState();
+}
+
+class _DeleteAccountButtonState extends ConsumerState<_DeleteAccountButton> {
+  bool _busy = false;
+
+  Future<void> _confirmAndDelete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: const Text('Delete your account?'),
+            content: const Text(
+              'This permanently deletes your projects, analyses and exports on the server, and your '
+              'sign-in account. It cannot be undone.\n\n'
+              'Videos and projects saved on this phone stay on this phone.',
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                style: TextButton.styleFrom(foregroundColor: SfColors.danger),
+                child: const Text('Delete account'),
+              ),
+            ],
+          ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      await ref.read(sessionProvider.notifier).deleteAccount();
+      messenger.showSnackBar(const SnackBar(content: Text('Your account was deleted.')));
+    } catch (e) {
+      if (mounted) setState(() => _busy = false);
+      messenger.showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    key: const Key('delete-account'),
+    onPressed: _busy ? null : _confirmAndDelete,
+    style: TextButton.styleFrom(foregroundColor: SfColors.danger),
+    icon:
+        _busy
+            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.delete_forever_outlined),
+    label: const Text('Delete my account'),
+  );
 }
 
 class _Row extends StatelessWidget {

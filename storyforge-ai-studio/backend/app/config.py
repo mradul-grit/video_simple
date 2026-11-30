@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     # Rate limiting (fixed window). Backend: redis (shared) or memory (tests, single process).
     rate_limit_enabled: bool = True
     rate_limit_backend: str = "redis"
+    # Short-lived lookups (image search results). redis (shared) or memory (tests).
+    cache_backend: str = "redis"
 
     # AI providers. "mock" = labelled demo output for development and tests, never real AI.
     # Real providers fail with an explicit error; they never fall back to demo output.
@@ -73,9 +75,11 @@ class Settings(BaseSettings):
     sarvam_api_key: str = ""
     sarvam_model: str = "saaras:v4"
     # Supabase Auth (real accounts). The URL is enough to verify tokens; the publishable key is
-    # public and handed to the app. The secret key is never needed here.
+    # public and handed to the app. The secret key is used for one thing only: removing the
+    # sign-in account when a user deletes their account (Auth admin API).
     supabase_url: str = ""
     supabase_publishable_key: str = ""
+    supabase_secret_key: str = ""
 
     visual_search_provider: str = "openverse"
     image_generation_provider: str = "disabled"

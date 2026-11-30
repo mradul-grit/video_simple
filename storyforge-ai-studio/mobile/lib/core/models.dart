@@ -1,6 +1,8 @@
 // Wire models for the StoryForge API (/api/v1). Hand-written for now; replace
 // with OpenAPI-generated models once the API surface settles (ARCHITECTURE.md).
 
+import 'cloud_auth.dart';
+
 DateTime _date(Object? v) => DateTime.parse(v as String).toLocal();
 double? _dbl(Object? v) => v == null ? null : (v as num).toDouble();
 List<String> _ids(Object? v) => (v as List? ?? const []).cast<String>();
@@ -387,10 +389,12 @@ class SystemInfo {
     required this.transcriptionProvider,
     required this.languageModelProvider,
     required this.demoMode,
+    this.cloudAuth,
   });
 
   factory SystemInfo.fromJson(Map<String, dynamic> j) {
     final p = j['providers'] as Map<String, dynamic>;
+    final a = j['auth'] as Map<String, dynamic>? ?? const {};
     return SystemInfo(
       environment: j['environment'] as String,
       maxUploadBytes: j['max_upload_bytes'] as int,
@@ -400,6 +404,7 @@ class SystemInfo {
       transcriptionProvider: p['transcription'] as String,
       languageModelProvider: p['language_model'] as String,
       demoMode: p['demo_mode'] as bool,
+      cloudAuth: CloudAuthConfig.fromJson({'url': a['supabase_url'], 'key': a['supabase_publishable_key']}),
     );
   }
 
@@ -411,4 +416,7 @@ class SystemInfo {
   final String transcriptionProvider;
   final String languageModelProvider;
   final bool demoMode;
+
+  /// Real accounts (email sign-in link), or null when this server has none configured.
+  final CloudAuthConfig? cloudAuth;
 }
