@@ -13,6 +13,7 @@ from app.api.v1.clip_jobs import router as clip_jobs_router
 from app.api.v1.jobs import router as jobs_router
 from app.api.v1.manifest import router as manifest_router
 from app.api.v1.media import router as media_router
+from app.api.v1.project_ai import router as project_ai_router
 from app.api.v1.projects import router as projects_router
 from app.api.v1.renders import router as renders_router
 from app.api.v1.storage import router as storage_router
@@ -70,6 +71,7 @@ app.include_router(manifest_router, prefix=_V1)
 app.include_router(renders_router, prefix=_V1)
 app.include_router(jobs_router, prefix=_V1)
 app.include_router(clip_jobs_router, prefix=_V1)
+app.include_router(project_ai_router, prefix=_V1)
 
 if settings.storage_backend == "local":
     app.include_router(storage_router, prefix=_V1)

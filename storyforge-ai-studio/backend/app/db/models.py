@@ -548,3 +548,32 @@ class ClipJob(Base):
     __table_args__ = (
         UniqueConstraint("owner_id", "client_clip_id", "created_at", name="uq_clip_job_attempt"),
     )
+
+
+class ProjectAiJob(Base):
+    """The editorial AI pass over a project's finished clip analyses (phone ids, no video)."""
+
+    __tablename__ = "project_ai_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    client_project_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    clip_job_ids: Mapped[list] = mapped_column(JSON, nullable=False)
+    # queued | running | completed | failed | cancelled | expired
+    status: Mapped[str] = mapped_column(String(20), default="queued", nullable=False)
+    stage: Mapped[str | None] = mapped_column(String(100))
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    message: Mapped[str | None] = mapped_column(String(500))
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    provenance: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
