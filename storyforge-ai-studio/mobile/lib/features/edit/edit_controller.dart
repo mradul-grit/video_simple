@@ -212,7 +212,7 @@ class EditorController extends Notifier<EditorState> {
   }
 
   RenderPlan _plan(EditSettings s, List<EditItem> items) {
-    final subtitleStyle = {'style': s.subtitleStyle.name, 'y': s.subtitleY, 'scale': s.subtitleScale};
+    final subtitleStyle = {'style': s.subtitleStyle.name, 'x': s.subtitleX, 'y': s.subtitleY, 'scale': s.subtitleScale};
     ImageLayout layoutOf(EditItem i) => s.imagePicks[i.id]?.layout ?? ImageLayout.full;
     final original = keepsOriginalFrame(_preset);
     final size = outputSize(_preset, [
@@ -242,7 +242,14 @@ class EditorController extends Notifier<EditorState> {
               'y': 0.13,
               'scale': 0.8,
             },
-            'image' => {...i.payload, 'path': _images.fileFor(i.id, s.imagePicks[i.id]), 'layout': layoutOf(i).name},
+            'image' => {
+              ...i.payload,
+              'path': _images.fileFor(i.id, s.imagePicks[i.id]),
+              'layout': layoutOf(i).name,
+              'x': (s.imagePicks[i.id] ?? const ImagePick()).centreX,
+              'y': s.imagePicks[i.id]?.centreY ?? layoutOf(i).defaultY,
+              'scale': s.imagePicks[i.id]?.size ?? 1.0,
+            },
             _ => i.payload,
           },
         ),
@@ -301,6 +308,17 @@ class EditorController extends Notifier<EditorState> {
     final base = itemOn(item, s.copyWith(overrides: {...s.overrides}..remove(item.id)));
     return s.toggleItem(item.id, currentlyOn: itemOn(item, s), categoryOn: base);
   });
+
+  /// The user dragged or pinched the subtitles on the preview (all subtitles share one place).
+  void placeSubtitles(double x, double y, double scale) =>
+      update((s) => s.copyWith(subtitleX: x, subtitleY: y, subtitleScale: scale));
+
+  /// The user dragged or pinched a picture on the preview.
+  void placeImage(String momentId, double x, double y, double scale) => update(
+    (s) => s.copyWith(
+      imagePicks: {...s.imagePicks, momentId: (s.imagePicks[momentId] ?? const ImagePick()).placed(x: x, y: y, scale: scale)},
+    ),
+  );
 
   void undo() {
     if (!_history.canUndo) return;

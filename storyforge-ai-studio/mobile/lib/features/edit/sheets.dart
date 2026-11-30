@@ -230,7 +230,9 @@ class _SubtitlesSheet extends StatelessWidget {
       children: [
         _Header(
           title: 'Subtitles',
-          subtitle: st.analysed ? '${chunks.length} lines, word by word' : 'Subtitles appear when the analysis is done',
+          subtitle: st.analysed
+              ? '${chunks.length} lines, word by word. Pause, then drag them on the video to move, pinch to resize.'
+              : 'Subtitles appear when the analysis is done',
           value: s.subtitles,
           onChanged: (v) => ctl.update((s) => s.copyWith(subtitles: v)),
         ),
@@ -253,9 +255,9 @@ class _SubtitlesSheet extends StatelessWidget {
           title: const Text('Size'),
           subtitle: Slider(
             value: s.subtitleScale,
-            min: 0.7,
-            max: 1.4,
-            divisions: 7,
+            min: 0.6,
+            max: 1.8,
+            divisions: 12,
             onChanged: (v) => ctl.update((s) => s.copyWith(subtitleScale: v)),
           ),
         ),
@@ -270,7 +272,8 @@ class _SubtitlesSheet extends StatelessWidget {
             selected: {
               const [0.22, 0.5, 0.72].reduce((a, b) => (a - s.subtitleY).abs() < (b - s.subtitleY).abs() ? a : b),
             },
-            onSelectionChanged: (v) => ctl.update((s) => s.copyWith(subtitleY: v.first)),
+            // A preset position also re-centres subtitles that were dragged sideways.
+            onSelectionChanged: (v) => ctl.update((s) => s.copyWith(subtitleY: v.first, subtitleX: 0.5)),
           ),
         ),
         const Divider(),

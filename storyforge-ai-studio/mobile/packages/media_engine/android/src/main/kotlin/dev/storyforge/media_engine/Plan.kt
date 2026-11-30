@@ -134,6 +134,7 @@ internal object PlanParser {
                         style = p.optString("style", if (kind == "captions") "caption" else "highlight"),
                         y = p.optDouble("y", if (kind == "captions") 0.13 else 0.72),
                         scale = p.optDouble("scale", if (kind == "captions") 0.8 else 1.0),
+                        x = p.optDouble("x", 0.5),
                     )
                 }
             } ?: emptyList()
@@ -148,6 +149,9 @@ internal object PlanParser {
                         endUs = us(o.getDouble("end")),
                         path = path,
                         layout = if (p.optString("layout") == "card") "card" else "full",
+                        x = p.optDouble("x", 0.5),
+                        y = p.optDouble("y", if (p.optString("layout") == "card") 0.36 else 0.5),
+                        scale = p.optDouble("scale", 1.0),
                     )
                 }
             } ?: emptyList()

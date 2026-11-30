@@ -26,6 +26,10 @@ internal data class PlanImage(
     val path: String,
     /** "full" covers the frame; "card" floats above the speaker with rounded corners. */
     val layout: String,
+    /** Centre of the picture as fractions of the frame, and the user's size (1 = as laid out). */
+    val x: Double = 0.5,
+    val y: Double = 0.5,
+    val scale: Double = 1.0,
 )
 
 /**
@@ -71,17 +75,20 @@ internal class ImageOverlay(
         val p = (t.toFloat() / length).coerceIn(0f, 1f)
         val fade = min(FADE_US, length / 3)
         val alpha = min(1f, min(t.toFloat() / fade, (img.endUs - presentationTimeUs).toFloat() / fade)).coerceIn(0f, 1f)
-        val b = StaticOverlaySettings.Builder().setAlphaScale(alpha)
-        if (img.layout == "card") {
+        val user = img.scale.toFloat()
+        val s = if (img.layout == "card") {
             // A small pop as it appears, then a slow drift.
             val pop = 0.92f + 0.08f * easeOut((t.toFloat() / fade).coerceIn(0f, 1f))
-            val s = pop * (1f + 0.03f * p)
-            b.setScale(s, s).setBackgroundFrameAnchor(0f, CARD_ANCHOR_Y)
+            pop * (1f + 0.03f * p) * user
         } else {
-            val s = 1f + 0.07f * p // slow push-in (Ken Burns)
-            b.setScale(s, s)
+            (1f + 0.07f * p) * user // slow push-in (Ken Burns)
         }
-        return b.build()
+        // Where the user put it: the picture's centre on the frame (-1..1, y up).
+        return StaticOverlaySettings.Builder()
+            .setAlphaScale(alpha)
+            .setScale(s, s)
+            .setBackgroundFrameAnchor((2 * img.x - 1).toFloat(), (1 - 2 * img.y).toFloat())
+            .build()
     }
 
     override fun release() {
@@ -202,8 +209,6 @@ internal class ImageOverlay(
         const val CARD_W = 0.86f
         const val CARD_H = 0.40f
 
-        /** Card centre 36% down the frame: below the captions, above the subtitles. -1..1, y up. */
-        const val CARD_ANCHOR_Y = 1f - 2f * 0.36f
         val HIDDEN: OverlaySettings = StaticOverlaySettings.Builder().setAlphaScale(0f).build()
     }
 }
