@@ -402,7 +402,7 @@ def test_dub_job_translates_speaks_and_returns_clip_length_tracks(
     assert a["segments"][0]["start"] == 0.5
     with session_factory() as db:
         key = db.get(DubJob, job_id).result["clips"]["clipA"]["audio_key"]
-    assert key.startswith(f"clips/{owner}/{c1}/dub/")
+    assert key.startswith(f"dubs/{owner}/{job_id}/")
     assert seconds_of(storage_root / key) == pytest.approx(8.0, abs=0.06)
 
 

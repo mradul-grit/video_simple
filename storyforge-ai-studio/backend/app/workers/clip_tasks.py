@@ -46,6 +46,7 @@ def _advance(db, job_id: str, **values: Any) -> bool:
 )
 def run_clip_analysis(self: Task, job_id: str) -> dict:
     from app.ai.base import ProviderError
+    from app.ai.retry import backoff_delay
     from app.config import settings
     from app.db.base import SessionLocal
     from app.db.models import ClipJob, ClipJobStatus
@@ -63,6 +64,8 @@ def run_clip_analysis(self: Task, job_id: str) -> dict:
         db.close()
         return {"status": "not_found"}
     audio_key = job.audio_key
+    owner_id = job.owner_id
+    retrying = False
 
     def fail(code: str, message: str) -> dict:
         db.rollback()
@@ -151,6 +154,19 @@ def run_clip_analysis(self: Task, job_id: str) -> dict:
         return {"status": "completed", "segments": len(result["segments"])}
     except ProviderError as exc:
         logger.warning("clip job %s: %s (%s)", job_id, exc, exc.code)
+        if exc.retryable and self.request.retries < self.max_retries:
+            # A busy or briefly unreachable provider: keep the uploaded audio and try again later.
+            retrying = True
+            _advance(
+                db,
+                job_id,
+                status=ClipJobStatus.queued,
+                stage="retrying",
+                message="The speech service is busy. Trying again.",
+            )
+            raise self.retry(
+                exc=exc, countdown=backoff_delay(self.request.retries, base=30.0, cap=600.0)
+            ) from exc
         return fail(exc.code, exc.message)
     except Exception:
         logger.exception("clip job %s failed", job_id)
@@ -158,11 +174,13 @@ def run_clip_analysis(self: Task, job_id: str) -> dict:
         raise
     finally:
         # Privacy: the uploaded audio is never kept, whatever happened.
-        if audio_key:
+        if audio_key and not retrying:
             try:
                 storage.delete_object(audio_key)
             except Exception:
                 logger.warning("could not delete uploaded audio for clip job %s", job_id)
+        if db.get(ClipJob, job_id) is None:  # the clip was deleted while we worked: leave nothing
+            storage.delete_prefix(f"clips/{owner_id}/{job_id}")
         db.close()
 
 

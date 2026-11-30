@@ -27,6 +27,7 @@ from app.api.deps import CurrentUser, DbSession
 from app.api.ratelimit import per_user
 from app.config import settings
 from app.db.models import ClipJob, ClipJobStatus, DubJob, VoiceProfile
+from app.services.quota import enforce
 from app.services.voices import CONSENT_LANGUAGES, consent_text
 
 router = APIRouter(tags=["dubbing"])
@@ -104,7 +105,10 @@ def create_voice(body: VoiceCreate, current_user: CurrentUser, db: DbSession) ->
         raise HTTPException(422, "Unsupported language")
     count = (
         db.query(VoiceProfile)
-        .filter(VoiceProfile.owner_id == current_user.id, VoiceProfile.status != "failed")
+        .filter(
+            VoiceProfile.owner_id == current_user.id,
+            VoiceProfile.status.in_(("ready", "verifying")),  # unfinished tries do not count
+        )
         .count()
     )
     if count >= settings.max_voices_per_user:
@@ -261,6 +265,15 @@ def create_dub(body: DubCreate, current_user: CurrentUser, db: DbSession) -> Dub
         total += clip.declared_duration_seconds
     if total > settings.max_video_duration_seconds:
         raise HTTPException(413, "Dubbing works on videos up to 15 minutes.")
+    enforce(
+        db,
+        DubJob,
+        current_user.id,
+        active_statuses=("queued", "running"),
+        max_active=settings.max_active_dubs,
+        max_per_day=settings.max_dubs_per_day,
+        what="dubs",
+    )
     job = DubJob(
         owner_id=current_user.id,
         voice_id=voice.id,

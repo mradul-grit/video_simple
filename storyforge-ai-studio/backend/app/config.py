@@ -15,7 +15,7 @@ _DEV_SECRETS = {
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
 
-    app_env: str = "development"
+    app_env: str = "production"  # development must be chosen on purpose (APP_ENV=development)
     app_name: str = "StoryForge AI Studio"
     api_v1_prefix: str = "/api/v1"
     log_level: str = "INFO"
@@ -88,6 +88,24 @@ class Settings(BaseSettings):
     dub_gpu_token: str = ""
     dub_gpu_timeout_seconds: int = 300
     max_voices_per_user: int = 3
+    # Limits on paid or heavy work per user (app.services.quota).
+    max_active_clip_jobs: int = 30
+    max_clip_jobs_per_day: int = 300
+    max_active_project_ai: int = 3
+    max_project_ai_per_day: int = 60
+    max_active_dubs: int = 2
+    max_dubs_per_day: int = 20
+    # A job still queued/running after this long is failed by the reaper.
+    stuck_clip_job_minutes: int = 45
+    stuck_project_ai_minutes: int = 30
+    stuck_dub_minutes: int = 60
+    stuck_voice_minutes: int = 15
+    # Operations
+    sentry_dsn: str = ""
+    internal_health_token: str = ""  # enables /health/internal
+    legacy_api_enabled: bool | None = None  # the v1 server-side editor; None = development only
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
 
     visual_search_provider: str = "openverse"
     image_generation_provider: str = "disabled"
@@ -125,6 +143,14 @@ class Settings(BaseSettings):
                     f"APP_ENV={self.app_env} needs strong values for: {', '.join(weak).upper()}"
                 )
         return self
+
+    @property
+    def legacy_enabled(self) -> bool:
+        return (
+            self.app_env == "development"
+            if self.legacy_api_enabled is None
+            else self.legacy_api_enabled
+        )
 
 
 @lru_cache

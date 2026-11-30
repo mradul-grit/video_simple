@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from app.ai.base import ProviderError, ProviderInfo, Segment, Transcript, Word
+from app.ai.retry import RETRY_STATUSES, backoff_delay, retry_after_seconds
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +126,7 @@ class SarvamTranscriber:
             "language_code": language,
             "timestamp_granularity": "word",
         }
-        for attempt in range(3):
+        for attempt in range(5):
             try:
                 with wav.open("rb") as fh:
                     r = httpx.post(
@@ -137,13 +138,14 @@ class SarvamTranscriber:
                     )
             except httpx.TimeoutException as exc:
                 if attempt < 2:
+                    time.sleep(backoff_delay(attempt))
                     continue
                 raise ProviderError(
                     "sarvam", "AI_TIMEOUT", "Speech recognition took too long."
                 ) from exc
             except httpx.HTTPError as exc:
-                if attempt < 2:
-                    time.sleep(1 + attempt)
+                if attempt < 4:
+                    time.sleep(backoff_delay(attempt))
                     continue
                 raise ProviderError(
                     "sarvam", "AI_UNAVAILABLE", "Speech recognition could not be reached."
@@ -154,8 +156,8 @@ class SarvamTranscriber:
                 raise ProviderError(
                     "sarvam", "AI_NOT_CONFIGURED", "The Sarvam API key was refused."
                 )
-            if r.status_code in (429, 500, 502, 503, 504) and attempt < 2:
-                time.sleep(2 + 2 * attempt)
+            if r.status_code in RETRY_STATUSES and attempt < 4:
+                time.sleep(backoff_delay(attempt, hint=retry_after_seconds(r.headers)))
                 continue
             logger.warning("sarvam %s: %s", r.status_code, r.text[:300])
             if r.status_code in (429, 503):
