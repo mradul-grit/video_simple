@@ -103,9 +103,21 @@ void main() {
           start: 7,
           end: 12,
           status: 'on',
-          payload: {'path': '$_dir/blue.png', 'layout': 'card'},
+          // Dragged to the lower left and pinched smaller.
+          payload: {'path': '$_dir/blue.png', 'layout': 'card', 'x': 0.3, 'y': 0.62, 'scale': 0.6},
+        ),
+        const PlanSuggestion(
+          id: 'sub',
+          kind: 'subtitle',
+          clipId: 'c1',
+          start: 7,
+          end: 12,
+          status: 'on',
+          // Subtitles dragged to the top right.
+          payload: {'text': 'MOVED HERE', 'style': 'boxed', 'x': 0.72, 'y': 0.16, 'scale': 1.2},
         ),
       ],
+      settings: const PlanSettings(switches: {'subtitles': true}),
     );
     // ignore: avoid_print
     print('PLAN ${plan.durationS} s, images ${((plan.json['overlays']! as Map)['images'] as List).length}');
@@ -146,16 +158,19 @@ void main() {
     final thumbs = await engine.thumbnails(out, outDir: '$_dir/out/thumbs', count: 14, maxSize: 540);
     final before = await _sample(thumbs[0], 0.5, 0.3); // 0.5 s: no picture yet
     final full = await _sample(thumbs[3], 0.25, 0.25); // 3.5 s: red covers the frame
-    final cardCentre = await _sample(thumbs[9], 0.3, 0.30); // 9.5 s: blue card, upper middle
-    final cardBelow = await _sample(thumbs[9], 0.5, 0.85); // below the card: the video
+    final cardCentre = await _sample(thumbs[9], 0.3, 0.55); // 9.5 s: the card where it was dragged (above its stripe)
+    final cardBelow = await _sample(thumbs[9], 0.5, 0.30); // its default place: now the video
+    final subtitle = await _sample(thumbs[9], 0.72, 0.16 - 0.035); // the boxed subtitle's dark box
+    final subtitleDefault = await _sample(thumbs[9], 0.5, 0.72);
     // ignore: avoid_print
-    print('EXPORT ${sw.elapsedMilliseconds} ms; before $before full $full card $cardCentre below $cardBelow');
+    print('EXPORT ${sw.elapsedMilliseconds} ms; before $before full $full card $cardCentre default $cardBelow '
+        'subtitle $subtitle default $subtitleDefault');
     bool red((int, int, int) c) => c.$1 > 170 && c.$2 < 90 && c.$3 < 90;
     bool blue((int, int, int) c) => c.$3 > 170 && c.$1 < 90;
     expect(red(before), isFalse);
     expect(red(full), isTrue, reason: 'full-screen picture in the export');
     expect(blue(cardCentre), isTrue, reason: 'card picture in the export');
-    expect(blue(cardBelow), isFalse, reason: 'the card leaves the speaker visible');
+    expect(blue(cardBelow), isFalse, reason: 'the card moved away from its default place');
 
     await tester.pumpWidget(
       MaterialApp(

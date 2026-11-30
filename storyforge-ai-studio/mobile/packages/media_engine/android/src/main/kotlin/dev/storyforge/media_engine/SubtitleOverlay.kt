@@ -29,6 +29,8 @@ internal data class PlanSubtitle(
     val style: String,
     val y: Double,
     val scale: Double,
+    /** Horizontal centre of the block, fraction of the width (the user can drag it). */
+    val x: Double = 0.5,
 )
 
 /**
@@ -114,7 +116,9 @@ internal class SubtitleOverlay(
                 if (i < s.words.size - 1) text.append(' ')
             }
         }
-        val boxWidth = (width - 120 * k).toInt()
+        // The block is centred on x and as wide as fits on both sides (60 px margins at 1080).
+        val half = max(0.15f * width, min(s.x.toFloat(), 1f - s.x.toFloat()) * width - 60 * k)
+        val boxWidth = (2 * half).toInt()
         val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, boxWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setLineSpacing(0f, 1.15f)
@@ -123,7 +127,7 @@ internal class SubtitleOverlay(
             .setEllipsize(TextUtils.TruncateAt.END)
             .build()
 
-        val left = 60 * k
+        val left = s.x.toFloat() * width - half
         val top = (height * s.y - fontSize).toFloat()
         if (card) {
             var minX = Float.MAX_VALUE

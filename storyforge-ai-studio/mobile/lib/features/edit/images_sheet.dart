@@ -86,7 +86,7 @@ class _ImagesSheetState extends ConsumerState<ImagesSheet> {
                     const SizedBox(height: 2),
                     Text(
                       '${moments.length} ${moments.length == 1 ? 'moment' : 'moments'} where a picture helps. '
-                      'Free pictures, no credit needed.',
+                      'Free pictures, no credit needed. Pause on one, then drag it on the video to move, pinch to resize.',
                       style: t.bodyMedium,
                     ),
                   ],
@@ -118,6 +118,9 @@ class _ImagesSheetState extends ConsumerState<ImagesSheet> {
             onLayout: (l) => _setPick(m, (s.imagePicks[m.id] ?? const ImagePick()).copyWith(layout: l)),
             onRetrySearch: () => unawaited(libCtl.ensureCandidates([m], retry: true)),
             onRetryDownload: (c) => unawaited(libCtl.download(c, retry: true)),
+            onResetPlace: () => widget.ctl.update(
+              (s) => s.copyWith(imagePicks: {...s.imagePicks, m.id: s.imagePicks[m.id]!.resetPlacement()}),
+            ),
           ),
         const SizedBox(height: SfSpace.lg),
       ],
@@ -141,6 +144,7 @@ class _MomentCard extends StatelessWidget {
     required this.onLayout,
     required this.onRetrySearch,
     required this.onRetryDownload,
+    required this.onResetPlace,
   });
 
   final EditItem moment;
@@ -157,6 +161,7 @@ class _MomentCard extends StatelessWidget {
   final void Function(ImageLayout) onLayout;
   final VoidCallback onRetrySearch;
   final void Function(ImageCandidate) onRetryDownload;
+  final VoidCallback onResetPlace;
 
   @override
   Widget build(BuildContext context) {
@@ -254,6 +259,15 @@ class _MomentCard extends StatelessWidget {
             selected: {layout},
             onSelectionChanged: (v) => onLayout(v.first),
           ),
+          if (pick?.moved ?? false)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: onResetPlace,
+                icon: const Icon(Icons.center_focus_strong_outlined, size: 18),
+                label: const Text('Reset position and size'),
+              ),
+            ),
           const Divider(height: SfSpace.lg),
         ],
       ),

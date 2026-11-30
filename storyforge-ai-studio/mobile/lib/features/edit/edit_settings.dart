@@ -62,12 +62,15 @@ enum SubtitleStyle {
 /// free picture found for it.
 @immutable
 class ImagePick {
-  const ImagePick({this.candidateId, this.ownPath, this.layout = ImageLayout.full});
+  const ImagePick({this.candidateId, this.ownPath, this.layout = ImageLayout.full, this.x, this.y, this.scale});
 
   factory ImagePick.fromJson(Map<String, dynamic> j) => ImagePick(
     candidateId: j['candidate'] as String?,
     ownPath: j['own'] as String?,
     layout: ImageLayout.values.firstWhere((l) => l.name == j['layout'], orElse: () => ImageLayout.full),
+    x: (j['x'] as num?)?.toDouble(),
+    y: (j['y'] as num?)?.toDouble(),
+    scale: (j['scale'] as num?)?.toDouble(),
   );
 
   final String? candidateId;
@@ -76,21 +79,60 @@ class ImagePick {
   final String? ownPath;
   final ImageLayout layout;
 
-  ImagePick copyWith({ImageLayout? layout}) =>
-      ImagePick(candidateId: candidateId, ownPath: ownPath, layout: layout ?? this.layout);
+  /// Where the user placed the picture: its centre as fractions of the frame, and its size
+  /// (1 = as laid out). Null = the layout's default.
+  final double? x;
+  final double? y;
+  final double? scale;
 
-  Map<String, dynamic> toJson() => {'candidate': candidateId, 'own': ownPath, 'layout': layout.name};
+  bool get moved => x != null || y != null || scale != null;
+  double get centreX => x ?? 0.5;
+  double get centreY => y ?? layout.defaultY;
+  double get size => scale ?? 1;
+
+  /// Another layout starts from that layout's own position.
+  ImagePick copyWith({ImageLayout? layout}) => layout == null || layout == this.layout
+      ? this
+      : ImagePick(candidateId: candidateId, ownPath: ownPath, layout: layout);
+
+  ImagePick placed({required double x, required double y, required double scale}) =>
+      ImagePick(candidateId: candidateId, ownPath: ownPath, layout: layout, x: x, y: y, scale: scale);
+
+  ImagePick resetPlacement() => ImagePick(candidateId: candidateId, ownPath: ownPath, layout: layout);
+
+  Map<String, dynamic> toJson() => {
+    'candidate': candidateId,
+    'own': ownPath,
+    'layout': layout.name,
+    if (x != null) 'x': x,
+    if (y != null) 'y': y,
+    if (scale != null) 'scale': scale,
+  };
 
   @override
-  String toString() => 'ImagePick($candidateId, $ownPath, ${layout.name})';
+  String toString() => 'ImagePick($candidateId, $ownPath, ${layout.name}, $x, $y, $scale)';
 }
 
 enum ImageLayout {
-  full('Full screen', maxS: 3.5, minS: 2.5),
-  card('Card', maxS: 5, minS: 3);
+  full('Full screen', maxS: 3.5, minS: 2.5, defaultY: 0.5, minScale: 1, maxScale: 3),
+  card('Card', maxS: 5, minS: 3, defaultY: 0.36, minScale: 0.35, maxScale: 1.8);
 
-  const ImageLayout(this.label, {required this.maxS, required this.minS});
+  const ImageLayout(
+    this.label, {
+    required this.maxS,
+    required this.minS,
+    required this.defaultY,
+    required this.minScale,
+    required this.maxScale,
+  });
   final String label;
+
+  /// Default centre height: the middle for full screen; a card sits below the captions.
+  final double defaultY;
+
+  /// Pinch limits. Full screen never shrinks below the frame, so it never shows edges.
+  final double minScale;
+  final double maxScale;
 
   /// How long the picture stays up: the spoken line, within these bounds.
   final double maxS;
@@ -110,6 +152,7 @@ class EditSettings {
     this.pace = Pace.natural,
     this.subtitles = true,
     this.subtitleStyle = SubtitleStyle.highlight,
+    this.subtitleX = 0.5,
     this.subtitleY = 0.72,
     this.subtitleScale = 1.0,
     this.captions = false,
@@ -140,6 +183,7 @@ class EditSettings {
       pace: pick(Pace.values, j['pace'], d.pace),
       subtitles: j['subtitles'] as bool? ?? d.subtitles,
       subtitleStyle: pick(SubtitleStyle.values, j['subtitle_style'], d.subtitleStyle),
+      subtitleX: (j['subtitle_x'] as num?)?.toDouble() ?? d.subtitleX,
       subtitleY: (j['subtitle_y'] as num?)?.toDouble() ?? d.subtitleY,
       subtitleScale: (j['subtitle_scale'] as num?)?.toDouble() ?? d.subtitleScale,
       captions: j['captions'] as bool? ?? d.captions,
@@ -170,6 +214,9 @@ class EditSettings {
   final Pace pace;
   final bool subtitles;
   final SubtitleStyle subtitleStyle;
+
+  /// Horizontal centre of the subtitle block, as a fraction of the frame width.
+  final double subtitleX;
 
   /// Vertical centre of the subtitle block, as a fraction of the frame height.
   final double subtitleY;
@@ -203,6 +250,7 @@ class EditSettings {
     Pace? pace,
     bool? subtitles,
     SubtitleStyle? subtitleStyle,
+    double? subtitleX,
     double? subtitleY,
     double? subtitleScale,
     bool? captions,
@@ -227,6 +275,7 @@ class EditSettings {
     pace: pace ?? this.pace,
     subtitles: subtitles ?? this.subtitles,
     subtitleStyle: subtitleStyle ?? this.subtitleStyle,
+    subtitleX: subtitleX ?? this.subtitleX,
     subtitleY: subtitleY ?? this.subtitleY,
     subtitleScale: subtitleScale ?? this.subtitleScale,
     captions: captions ?? this.captions,
@@ -265,6 +314,7 @@ class EditSettings {
     'pace': pace.name,
     'subtitles': subtitles,
     'subtitle_style': subtitleStyle.name,
+    'subtitle_x': subtitleX,
     'subtitle_y': subtitleY,
     'subtitle_scale': subtitleScale,
     'captions': captions,

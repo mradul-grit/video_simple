@@ -17,6 +17,7 @@ import '../projects/clip_list.dart';
 import 'edit_controller.dart';
 import 'edit_settings.dart';
 import 'export_flow.dart';
+import 'image_overlay_preview.dart';
 import 'sheets.dart';
 import 'subtitle_overlay.dart';
 import 'suggestions.dart';
@@ -46,6 +47,7 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
   String? _sentPlan;
   List<TimedChunk> _chunks = const [];
   List<TimedChunk> _captions = const [];
+  List<PreviewImage> _images = const [];
 
   /// Width / height of the frame the preview texture was made for.
   double _previewAspect = 9 / 16;
@@ -212,12 +214,14 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
         final clipOf = {for (final i in next.items) i.id: i.clipId};
         _chunks = timedChunks(next.plan!, clipOf);
         _captions = timedChunks(next.plan!, clipOf, kind: 'captions');
+        _images = previewImages(next.plan!);
       }
     });
     if (_chunks.isEmpty && st.plan != null && st.items.isNotEmpty) {
       final clipOf = {for (final i in st.items) i.id: i.clipId};
       _chunks = timedChunks(st.plan!, clipOf);
       _captions = timedChunks(st.plan!, clipOf, kind: 'captions');
+      _images = previewImages(st.plan!);
     }
 
     final duration = st.outputSeconds;
@@ -257,10 +261,23 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
                               if (_texture != null) Texture(textureId: _texture!),
                               if (_texture == null && _previewError == null)
                                 const Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
-                              SubtitleOverlay(chunks: _chunks, positionS: _position, settings: st.settings),
+                              // Paused: pictures and subtitles show an outline; drag to move, pinch to resize.
+                              ImageOverlayPreview(
+                                images: _images,
+                                positionS: _position,
+                                editable: !_state.playing && _texture != null,
+                                onPlaced: ctl.placeImage,
+                              ),
+                              SubtitleOverlay(
+                                chunks: _chunks,
+                                positionS: _position,
+                                settings: st.settings,
+                                editable: !_state.playing && _texture != null,
+                                onPlaced: ctl.placeSubtitles,
+                              ),
                               if (st.settings.captions) CaptionOverlay(chunks: _captions, positionS: _position),
                               if (!_state.playing && _texture != null)
-                                const Center(child: Icon(Icons.play_circle_fill_rounded, size: 72, color: Colors.white70)),
+                                const IgnorePointer(child: Center(child: Icon(Icons.play_circle_fill_rounded, size: 72, color: Colors.white70))),
                               if (_previewError != null)
                                 Positioned(
                                   left: 12,
