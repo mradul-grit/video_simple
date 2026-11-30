@@ -46,6 +46,9 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
 
     override suspend fun probe(uri: String): ClipInfo = Probe.run(context, Uris.parse(uri), uri)
 
+    override suspend fun importPhoto(uri: String, outPath: String, maxSize: Long): ClipInfo =
+        PhotoImport.run(context, Uris.parse(uri), outPath, maxSize.toInt())
+
     override fun takePersistablePermission(uri: String): Boolean = Uris.persist(context, uri)
 
     override suspend fun extractAudio(uri: String, outPath: String, taskId: String): String =

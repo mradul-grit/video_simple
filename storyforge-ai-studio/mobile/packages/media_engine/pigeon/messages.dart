@@ -42,6 +42,9 @@ class ClipInfo {
   int? createdAtMs;
   String? displayName;
   int? sizeBytes;
+
+  /// A still photo (see [MediaEngineHostApi.importPhoto]); [durationMs] is how long it shows.
+  bool? isImage;
 }
 
 /// Median face position in a clip, as fractions of the displayed frame.
@@ -84,6 +87,12 @@ abstract class MediaEngineHostApi {
   /// [outDir]. Returns their paths in time order.
   @async
   List<String> thumbnails(String uri, int count, int maxSize, String outDir);
+
+  /// Copies a gallery photo to [outPath] as an upright JPEG, longest side at most [maxSize] px,
+  /// so the engine never decodes a huge original. Returns its facts with isImage = true and a
+  /// default on-screen time of 3 s.
+  @async
+  ClipInfo importPhoto(String uri, String outPath, int maxSize);
 
   /// Cancels a running task. No-op if it already finished.
   void cancel(String taskId);

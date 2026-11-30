@@ -170,7 +170,7 @@ internal class ImageOverlay(
 
     /** Whole picture with rounded corners, a thin white edge and a soft shadow. */
     private fun card(src: Bitmap): Bitmap {
-        val k = width / 1080f
+        val k = minOf(width, height) / 1080f
         val scale = min(min(width * CARD_W / src.width, height * CARD_H / src.height), 2f)
         val w = src.width * scale
         val h = src.height * scale

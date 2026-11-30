@@ -47,6 +47,10 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
   List<TimedChunk> _chunks = const [];
   List<TimedChunk> _captions = const [];
 
+  /// Width / height of the frame the preview texture was made for.
+  double _previewAspect = 9 / 16;
+  bool _recreating = false;
+
   @override
   void initState() {
     super.initState();
@@ -77,11 +81,39 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
       if (mounted) setState(() => _previewError = e);
     });
     try {
-      final id = await _engine.createPreview();
+      final plan = ref.read(editorProvider(widget.projectId)).plan;
+      final id = await _createPreview(plan);
       if (mounted) setState(() => _texture = id);
+      _sendPlan(plan, immediate: true);
+    } catch (e) {
+      if (mounted) setState(() => _previewError = '$e');
+    }
+  }
+
+  /// Preview texture in the export's shape, longest side 960 px.
+  Future<int> _createPreview(RenderPlan? plan) {
+    final aspect = outputAspect(plan);
+    _previewAspect = aspect;
+    final (w, h) = aspect >= 1 ? (960, (960 / aspect).round()) : ((960 * aspect).round(), 960);
+    return _engine.createPreview(width: w ~/ 2 * 2, height: h ~/ 2 * 2);
+  }
+
+  /// The export's shape changed (e.g. the first video of a "Video" project was replaced).
+  Future<void> _recreatePreview(RenderPlan plan) async {
+    if (_recreating) return;
+    _recreating = true;
+    try {
+      setState(() => _texture = null);
+      await _engine.disposePreview();
+      final id = await _createPreview(plan);
+      if (!mounted) return;
+      _sentPlan = null;
+      setState(() => _texture = id);
       _sendPlan(ref.read(editorProvider(widget.projectId)).plan, immediate: true);
     } catch (e) {
       if (mounted) setState(() => _previewError = '$e');
+    } finally {
+      _recreating = false;
     }
   }
 
@@ -97,6 +129,10 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
   /// Pushes the plan to the engine, debounced so dragging a slider doesn't rebuild every frame.
   void _sendPlan(RenderPlan? plan, {bool immediate = false}) {
     if (plan == null || _texture == null) return;
+    if ((outputAspect(plan) - _previewAspect).abs() > 0.01) {
+      unawaited(_recreatePreview(plan));
+      return;
+    }
     _planTimer?.cancel();
     void go() {
       final json = jsonEncode(plan.json);
@@ -208,7 +244,7 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
                 padding: const EdgeInsets.fromLTRB(SfSpace.md, SfSpace.sm, SfSpace.md, 0),
                 child: Center(
                   child: AspectRatio(
-                    aspectRatio: 9 / 16,
+                    aspectRatio: outputAspect(st.plan),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(SfRadius.md),
                       child: ColoredBox(
@@ -308,6 +344,14 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
       ),
     );
   }
+}
+
+/// Width / height of the export (9:16 until there is a plan).
+double outputAspect(RenderPlan? plan) {
+  final o = plan?.json['output'];
+  if (o is! Map) return 9 / 16;
+  final w = (o['width'] as num?)?.toDouble() ?? 1080, h = (o['height'] as num?)?.toDouble() ?? 1920;
+  return h <= 0 ? 9 / 16 : w / h;
 }
 
 class _StatusLine extends StatelessWidget {

@@ -609,6 +609,21 @@ class $ClipsTable extends Clips with TableInfo<$ClipsTable, ClipRow> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _isImageMeta = const VerificationMeta(
+    'isImage',
+  );
+  @override
+  late final GeneratedColumn<bool> isImage = GeneratedColumn<bool>(
+    'is_image',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_image" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -627,6 +642,7 @@ class $ClipsTable extends Clips with TableInfo<$ClipsTable, ClipRow> {
     sizeBytes,
     thumbnailPath,
     accessPersisted,
+    isImage,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -759,6 +775,12 @@ class $ClipsTable extends Clips with TableInfo<$ClipsTable, ClipRow> {
         ),
       );
     }
+    if (data.containsKey('is_image')) {
+      context.handle(
+        _isImageMeta,
+        isImage.isAcceptableOrUnknown(data['is_image']!, _isImageMeta),
+      );
+    }
     return context;
   }
 
@@ -844,6 +866,11 @@ class $ClipsTable extends Clips with TableInfo<$ClipsTable, ClipRow> {
             DriftSqlType.bool,
             data['${effectivePrefix}access_persisted'],
           )!,
+      isImage:
+          attachedDatabase.typeMapping.read(
+            DriftSqlType.bool,
+            data['${effectivePrefix}is_image'],
+          )!,
     );
   }
 
@@ -876,6 +903,9 @@ class ClipRow extends DataClass implements Insertable<ClipRow> {
 
   /// False when the picker gave no lifetime grant: the clip may need to be picked again later.
   final bool accessPersisted;
+
+  /// A still photo, copied into the project as a JPEG; [durationMs] is how long it shows.
+  final bool isImage;
   const ClipRow({
     required this.id,
     required this.projectId,
@@ -893,6 +923,7 @@ class ClipRow extends DataClass implements Insertable<ClipRow> {
     this.sizeBytes,
     this.thumbnailPath,
     required this.accessPersisted,
+    required this.isImage,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -921,6 +952,7 @@ class ClipRow extends DataClass implements Insertable<ClipRow> {
       map['thumbnail_path'] = Variable<String>(thumbnailPath);
     }
     map['access_persisted'] = Variable<bool>(accessPersisted);
+    map['is_image'] = Variable<bool>(isImage);
     return map;
   }
 
@@ -954,6 +986,7 @@ class ClipRow extends DataClass implements Insertable<ClipRow> {
               ? const Value.absent()
               : Value(thumbnailPath),
       accessPersisted: Value(accessPersisted),
+      isImage: Value(isImage),
     );
   }
 
@@ -979,6 +1012,7 @@ class ClipRow extends DataClass implements Insertable<ClipRow> {
       sizeBytes: serializer.fromJson<int?>(json['sizeBytes']),
       thumbnailPath: serializer.fromJson<String?>(json['thumbnailPath']),
       accessPersisted: serializer.fromJson<bool>(json['accessPersisted']),
+      isImage: serializer.fromJson<bool>(json['isImage']),
     );
   }
   @override
@@ -1001,6 +1035,7 @@ class ClipRow extends DataClass implements Insertable<ClipRow> {
       'sizeBytes': serializer.toJson<int?>(sizeBytes),
       'thumbnailPath': serializer.toJson<String?>(thumbnailPath),
       'accessPersisted': serializer.toJson<bool>(accessPersisted),
+      'isImage': serializer.toJson<bool>(isImage),
     };
   }
 
@@ -1021,6 +1056,7 @@ class ClipRow extends DataClass implements Insertable<ClipRow> {
     Value<int?> sizeBytes = const Value.absent(),
     Value<String?> thumbnailPath = const Value.absent(),
     bool? accessPersisted,
+    bool? isImage,
   }) => ClipRow(
     id: id ?? this.id,
     projectId: projectId ?? this.projectId,
@@ -1039,6 +1075,7 @@ class ClipRow extends DataClass implements Insertable<ClipRow> {
     thumbnailPath:
         thumbnailPath.present ? thumbnailPath.value : this.thumbnailPath,
     accessPersisted: accessPersisted ?? this.accessPersisted,
+    isImage: isImage ?? this.isImage,
   );
   ClipRow copyWithCompanion(ClipsCompanion data) {
     return ClipRow(
@@ -1069,6 +1106,7 @@ class ClipRow extends DataClass implements Insertable<ClipRow> {
           data.accessPersisted.present
               ? data.accessPersisted.value
               : this.accessPersisted,
+      isImage: data.isImage.present ? data.isImage.value : this.isImage,
     );
   }
 
@@ -1090,7 +1128,8 @@ class ClipRow extends DataClass implements Insertable<ClipRow> {
           ..write('recordedAtMs: $recordedAtMs, ')
           ..write('sizeBytes: $sizeBytes, ')
           ..write('thumbnailPath: $thumbnailPath, ')
-          ..write('accessPersisted: $accessPersisted')
+          ..write('accessPersisted: $accessPersisted, ')
+          ..write('isImage: $isImage')
           ..write(')'))
         .toString();
   }
@@ -1113,6 +1152,7 @@ class ClipRow extends DataClass implements Insertable<ClipRow> {
     sizeBytes,
     thumbnailPath,
     accessPersisted,
+    isImage,
   );
   @override
   bool operator ==(Object other) =>
@@ -1133,7 +1173,8 @@ class ClipRow extends DataClass implements Insertable<ClipRow> {
           other.recordedAtMs == this.recordedAtMs &&
           other.sizeBytes == this.sizeBytes &&
           other.thumbnailPath == this.thumbnailPath &&
-          other.accessPersisted == this.accessPersisted);
+          other.accessPersisted == this.accessPersisted &&
+          other.isImage == this.isImage);
 }
 
 class ClipsCompanion extends UpdateCompanion<ClipRow> {
@@ -1153,6 +1194,7 @@ class ClipsCompanion extends UpdateCompanion<ClipRow> {
   final Value<int?> sizeBytes;
   final Value<String?> thumbnailPath;
   final Value<bool> accessPersisted;
+  final Value<bool> isImage;
   final Value<int> rowid;
   const ClipsCompanion({
     this.id = const Value.absent(),
@@ -1171,6 +1213,7 @@ class ClipsCompanion extends UpdateCompanion<ClipRow> {
     this.sizeBytes = const Value.absent(),
     this.thumbnailPath = const Value.absent(),
     this.accessPersisted = const Value.absent(),
+    this.isImage = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ClipsCompanion.insert({
@@ -1190,6 +1233,7 @@ class ClipsCompanion extends UpdateCompanion<ClipRow> {
     this.sizeBytes = const Value.absent(),
     this.thumbnailPath = const Value.absent(),
     this.accessPersisted = const Value.absent(),
+    this.isImage = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        projectId = Value(projectId),
@@ -1215,6 +1259,7 @@ class ClipsCompanion extends UpdateCompanion<ClipRow> {
     Expression<int>? sizeBytes,
     Expression<String>? thumbnailPath,
     Expression<bool>? accessPersisted,
+    Expression<bool>? isImage,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1234,6 +1279,7 @@ class ClipsCompanion extends UpdateCompanion<ClipRow> {
       if (sizeBytes != null) 'size_bytes': sizeBytes,
       if (thumbnailPath != null) 'thumbnail_path': thumbnailPath,
       if (accessPersisted != null) 'access_persisted': accessPersisted,
+      if (isImage != null) 'is_image': isImage,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1255,6 +1301,7 @@ class ClipsCompanion extends UpdateCompanion<ClipRow> {
     Value<int?>? sizeBytes,
     Value<String?>? thumbnailPath,
     Value<bool>? accessPersisted,
+    Value<bool>? isImage,
     Value<int>? rowid,
   }) {
     return ClipsCompanion(
@@ -1274,6 +1321,7 @@ class ClipsCompanion extends UpdateCompanion<ClipRow> {
       sizeBytes: sizeBytes ?? this.sizeBytes,
       thumbnailPath: thumbnailPath ?? this.thumbnailPath,
       accessPersisted: accessPersisted ?? this.accessPersisted,
+      isImage: isImage ?? this.isImage,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1329,6 +1377,9 @@ class ClipsCompanion extends UpdateCompanion<ClipRow> {
     if (accessPersisted.present) {
       map['access_persisted'] = Variable<bool>(accessPersisted.value);
     }
+    if (isImage.present) {
+      map['is_image'] = Variable<bool>(isImage.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1354,6 +1405,7 @@ class ClipsCompanion extends UpdateCompanion<ClipRow> {
           ..write('sizeBytes: $sizeBytes, ')
           ..write('thumbnailPath: $thumbnailPath, ')
           ..write('accessPersisted: $accessPersisted, ')
+          ..write('isImage: $isImage, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4145,6 +4197,7 @@ typedef $$ClipsTableCreateCompanionBuilder =
       Value<int?> sizeBytes,
       Value<String?> thumbnailPath,
       Value<bool> accessPersisted,
+      Value<bool> isImage,
       Value<int> rowid,
     });
 typedef $$ClipsTableUpdateCompanionBuilder =
@@ -4165,6 +4218,7 @@ typedef $$ClipsTableUpdateCompanionBuilder =
       Value<int?> sizeBytes,
       Value<String?> thumbnailPath,
       Value<bool> accessPersisted,
+      Value<bool> isImage,
       Value<int> rowid,
     });
 
@@ -4308,6 +4362,11 @@ class $$ClipsTableFilterComposer extends Composer<_$AppDatabase, $ClipsTable> {
 
   ColumnFilters<bool> get accessPersisted => $composableBuilder(
     column: $table.accessPersisted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isImage => $composableBuilder(
+    column: $table.isImage,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4469,6 +4528,11 @@ class $$ClipsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get isImage => $composableBuilder(
+    column: $table.isImage,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$ProjectsTableOrderingComposer get projectId {
     final $$ProjectsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -4556,6 +4620,9 @@ class $$ClipsTableAnnotationComposer
     column: $table.accessPersisted,
     builder: (column) => column,
   );
+
+  GeneratedColumn<bool> get isImage =>
+      $composableBuilder(column: $table.isImage, builder: (column) => column);
 
   $$ProjectsTableAnnotationComposer get projectId {
     final $$ProjectsTableAnnotationComposer composer = $composerBuilder(
@@ -4679,6 +4746,7 @@ class $$ClipsTableTableManager
                 Value<int?> sizeBytes = const Value.absent(),
                 Value<String?> thumbnailPath = const Value.absent(),
                 Value<bool> accessPersisted = const Value.absent(),
+                Value<bool> isImage = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ClipsCompanion(
                 id: id,
@@ -4697,6 +4765,7 @@ class $$ClipsTableTableManager
                 sizeBytes: sizeBytes,
                 thumbnailPath: thumbnailPath,
                 accessPersisted: accessPersisted,
+                isImage: isImage,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -4717,6 +4786,7 @@ class $$ClipsTableTableManager
                 Value<int?> sizeBytes = const Value.absent(),
                 Value<String?> thumbnailPath = const Value.absent(),
                 Value<bool> accessPersisted = const Value.absent(),
+                Value<bool> isImage = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ClipsCompanion.insert(
                 id: id,
@@ -4735,6 +4805,7 @@ class $$ClipsTableTableManager
                 sizeBytes: sizeBytes,
                 thumbnailPath: thumbnailPath,
                 accessPersisted: accessPersisted,
+                isImage: isImage,
                 rowid: rowid,
               ),
           withReferenceMapper:

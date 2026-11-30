@@ -289,7 +289,8 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
     try {
       final repo = ref.read(localProjectsRepoProvider);
       final project = await repo.project(projectId);
-      final clips = await repo.clips(projectId);
+      // Photos have no voice: nothing to analyse.
+      final clips = [for (final c in await repo.clips(projectId)) if (!c.isImage) c];
       if (project == null) return;
       final dir = '${(await ref.read(projectsDirProvider)()).path}/$projectId';
       final store = ref.read(analysisStoreProvider);
@@ -327,6 +328,7 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
   /// The editorial pass over all clips: retakes, off-topic runs, captions, hook, images.
   /// Runs again only when the set of clip analyses changed.
   Future<void> _runAi(List<ClipRow> clips) async {
+    if (clips.isEmpty) return _setAi(AiPhase.unavailable); // only photos: nothing was said
     final store = ref.read(analysisStoreProvider);
     final ids = <String>[];
     for (final c in clips) {
@@ -370,7 +372,7 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
     if (state.running) return;
     state = state.copyWith(running: true);
     try {
-      final clips = await ref.read(localProjectsRepoProvider).clips(projectId);
+      final clips = [for (final c in await ref.read(localProjectsRepoProvider).clips(projectId)) if (!c.isImage) c];
       await _runAi(clips);
     } finally {
       if (!_disposed) state = state.copyWith(running: false, aiError: state.aiError);

@@ -9,6 +9,7 @@ import '../../core/db/db_providers.dart';
 import '../analysis/analysis_runner.dart';
 import '../analysis/clip_result.dart';
 import '../projects/clip_importer.dart';
+import '../projects/output_format.dart';
 import '../editor/render_plan.dart';
 import 'clip_stats.dart';
 import 'edit_settings.dart';
@@ -53,7 +54,8 @@ class EditorState {
   final Map<String, String> cleanVoice;
   final Map<String, String> studioVoice;
 
-  bool get analysed => clips.isNotEmpty && clips.every((c) => results.containsKey(c.id));
+  /// Every video has its analysis (photos have none).
+  bool get analysed => clips.isNotEmpty && clips.every((c) => c.isImage || results.containsKey(c.id));
   double get sourceSeconds => clips.fold<double>(0, (a, c) => a + c.durationMs / 1000);
   double get outputSeconds => plan?.durationS ?? sourceSeconds;
 
@@ -74,6 +76,7 @@ class EditorController extends Notifier<EditorState> {
   final Map<String, ClipStats> _stats = {};
   final Map<String, ({double x, double y})> _faces = {};
   ImageLibraryState _images = const ImageLibraryState();
+  String _preset = 'reels';
   Timer? _save;
   late AppDatabase _db;
 
@@ -101,6 +104,13 @@ class EditorController extends Notifier<EditorState> {
         _rebuild();
       }
     });
+    ref.listen(localProjectProvider(projectId), (_, next) {
+      final preset = next.value?.outputPreset;
+      if (preset != null && preset != _preset) {
+        _preset = preset;
+        _rebuild();
+      }
+    });
     ref.listen(imageLibraryProvider(projectId), (_, next) {
       _images = next;
       _rebuild();
@@ -119,7 +129,9 @@ class EditorController extends Notifier<EditorState> {
         // A settings file from an older version: start from the defaults.
       }
     }
-    _clips = await ref.read(localProjectsRepoProvider).clips(projectId);
+    final repo = ref.read(localProjectsRepoProvider);
+    _preset = (await repo.project(projectId))?.outputPreset ?? _preset;
+    _clips = await repo.clips(projectId);
     _rebuild(loaded: true);
     unawaited(_measure());
   }
@@ -138,7 +150,7 @@ class EditorController extends Notifier<EditorState> {
           changed = true;
         }
       }
-      if (!_faces.containsKey(c.id)) {
+      if (!_faces.containsKey(c.id) && !c.isImage) {
         var face = await store.face(projectId, c.id);
         if (face == null) {
           try {
@@ -202,6 +214,14 @@ class EditorController extends Notifier<EditorState> {
   RenderPlan _plan(EditSettings s, List<EditItem> items) {
     final subtitleStyle = {'style': s.subtitleStyle.name, 'y': s.subtitleY, 'scale': s.subtitleScale};
     ImageLayout layoutOf(EditItem i) => s.imagePicks[i.id]?.layout ?? ImageLayout.full;
+    final original = keepsOriginalFrame(_preset);
+    final size = outputSize(_preset, [
+      for (final c in _clips)
+        (
+          size: c.rotation % 180 == 90 ? (width: c.height, height: c.width) : (width: c.width, height: c.height),
+          isImage: c.isImage,
+        ),
+    ]);
     final suggestions = [
       for (final i in items)
         PlanSuggestion(
@@ -242,10 +262,13 @@ class EditorController extends Notifier<EditorState> {
             hasAudio: c.hasAudio,
             isHdr: c.isHdr,
             stats: _stats[c.id],
+            isImage: c.isImage,
           ),
       ],
       suggestions: suggestions,
       settings: PlanSettings(
+        width: size.width,
+        height: size.height,
         switches: {'light': s.light != LightPreset.off, 'music': s.music && s.musicTrack != null},
         voiceMode: s.voice.name,
         voiceFiles: switch (s.voice) {
@@ -253,9 +276,10 @@ class EditorController extends Notifier<EditorState> {
           VoiceMode.clean => _analysis.cleanVoice,
           VoiceMode.studio => _analysis.studioVoice.isEmpty ? _analysis.cleanVoice : _analysis.studioVoice,
         },
-        reframe: s.reframe,
+        // The "Video" format never crops: whole frames, fitted, no punch-in zoom.
+        reframe: s.reframe && !original,
         faces: _faces,
-        autoZoom: s.autoZoom && items.any((i) => i.kind.startsWith('cut.') && itemOn(i, s)),
+        autoZoom: !original && s.autoZoom && items.any((i) => i.kind.startsWith('cut.') && itemOn(i, s)),
         lightPreset: s.light.planName,
         lightStrength: s.lightStrength,
         music: s.musicTrack == null ? null : MusicChoice(path: s.musicTrack!, volume: s.musicVolume),

@@ -19,6 +19,7 @@ class ClipItem {
     this.recordedAtMs,
     this.thumbnailPath,
     this.needsRepick = false,
+    this.isImage = false,
   });
 
   final String id;
@@ -32,6 +33,9 @@ class ClipItem {
   final int? recordedAtMs;
   final String? thumbnailPath;
   final bool needsRepick;
+
+  /// A photo: [durationMs] is how long it shows.
+  final bool isImage;
 
   /// "1080x1920" as the viewer sees it (after rotation).
   String get displaySize => (rotation % 180 == 90) ? '${height}x$width' : '${width}x$height';
@@ -50,15 +54,21 @@ String formatRecorded(int ms) {
   return '${d.day}/${d.month}/${d.year} ${two(d.hour)}:${two(d.minute)}';
 }
 
-/// Reorderable list of clips: drag the handle to reorder, the X to remove.
+/// On-screen times offered for a photo.
+const photoDurationsMs = [2000, 3000, 5000, 8000];
+
+/// Reorderable list of videos and photos: drag the handle to reorder, the X to remove.
 class ClipList extends StatelessWidget {
-  const ClipList({super.key, required this.clips, required this.onReorder, this.onRemove});
+  const ClipList({super.key, required this.clips, required this.onReorder, this.onRemove, this.onPhotoDuration});
 
   final List<ClipItem> clips;
 
   /// Called with the new order of clip ids.
   final void Function(List<String> orderedIds) onReorder;
   final void Function(String id)? onRemove;
+
+  /// Called when the user picks another on-screen time for a photo. Null hides the choice.
+  final void Function(String id, int durationMs)? onPhotoDuration;
 
   @override
   Widget build(BuildContext context) {
@@ -80,6 +90,7 @@ class ClipList extends StatelessWidget {
           index: i,
           clip: clips[i],
           onRemove: onRemove == null ? null : () => onRemove!(clips[i].id),
+          onDuration: onPhotoDuration == null || !clips[i].isImage ? null : (ms) => onPhotoDuration!(clips[i].id, ms),
         ),
       ),
     );
@@ -87,17 +98,18 @@ class ClipList extends StatelessWidget {
 }
 
 class _ClipTile extends StatelessWidget {
-  const _ClipTile({required this.index, required this.clip, this.onRemove});
+  const _ClipTile({required this.index, required this.clip, this.onRemove, this.onDuration});
 
   final int index;
   final ClipItem clip;
   final VoidCallback? onRemove;
+  final void Function(int ms)? onDuration;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final notes = <String>[
-      if (!clip.hasAudio) 'No audio',
+      if (!clip.hasAudio && !clip.isImage) 'No audio',
       if (clip.isHdr) 'HDR',
       if (clip.needsRepick) 'Pick again to keep editing',
     ];
@@ -114,7 +126,7 @@ class _ClipTile extends StatelessWidget {
                 child: Icon(Icons.drag_indicator_rounded, color: SfColors.textSecondary),
               ),
             ),
-            _Thumb(path: clip.thumbnailPath, number: index + 1),
+            _Thumb(path: clip.thumbnailPath, number: index + 1, isImage: clip.isImage),
             const SizedBox(width: SfSpace.md),
             Expanded(
               child: Column(
@@ -122,8 +134,23 @@ class _ClipTile extends StatelessWidget {
                 children: [
                   Text(clip.name, style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
                   const SizedBox(height: 2),
+                  if (clip.isImage && onDuration != null)
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final ms in photoDurationsMs)
+                          ChoiceChip(
+                            label: Text('${ms ~/ 1000} s'),
+                            selected: clip.durationMs == ms,
+                            visualDensity: VisualDensity.compact,
+                            labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+                            onSelected: (_) => onDuration!(ms),
+                          ),
+                      ],
+                    )
+                  else
                   Text(
-                    '${formatClipDuration(clip.durationMs)} \u00b7 ${clip.displaySize}'
+                    '${clip.isImage ? 'Photo \u00b7 ${(clip.durationMs / 1000).toStringAsFixed(0)} s' : formatClipDuration(clip.durationMs)} \u00b7 ${clip.displaySize}'
                     '${clip.recordedAtMs == null ? '' : ' \u00b7 ${formatRecorded(clip.recordedAtMs!)}'}',
                     style: t.bodySmall,
                     maxLines: 1,
@@ -148,10 +175,11 @@ class _ClipTile extends StatelessWidget {
 }
 
 class _Thumb extends StatelessWidget {
-  const _Thumb({required this.path, required this.number});
+  const _Thumb({required this.path, required this.number, this.isImage = false});
 
   final String? path;
   final int number;
+  final bool isImage;
 
   @override
   Widget build(BuildContext context) {
@@ -167,7 +195,10 @@ class _Thumb extends StatelessWidget {
             if (file != null && file.existsSync())
               Image.file(file, fit: BoxFit.cover, cacheWidth: 144)
             else
-              const ColoredBox(color: SfColors.surfaceRaised, child: Icon(Icons.movie_outlined, color: SfColors.textSecondary)),
+              ColoredBox(
+                color: SfColors.surfaceRaised,
+                child: Icon(isImage ? Icons.image_outlined : Icons.movie_outlined, color: SfColors.textSecondary),
+              ),
             Positioned(
               left: 4,
               top: 4,
@@ -177,6 +208,8 @@ class _Thumb extends StatelessWidget {
                 child: Text('$number', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
               ),
             ),
+            if (isImage)
+              const Positioned(right: 3, bottom: 3, child: Icon(Icons.photo_rounded, size: 14, color: Colors.white)),
           ],
         ),
       ),

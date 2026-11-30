@@ -30,6 +30,11 @@ class MediaEngine {
 
   Future<ClipInfo> probe(String uri) => _api.probe(uri);
 
+  /// Copies a gallery photo to [outPath] (upright JPEG, longest side [maxSize]) and describes it
+  /// as a clip: isImage true, shown for 3 s by default.
+  Future<ClipInfo> importPhoto(String uri, String outPath, {int maxSize = 2560}) =>
+      _api.importPhoto(uri, outPath, maxSize);
+
   Future<bool> takePersistablePermission(String uri) => _api.takePersistablePermission(uri);
 
   /// A fresh id for a cancellable task.

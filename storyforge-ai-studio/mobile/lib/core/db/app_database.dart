@@ -43,6 +43,9 @@ class Clips extends Table {
   /// False when the picker gave no lifetime grant: the clip may need to be picked again later.
   BoolColumn get accessPersisted => boolean().withDefault(const Constant(false))();
 
+  /// A still photo, copied into the project as a JPEG; [durationMs] is how long it shows.
+  BoolColumn get isImage => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -122,12 +125,13 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? driftDatabase(name: 'storyforge'));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (m, from, to) async {
       if (from < 2) await m.createTable(exports);
+      if (from < 3) await m.addColumn(clips, clips.isImage);
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

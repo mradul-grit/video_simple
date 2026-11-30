@@ -17,6 +17,7 @@ class PlanClip {
     this.hasAudio = true,
     this.isHdr = false,
     this.stats,
+    this.isImage = false,
   });
 
   final String id;
@@ -31,6 +32,9 @@ class PlanClip {
   final double fps;
   final bool hasAudio;
   final bool isHdr;
+
+  /// A photo shown for [durationS] (never cut).
+  final bool isImage;
 
   /// Size as the viewer sees it (after rotation).
   double get displayWidth => (rotation % 180 == 90 ? height : width).toDouble();
@@ -401,6 +405,7 @@ Map<String, Object?> _toJson(
           'fps': c.fps,
           'has_audio': c.hasAudio,
           'is_hdr': c.isHdr,
+          if (c.isImage) 'is_image': true,
           if (c.stats != null)
             'stats': {'luma': _r(c.stats!.luma), 'r': _r(c.stats!.r), 'g': _r(c.stats!.g), 'b': _r(c.stats!.b)},
           if (st.faces[c.id] != null) 'face': {'x': _r(st.faces[c.id]!.x), 'y': _r(st.faces[c.id]!.y)},

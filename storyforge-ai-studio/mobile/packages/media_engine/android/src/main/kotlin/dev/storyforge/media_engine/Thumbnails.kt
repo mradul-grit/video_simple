@@ -15,6 +15,7 @@ internal object Thumbnails {
     suspend fun run(context: Context, uri: Uri, count: Int, maxSize: Int, outDir: String): List<String> =
         withContext(Dispatchers.IO) {
             require(count in 1..60) { "count must be 1..60" }
+            if (isPhotoPath(uri)) return@withContext PhotoImport.thumbnail(uri.path!!, maxSize, outDir)
             val dir = File(outDir).apply { mkdirs() }
             val mmr = MediaMetadataRetriever()
             try {
@@ -38,6 +39,10 @@ internal object Thumbnails {
                 mmr.release()
             }
         }
+
+    /** Imported photos are JPEG files in app storage (see PhotoImport). */
+    fun isPhotoPath(uri: Uri): Boolean =
+        (uri.scheme == "file" || uri.scheme == null) && uri.path?.lowercase()?.let { it.endsWith(".jpg") || it.endsWith(".jpeg") } == true
 
     /** Frames come back already rotated for display. */
     private fun frame(mmr: MediaMetadataRetriever, timeUs: Long, maxSize: Int): Bitmap? {

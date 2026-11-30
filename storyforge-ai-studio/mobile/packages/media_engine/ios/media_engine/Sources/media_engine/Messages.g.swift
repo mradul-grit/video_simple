@@ -206,6 +206,8 @@ struct ClipInfo: Hashable, CustomStringConvertible {
   var createdAtMs: Int64? = nil
   var displayName: String? = nil
   var sizeBytes: Int64? = nil
+  /// A still photo (see [MediaEngineHostApi.importPhoto]); [durationMs] is how long it shows.
+  var isImage: Bool? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -221,6 +223,7 @@ struct ClipInfo: Hashable, CustomStringConvertible {
     let createdAtMs: Int64? = nilOrValue(pigeonVar_list[8])
     let displayName: String? = nilOrValue(pigeonVar_list[9])
     let sizeBytes: Int64? = nilOrValue(pigeonVar_list[10])
+    let isImage: Bool? = nilOrValue(pigeonVar_list[11])
 
     return ClipInfo(
       uri: uri,
@@ -233,7 +236,8 @@ struct ClipInfo: Hashable, CustomStringConvertible {
       isHdr: isHdr,
       createdAtMs: createdAtMs,
       displayName: displayName,
-      sizeBytes: sizeBytes
+      sizeBytes: sizeBytes,
+      isImage: isImage
     )
   }
   func toList() -> [Any?] {
@@ -249,13 +253,14 @@ struct ClipInfo: Hashable, CustomStringConvertible {
       createdAtMs,
       displayName,
       sizeBytes,
+      isImage,
     ]
   }
   static func == (lhs: ClipInfo, rhs: ClipInfo) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MessagesPigeonInternal.deepEquals(lhs.uri, rhs.uri) && MessagesPigeonInternal.deepEquals(lhs.durationMs, rhs.durationMs) && MessagesPigeonInternal.deepEquals(lhs.width, rhs.width) && MessagesPigeonInternal.deepEquals(lhs.height, rhs.height) && MessagesPigeonInternal.deepEquals(lhs.rotation, rhs.rotation) && MessagesPigeonInternal.deepEquals(lhs.fps, rhs.fps) && MessagesPigeonInternal.deepEquals(lhs.hasAudio, rhs.hasAudio) && MessagesPigeonInternal.deepEquals(lhs.isHdr, rhs.isHdr) && MessagesPigeonInternal.deepEquals(lhs.createdAtMs, rhs.createdAtMs) && MessagesPigeonInternal.deepEquals(lhs.displayName, rhs.displayName) && MessagesPigeonInternal.deepEquals(lhs.sizeBytes, rhs.sizeBytes)
+    return MessagesPigeonInternal.deepEquals(lhs.uri, rhs.uri) && MessagesPigeonInternal.deepEquals(lhs.durationMs, rhs.durationMs) && MessagesPigeonInternal.deepEquals(lhs.width, rhs.width) && MessagesPigeonInternal.deepEquals(lhs.height, rhs.height) && MessagesPigeonInternal.deepEquals(lhs.rotation, rhs.rotation) && MessagesPigeonInternal.deepEquals(lhs.fps, rhs.fps) && MessagesPigeonInternal.deepEquals(lhs.hasAudio, rhs.hasAudio) && MessagesPigeonInternal.deepEquals(lhs.isHdr, rhs.isHdr) && MessagesPigeonInternal.deepEquals(lhs.createdAtMs, rhs.createdAtMs) && MessagesPigeonInternal.deepEquals(lhs.displayName, rhs.displayName) && MessagesPigeonInternal.deepEquals(lhs.sizeBytes, rhs.sizeBytes) && MessagesPigeonInternal.deepEquals(lhs.isImage, rhs.isImage)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -271,10 +276,11 @@ struct ClipInfo: Hashable, CustomStringConvertible {
     MessagesPigeonInternal.deepHash(value: createdAtMs, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: displayName, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: sizeBytes, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: isImage, hasher: &hasher)
   }
 
   public var description: String {
-    return "ClipInfo(uri: \(String(describing: uri)), durationMs: \(String(describing: durationMs)), width: \(String(describing: width)), height: \(String(describing: height)), rotation: \(String(describing: rotation)), fps: \(String(describing: fps)), hasAudio: \(String(describing: hasAudio)), isHdr: \(String(describing: isHdr)), createdAtMs: \(String(describing: createdAtMs)), displayName: \(String(describing: displayName)), sizeBytes: \(String(describing: sizeBytes)))"
+    return "ClipInfo(uri: \(String(describing: uri)), durationMs: \(String(describing: durationMs)), width: \(String(describing: width)), height: \(String(describing: height)), rotation: \(String(describing: rotation)), fps: \(String(describing: fps)), hasAudio: \(String(describing: hasAudio)), isHdr: \(String(describing: isHdr)), createdAtMs: \(String(describing: createdAtMs)), displayName: \(String(describing: displayName)), sizeBytes: \(String(describing: sizeBytes)), isImage: \(String(describing: isImage)))"
   }
 }
 
@@ -400,6 +406,10 @@ protocol MediaEngineHostApi {
   /// Writes [count] evenly spaced JPEG thumbnails, longest side [maxSize] px, into
   /// [outDir]. Returns their paths in time order.
   func thumbnails(uri: String, count: Int64, maxSize: Int64, outDir: String) async throws -> [String]
+  /// Copies a gallery photo to [outPath] as an upright JPEG, longest side at most [maxSize] px,
+  /// so the engine never decodes a huge original. Returns its facts with isImage = true and a
+  /// default on-screen time of 3 s.
+  func importPhoto(uri: String, outPath: String, maxSize: Int64) async throws -> ClipInfo
   /// Cancels a running task. No-op if it already finished.
   func cancel(taskId: String) throws
   /// Finds the speaker's face on [samples] frames spread over the clip (on device).
@@ -512,6 +522,28 @@ class MediaEngineHostApiSetup {
       }
     } else {
       thumbnailsChannel.setMessageHandler(nil)
+    }
+    /// Copies a gallery photo to [outPath] as an upright JPEG, longest side at most [maxSize] px,
+    /// so the engine never decodes a huge original. Returns its facts with isImage = true and a
+    /// default on-screen time of 3 s.
+    let importPhotoChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.importPhoto\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      importPhotoChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let uriArg = args[0] as! String
+        let outPathArg = args[1] as! String
+        let maxSizeArg = args[2] as! Int64
+        Task { @MainActor in
+          do {
+            let result = try await api.importPhoto(uri: uriArg, outPath: outPathArg, maxSize: maxSizeArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      importPhotoChannel.setMessageHandler(nil)
     }
     /// Cancels a running task. No-op if it already finished.
     let cancelChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.cancel\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)

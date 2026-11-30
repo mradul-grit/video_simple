@@ -17,6 +17,8 @@ internal data class PlanSource(
     val stats: ClipStats? = null,
     /** Face centre as fractions of the displayed frame, when known. */
     val face: Pair<Double, Double>? = null,
+    /** A still photo shown for [durationUs]. */
+    val isImage: Boolean = false,
 ) {
     val displayWidth get() = if (rotation % 180 == 90) height else width
     val displayHeight get() = if (rotation % 180 == 90) width else height
@@ -86,6 +88,7 @@ internal object PlanParser {
                             ClipStats(it.getDouble("luma"), it.getDouble("r"), it.getDouble("g"), it.getDouble("b"))
                         },
                         face = s.optJSONObject("face")?.let { it.getDouble("x") to it.getDouble("y") },
+                        isImage = s.optBoolean("is_image", false),
                     )
                 }
             }

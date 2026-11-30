@@ -9,17 +9,26 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/db/local_projects.dart';
 
-/// Most clips one project can hold. The product is built for 2-3 sit-down recordings.
-const maxClipsPerProject = 10;
+/// Most clips (videos and photos) one project can hold.
+const maxClipsPerProject = 30;
 
-/// What the system picker returned for one video. The file is never copied.
+/// Photos are stored with their longest side at most this many pixels (enough for 4K output).
+const photoMaxSide = 2560;
+
+final _photoName = RegExp(r'\.(jpe?g|png|webp|heic|heif|bmp)$', caseSensitive: false);
+
+/// Whether a picked file looks like a photo (by its name; probing decides when in doubt).
+bool looksLikePhoto(String? name, String uri) => _photoName.hasMatch(name ?? '') || _photoName.hasMatch(uri);
+
+/// What the system picker returned for one video or photo. Videos are never copied; photos are
+/// copied into the project as a right-sized JPEG.
 typedef PickedVideo = ({String uri, String? name});
 
-/// Opens the system picker for several videos. Replaced with a fake in tests.
+/// Opens the system picker for several videos and photos. Replaced with a fake in tests.
 final clipPickerProvider = Provider<Future<List<PickedVideo>> Function()>(
   (ref) => () async {
     final files = await FilePicker.pickFiles(
-      type: FileType.video,
+      type: FileType.media,
       androidOptions: const FilePickerAndroidOptions(
         safOptions: AndroidSAFOptions(grant: AndroidSAFGrant.lifetime, copyToCache: false),
       ),
@@ -84,15 +93,31 @@ class ClipImporter {
       onProgress?.call(i, accepted.length);
       final p = accepted[i];
       try {
-        final persisted = await engine.takePersistablePermission(p.uri);
-        final info = await engine.probe(p.uri);
         final id = _uuid.v4();
-        final dir = '${(await projectsDir()).path}/$projectId/thumbs/$id';
-        final thumbs = await engine.thumbnails(p.uri, outDir: dir, count: 1, maxSize: 360).catchError((_) => <String>[]);
+        final base = '${(await projectsDir()).path}/$projectId';
+        Future<ClipInfo> photo() => engine.importPhoto(p.uri, '$base/photos/$id.jpg', maxSize: photoMaxSide);
+        ClipInfo info;
+        var persisted = true;
+        if (looksLikePhoto(p.name, p.uri)) {
+          info = await photo();
+        } else {
+          persisted = await engine.takePersistablePermission(p.uri);
+          try {
+            info = await engine.probe(p.uri);
+          } catch (_) {
+            info = await photo(); // a photo without a telling name
+            persisted = true;
+          }
+        }
+        final isImage = info.isImage ?? false;
+        // A photo's copy is what the project uses; the gallery original is not needed again.
+        final uri = isImage ? info.uri : p.uri;
+        final thumbs = await engine.thumbnails(uri, outDir: '$base/thumbs/$id', count: 1, maxSize: 360).catchError((_) => <String>[]);
         out.add(
           ClipDraft(
             id: id,
-            uri: p.uri,
+            uri: uri,
+            isImage: isImage,
             displayName: info.displayName ?? p.name,
             durationMs: info.durationMs,
             width: info.width,
@@ -108,7 +133,7 @@ class ClipImporter {
           ),
         );
       } catch (_) {
-        failed.add(p.name ?? 'a video');
+        failed.add(p.name ?? 'a file');
       }
     }
     onProgress?.call(accepted.length, accepted.length);

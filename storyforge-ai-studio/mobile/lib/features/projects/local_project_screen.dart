@@ -44,7 +44,7 @@ class LocalProjectScreen extends ConsumerWidget {
           if (notes.isNotEmpty) showSnack(context, notes.join(' '));
         }
       } catch (e) {
-        if (context.mounted) showSnack(context, "Couldn't add videos. $e");
+        if (context.mounted) showSnack(context, "Couldn't add them. $e");
       }
     }
 
@@ -84,14 +84,14 @@ class LocalProjectScreen extends ConsumerWidget {
             padding: const EdgeInsets.all(SfSpace.lg),
             children: [
               SectionHeader(
-                'Clips in this video',
+                'Videos and photos, in order',
                 trailing: Text(formatClipDuration(value.fold<int>(0, (a, c) => a + c.durationMs)), style: t.bodyMedium),
               ),
               if (value.isEmpty)
                 const MessageView(
                   icon: Icons.video_library_outlined,
                   title: 'No clips',
-                  message: 'Add the videos you recorded.',
+                  message: 'Add videos or photos from your gallery.',
                 )
               else
                 ClipList(
@@ -99,7 +99,7 @@ class LocalProjectScreen extends ConsumerWidget {
                     for (final c in value)
                       ClipItem(
                         id: c.id,
-                        name: c.displayName ?? 'Video',
+                        name: c.displayName ?? (c.isImage ? 'Photo' : 'Video'),
                         durationMs: c.durationMs,
                         width: c.width,
                         height: c.height,
@@ -109,20 +109,22 @@ class LocalProjectScreen extends ConsumerWidget {
                         recordedAtMs: c.recordedAtMs,
                         thumbnailPath: c.thumbnailPath,
                         needsRepick: !c.accessPersisted && c.uri.startsWith('content://'),
+                        isImage: c.isImage,
                       ),
                   ],
                   onReorder: (ids) => repo.reorder(projectId, ids),
                   onRemove: value.length > 1 ? (id) => repo.removeClip(projectId, id) : null,
+                  onPhotoDuration: (id, ms) => repo.setPhotoDuration(projectId, id, ms),
                 ),
               const SizedBox(height: SfSpace.sm),
               OutlinedButton.icon(
                 onPressed: () => addVideos(value),
                 icon: const Icon(Icons.add_rounded),
-                label: const Text('Add more videos'),
+                label: const Text('Add videos or photos'),
               ),
               const SizedBox(height: SfSpace.lg),
               const SizedBox(height: SfSpace.sm),
-              Text('Changes to the clips update the editor straight away.', style: t.bodySmall),
+              Text('Drag to change the order. Everything is joined in this order, and changes update the editor straight away.', style: t.bodySmall),
             ],
           ),
           _ => const LoadingView(label: 'Loading clips'),

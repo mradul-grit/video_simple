@@ -220,7 +220,9 @@ data class ClipInfo (
   /** Recording time in milliseconds since the epoch, when known. */
   val createdAtMs: Long? = null,
   val displayName: String? = null,
-  val sizeBytes: Long? = null
+  val sizeBytes: Long? = null,
+  /** A still photo (see [MediaEngineHostApi.importPhoto]); [durationMs] is how long it shows. */
+  val isImage: Boolean? = null
 )
  {
   companion object {
@@ -236,7 +238,8 @@ data class ClipInfo (
       val createdAtMs = pigeonVar_list[8] as Long?
       val displayName = pigeonVar_list[9] as String?
       val sizeBytes = pigeonVar_list[10] as Long?
-      return ClipInfo(uri, durationMs, width, height, rotation, fps, hasAudio, isHdr, createdAtMs, displayName, sizeBytes)
+      val isImage = pigeonVar_list[11] as Boolean?
+      return ClipInfo(uri, durationMs, width, height, rotation, fps, hasAudio, isHdr, createdAtMs, displayName, sizeBytes, isImage)
     }
   }
   fun toList(): List<Any?> {
@@ -252,6 +255,7 @@ data class ClipInfo (
       createdAtMs,
       displayName,
       sizeBytes,
+      isImage,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -262,7 +266,7 @@ data class ClipInfo (
       return true
     }
     val other = other as ClipInfo
-    return MessagesPigeonUtils.deepEquals(this.uri, other.uri) && MessagesPigeonUtils.deepEquals(this.durationMs, other.durationMs) && MessagesPigeonUtils.deepEquals(this.width, other.width) && MessagesPigeonUtils.deepEquals(this.height, other.height) && MessagesPigeonUtils.deepEquals(this.rotation, other.rotation) && MessagesPigeonUtils.deepEquals(this.fps, other.fps) && MessagesPigeonUtils.deepEquals(this.hasAudio, other.hasAudio) && MessagesPigeonUtils.deepEquals(this.isHdr, other.isHdr) && MessagesPigeonUtils.deepEquals(this.createdAtMs, other.createdAtMs) && MessagesPigeonUtils.deepEquals(this.displayName, other.displayName) && MessagesPigeonUtils.deepEquals(this.sizeBytes, other.sizeBytes)
+    return MessagesPigeonUtils.deepEquals(this.uri, other.uri) && MessagesPigeonUtils.deepEquals(this.durationMs, other.durationMs) && MessagesPigeonUtils.deepEquals(this.width, other.width) && MessagesPigeonUtils.deepEquals(this.height, other.height) && MessagesPigeonUtils.deepEquals(this.rotation, other.rotation) && MessagesPigeonUtils.deepEquals(this.fps, other.fps) && MessagesPigeonUtils.deepEquals(this.hasAudio, other.hasAudio) && MessagesPigeonUtils.deepEquals(this.isHdr, other.isHdr) && MessagesPigeonUtils.deepEquals(this.createdAtMs, other.createdAtMs) && MessagesPigeonUtils.deepEquals(this.displayName, other.displayName) && MessagesPigeonUtils.deepEquals(this.sizeBytes, other.sizeBytes) && MessagesPigeonUtils.deepEquals(this.isImage, other.isImage)
   }
 
   override fun hashCode(): Int {
@@ -278,10 +282,11 @@ data class ClipInfo (
     result = 31 * result + MessagesPigeonUtils.deepHash(this.createdAtMs)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.displayName)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.sizeBytes)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.isImage)
     return result
   }
   override fun toString(): String {
-    return "ClipInfo(uri=$uri, durationMs=$durationMs, width=$width, height=$height, rotation=$rotation, fps=$fps, hasAudio=$hasAudio, isHdr=$isHdr, createdAtMs=$createdAtMs, displayName=$displayName, sizeBytes=$sizeBytes)"
+    return "ClipInfo(uri=$uri, durationMs=$durationMs, width=$width, height=$height, rotation=$rotation, fps=$fps, hasAudio=$hasAudio, isHdr=$isHdr, createdAtMs=$createdAtMs, displayName=$displayName, sizeBytes=$sizeBytes, isImage=$isImage)"
   }
 }
 
@@ -400,6 +405,12 @@ interface MediaEngineHostApi {
    * [outDir]. Returns their paths in time order.
    */
   suspend fun thumbnails(uri: String, count: Long, maxSize: Long, outDir: String): List<String>
+  /**
+   * Copies a gallery photo to [outPath] as an upright JPEG, longest side at most [maxSize] px,
+   * so the engine never decodes a huge original. Returns its facts with isImage = true and a
+   * default on-screen time of 3 s.
+   */
+  suspend fun importPhoto(uri: String, outPath: String, maxSize: Long): ClipInfo
   /** Cancels a running task. No-op if it already finished. */
   fun cancel(taskId: String)
   /** Finds the speaker's face on [samples] frames spread over the clip (on device). */
@@ -512,6 +523,27 @@ interface MediaEngineHostApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.thumbnails(uriArg, countArg, maxSizeArg, outDirArg))
+              } catch (exception: Throwable) {
+                MessagesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.media_engine.MediaEngineHostApi.importPhoto$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val uriArg = args[0] as String
+            val outPathArg = args[1] as String
+            val maxSizeArg = args[2] as Long
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.importPhoto(uriArg, outPathArg, maxSizeArg))
               } catch (exception: Throwable) {
                 MessagesPigeonUtils.wrapError(exception)
               }
