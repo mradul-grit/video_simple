@@ -22,6 +22,14 @@ class ProviderInfo(BaseModel):
     demo_mode: bool  # True when any analysis provider returns labelled mock output
 
 
+class AuthInfo(BaseModel):
+    """How the app signs users in. Only public values."""
+
+    supabase_url: str | None
+    supabase_publishable_key: str | None
+    dev_login: bool
+
+
 class SystemInfo(BaseModel):
     environment: str
     api_version: str
@@ -30,6 +38,7 @@ class SystemInfo(BaseModel):
     accepted_content_types: list[str]
     media_retention_days: int
     providers: ProviderInfo
+    auth: AuthInfo
 
 
 @router.get("/info", response_model=SystemInfo)
@@ -48,5 +57,10 @@ def system_info() -> SystemInfo:
             visual_search=settings.visual_search_provider,
             image_generation=settings.image_generation_provider,
             demo_mode=demo,
+        ),
+        auth=AuthInfo(
+            supabase_url=settings.supabase_url or None,
+            supabase_publishable_key=settings.supabase_publishable_key or None,
+            dev_login=settings.app_env == "development",
         ),
     )

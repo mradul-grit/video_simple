@@ -13,6 +13,10 @@ def get_transcriber(settings: Any) -> TranscriptionProvider:
     name = settings.transcription_provider
     if name == "mock":
         return DemoTranscriber()
+    if name == "sarvam":
+        from app.ai.sarvam import SarvamTranscriber
+
+        return SarvamTranscriber(settings.sarvam_api_key, settings.sarvam_model)
     if name == "faster_whisper":
         return FasterWhisperTranscriber(
             settings.whisper_model,

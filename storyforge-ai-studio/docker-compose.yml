@@ -33,6 +33,9 @@ services:
     build:
       context: ./backend
     environment:
+      # Supabase Auth: public values only (tokens are checked with the project's public keys).
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
       DATABASE_URL: postgresql+psycopg://storyforge:storyforge_dev_only@postgres:5432/storyforge
       REDIS_URL: redis://redis:6379/0
       LOCAL_STORAGE_ROOT: /app/media_data
@@ -84,6 +87,7 @@ services:
       EDIT_LLM_PROVIDER: ${EDIT_LLM_PROVIDER:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       COMFYUI_BASE_URL: http://host.docker.internal:8188
       # Whisper models live outside the image so rebuilds never re-download them.
       WHISPER_MODEL_DIR: /models/whisper
