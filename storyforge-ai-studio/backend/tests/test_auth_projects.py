@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from fastapi.testclient import TestClient
 
 
@@ -93,7 +95,10 @@ def test_system_info_is_public_and_has_no_secrets(client: TestClient) -> None:
     assert body["providers"]["demo_mode"] is True  # default providers are mock
     assert "video/mp4" in body["accepted_content_types"]
     assert body["max_upload_bytes"] > 0
-    flat = r.text.lower()
+    # The Supabase publishable key is public by design (it ships in the app).
+    assert set(body["auth"]) == {"supabase_url", "supabase_publishable_key", "dev_login"}
+    body["auth"].pop("supabase_publishable_key")
+    flat = json.dumps(body).lower()
     for word in ("secret", "password", "key", "token", "postgresql", "redis://"):
         assert word not in flat, word
 
