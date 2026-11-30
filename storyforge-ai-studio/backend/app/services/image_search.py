@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 OPENVERSE_URL = "https://api.openverse.org/v1/images/"
 CACHE_SECONDS = 24 * 3600
+EMPTY_CACHE_SECONDS = 600  # "nothing found" may change when the search improves
 MIN_SIDE = 480  # smaller pictures look soft at 1080 wide
 _DECODABLE = (".jpg", ".jpeg", ".png", ".webp")  # what Android decodes as a still
 
@@ -159,8 +160,9 @@ def search(query: str, limit: int = 3) -> list[dict[str, Any]]:
             break
         seen = {i["id"] for i in items}
         items += [i for i in _fetch(" ".join(words[n:])) if i["id"] not in seen]
+    ttl = CACHE_SECONDS if items else EMPTY_CACHE_SECONDS
     try:
-        cache.set(key, json.dumps(items), CACHE_SECONDS)
+        cache.set(key, json.dumps(items), ttl)
     except Exception:
-        _fallback.set(key, json.dumps(items), CACHE_SECONDS)
+        _fallback.set(key, json.dumps(items), ttl)
     return items[:limit]
