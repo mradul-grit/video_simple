@@ -73,6 +73,7 @@ internal object PlanComposition {
         val builder = Composition.Builder(sequences)
         val overlays = mutableListOf<TextureOverlay>()
         if (forExport && plan.subtitles.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.subtitles)
+        if (forExport && plan.captions.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.captions)
         if (overlays.isNotEmpty()) {
             // Composition-level effects see output time, which is what the overlays are timed in.
             builder.setEffects(Effects(emptyList<AudioProcessor>(), listOf<Effect>(OverlayEffect(overlays))))

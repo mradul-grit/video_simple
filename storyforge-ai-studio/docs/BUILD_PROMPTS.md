@@ -18,9 +18,9 @@ Rules: `.kiro/steering/build-mode.md`. Architecture: `docs/ARCHITECTURE_V2.md`.
 | B6 | Audio-only analysis API | done | |
 | B7 | Cloud speech-to-text providers + bake-off script | todo | API keys |
 | B8 | Voice clarity + pause detection | todo | |
-| B9 | Project LLM pass | todo | Gemini API key |
+| B9 | Project LLM pass | done; needs a Gemini key to be useful | Gemini API key |
 | B10 | Toggles UI + pace slider | done (light/music render in B13/B14) | |
-| B11 | Subtitles and captions | subtitles done; captions wait for B9 | |
+| B11 | Subtitles and captions | done | |
 | B12 | Image suggestions | todo | Pexels/Pixabay keys |
 | B13 | Light, auto-zoom, reframing | light + zoom + reframe done; face detection next | |
 | B14 | Music | mixing done; catalogue needs tracks | Licensed tracks |

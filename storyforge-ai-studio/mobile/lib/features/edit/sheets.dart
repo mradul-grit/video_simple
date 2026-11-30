@@ -35,6 +35,7 @@ Future<void> showCategorySheet(
           'voice' => _VoiceSheet(st: st, ctl: ctl, scroll: scroll),
           'look' => _LookSheet(st: st, ctl: ctl, scroll: scroll),
           'music' => _MusicSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
+          'captions' when st.ofKind('caption').isNotEmpty => _CaptionsSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
           _ => _ComingSheet(category: category, scroll: scroll),
         };
       },
@@ -153,6 +154,19 @@ class _CutsSheet extends StatelessWidget {
           value: s.cutFillers,
           onChanged: s.cuts ? (v) => ctl.update((s) => s.copyWith(cutFillers: v)) : null,
         ),
+        if (st.ofKind('cut.retake').isNotEmpty)
+          SwitchListTile(
+            title: Text('Repeated takes (${st.ofKind('cut.retake').length})'),
+            subtitle: const Text('Keeps your best take when you said something twice'),
+            value: s.cutRetakes,
+            onChanged: s.cuts ? (v) => ctl.update((s) => s.copyWith(cutRetakes: v)) : null,
+          ),
+        if (st.ofKind('cut.offtopic').isNotEmpty)
+          SwitchListTile(
+            title: Text('Off-topic asides (${st.ofKind('cut.offtopic').length})'),
+            value: s.cutOfftopic,
+            onChanged: s.cuts ? (v) => ctl.update((s) => s.copyWith(cutOfftopic: v)) : null,
+          ),
         const Divider(),
         for (final c in cuts)
           _ItemTile(
@@ -264,6 +278,77 @@ class _SubtitlesSheet extends StatelessWidget {
             leading: SizedBox(width: 44, child: Text(_t(c.start), style: Theme.of(context).textTheme.bodySmall)),
             title: Text(s.subtitleEdits[c.id] ?? c.label),
             trailing: IconButton(icon: const Icon(Icons.edit_outlined, size: 20), onPressed: () => _edit(context, c)),
+          ),
+        const SizedBox(height: SfSpace.lg),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------- Captions
+
+class _CaptionsSheet extends StatelessWidget {
+  const _CaptionsSheet({required this.st, required this.ctl, required this.scroll, required this.onSeek});
+
+  final EditorState st;
+  final EditorController ctl;
+  final ScrollController scroll;
+  final void Function(EditItem) onSeek;
+
+  Future<void> _edit(BuildContext context, EditItem item) async {
+    final c = TextEditingController(text: st.settings.subtitleEdits[item.id] ?? item.label);
+    final text = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Edit caption'),
+        content: TextField(controller: c, autofocus: true, maxLength: 48),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, item.label), child: const Text('Reset')),
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (text == null) return;
+    ctl.update((s) {
+      final edits = {...s.subtitleEdits};
+      if (text.isEmpty || text == item.label) {
+        edits.remove(item.id);
+      } else {
+        edits[item.id] = text;
+      }
+      return s.copyWith(subtitleEdits: edits);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = st.settings;
+    final caps = st.ofKind('caption').toList()..sort((a, b) => a.start.compareTo(b.start));
+    final t = Theme.of(context).textTheme;
+    return ListView(
+      controller: scroll,
+      children: [
+        _Header(
+          title: 'Captions',
+          subtitle: '${caps.length} headlines for your main points',
+          value: s.captions,
+          onChanged: (v) => ctl.update((s) => s.copyWith(captions: v)),
+        ),
+        for (final c in caps)
+          ListTile(
+            dense: true,
+            onTap: () => onSeek(c),
+            leading: SizedBox(width: 44, child: Text(_t(c.start), style: t.bodySmall)),
+            title: Text(s.subtitleEdits[c.id] ?? c.label),
+            subtitle: c.payload['hook'] == true ? const Text('Opening hook') : null,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(icon: const Icon(Icons.edit_outlined, size: 20), onPressed: () => _edit(context, c)),
+                Switch(value: st.isOn(c), onChanged: s.captions ? (_) => ctl.toggleItem(c) : null),
+              ],
+            ),
           ),
         const SizedBox(height: SfSpace.lg),
       ],

@@ -92,11 +92,13 @@ internal class SubtitleOverlay(
         val canvas = Canvas(frame)
         val k = width / 1080f
         val fontSize = (76 * k * s.scale).toFloat()
+        val card = s.style == "boxed" || s.style == "caption"
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = fontSize
-            color = Color.WHITE
+            // Captions: dark text on the brand amber card, like the preview.
+            color = if (s.style == "caption") Color.rgb(26, 14, 6) else Color.WHITE
             typeface = if (s.style == "minimal") semi else this@SubtitleOverlay.typeface
-            if (s.style != "boxed") setShadowLayer(fontSize * 0.12f, 0f, fontSize * 0.04f, Color.argb(217, 0, 0, 0))
+            if (!card) setShadowLayer(fontSize * 0.12f, 0f, fontSize * 0.04f, Color.argb(217, 0, 0, 0))
         }
 
         val text = SpannableStringBuilder()
@@ -123,7 +125,7 @@ internal class SubtitleOverlay(
 
         val left = 60 * k
         val top = (height * s.y - fontSize).toFloat()
-        if (s.style == "boxed") {
+        if (card) {
             var minX = Float.MAX_VALUE
             var maxX = 0f
             for (line in 0 until layout.lineCount) {
@@ -133,7 +135,9 @@ internal class SubtitleOverlay(
             val padX = fontSize * 0.35f
             val padY = fontSize * 0.12f
             val r = fontSize * 0.22f
-            val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(184, 0, 0, 0) }
+            val box = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (s.style == "caption") Color.argb(235, 255, 138, 61) else Color.argb(184, 0, 0, 0)
+            }
             canvas.drawRoundRect(
                 RectF(left + minX - padX, top - padY, left + maxX + padX, top + layout.height + padY),
                 r,

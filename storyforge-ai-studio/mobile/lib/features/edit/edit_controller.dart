@@ -158,7 +158,7 @@ class EditorController extends Notifier<EditorState> {
   void _rebuild({bool? loaded}) {
     final s = _history.current;
     final order = [for (final c in _clips) c.id];
-    final items = allItems(_analysis.results, order, s);
+    final items = allItems(_analysis.results, order, s, ai: _analysis.ai);
     final plan = _clips.isEmpty ? null : _plan(s, items);
     state = EditorState(
       loaded: loaded ?? state.loaded,
@@ -185,9 +185,11 @@ class EditorController extends Notifier<EditorState> {
           start: i.start,
           end: i.end,
           status: itemOn(i, s) ? 'on' : 'off',
-          payload: i.kind == 'subtitle'
-              ? {...i.payload, 'text': s.subtitleEdits[i.id] ?? i.payload['text'], ...subtitleStyle}
-              : i.payload,
+          payload: switch (i.kind) {
+            'subtitle' => {...i.payload, 'text': s.subtitleEdits[i.id] ?? i.payload['text'], ...subtitleStyle},
+            'caption' => {...i.payload, 'text': s.subtitleEdits[i.id] ?? i.payload['text'], 'style': 'caption', 'y': 0.13, 'scale': 0.8},
+            _ => i.payload,
+          },
         ),
     ];
     return buildRenderPlan(

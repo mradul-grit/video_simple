@@ -52,6 +52,26 @@ class ClipJob {
   bool get isDone => status == 'completed' || status == 'failed' || status == 'cancelled' || status == 'expired';
 }
 
+class ProjectAiJob {
+  const ProjectAiJob({required this.id, required this.status, this.message, this.result, this.provenance});
+
+  factory ProjectAiJob.fromJson(Map<String, dynamic> j) => ProjectAiJob(
+    id: j['id'] as String,
+    status: j['status'] as String,
+    message: j['message'] as String?,
+    result: (j['result'] as Map?)?.cast<String, dynamic>(),
+    provenance: (j['provenance'] as Map?)?.cast<String, dynamic>(),
+  );
+
+  final String id;
+  final String status;
+  final String? message;
+  final Map<String, dynamic>? result;
+  final Map<String, dynamic>? provenance;
+
+  bool get isDone => status == 'completed' || status == 'failed' || status == 'cancelled' || status == 'expired';
+}
+
 class ClipJobsApi {
   ClipJobsApi({required this.baseUrl, required this.token, Dio? dio})
     : _dio = dio ?? Dio(BaseOptions(connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 30)));
@@ -127,6 +147,17 @@ class ClipJobsApi {
   Future<void> delete(String id) => _guard(() async {
     await _dio.delete('$_api/$id', options: _auth);
   });
+
+  String get _ai => '$baseUrl${AppConfig.apiPrefix}/project-ai-jobs';
+
+  /// Editorial AI pass over the project's finished clip analyses (ids in clip order).
+  Future<ProjectAiJob> createProjectAi({required String projectId, required List<String> clipJobIds}) => _guard(() async {
+    final r = await _dio.post(_ai, data: {'client_project_id': projectId, 'clip_job_ids': clipJobIds}, options: _auth);
+    return ProjectAiJob.fromJson(_map(r));
+  });
+
+  Future<ProjectAiJob> getProjectAi(String id) =>
+      _guard(() async => ProjectAiJob.fromJson(_map(await _dio.get('$_ai/$id', options: _auth))));
 
   Future<void> download(String signedPath, String toPath) => _guard(() async {
     final tmp = '$toPath.part';

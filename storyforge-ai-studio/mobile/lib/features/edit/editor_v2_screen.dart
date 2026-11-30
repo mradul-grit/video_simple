@@ -44,6 +44,7 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
   Timer? _planTimer;
   String? _sentPlan;
   List<TimedChunk> _chunks = const [];
+  List<TimedChunk> _captions = const [];
 
   @override
   void initState() {
@@ -163,10 +164,13 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
       if (next.plan != null && !identical(prev?.plan, next.plan)) {
         final clipOf = {for (final i in next.items) i.id: i.clipId};
         _chunks = timedChunks(next.plan!, clipOf);
+        _captions = timedChunks(next.plan!, clipOf, kind: 'captions');
       }
     });
     if (_chunks.isEmpty && st.plan != null && st.items.isNotEmpty) {
-      _chunks = timedChunks(st.plan!, {for (final i in st.items) i.id: i.clipId});
+      final clipOf = {for (final i in st.items) i.id: i.clipId};
+      _chunks = timedChunks(st.plan!, clipOf);
+      _captions = timedChunks(st.plan!, clipOf, kind: 'captions');
     }
 
     final duration = st.outputSeconds;
@@ -207,6 +211,7 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
                               if (_texture == null && _previewError == null)
                                 const Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
                               SubtitleOverlay(chunks: _chunks, positionS: _position, settings: st.settings),
+                              if (st.settings.captions) CaptionOverlay(chunks: _captions, positionS: _position),
                               if (!_state.playing && _texture != null)
                                 const Center(child: Icon(Icons.play_circle_fill_rounded, size: 72, color: Colors.white70)),
                               if (_previewError != null)
@@ -247,7 +252,12 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
                 ],
               ),
             ),
-            _StatusLine(st: st, analysis: analysis, onRetry: (id) => ref.read(projectAnalysisProvider(widget.projectId).notifier).retry(id)),
+            _StatusLine(
+              st: st,
+              analysis: analysis,
+              onRetry: (id) => ref.read(projectAnalysisProvider(widget.projectId).notifier).retry(id),
+              onRetryAi: () => ref.read(projectAnalysisProvider(widget.projectId).notifier).retryAi(),
+            ),
             _ChipRow(
               st: st,
               onOpen: (category) => showCategorySheet(
@@ -277,11 +287,12 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
 }
 
 class _StatusLine extends StatelessWidget {
-  const _StatusLine({required this.st, required this.analysis, required this.onRetry});
+  const _StatusLine({required this.st, required this.analysis, required this.onRetry, required this.onRetryAi});
 
   final EditorState st;
   final ProjectAnalysisState analysis;
   final void Function(String clipId) onRetry;
+  final VoidCallback onRetryAi;
 
   @override
   Widget build(BuildContext context) {
@@ -328,6 +339,39 @@ class _StatusLine extends StatelessWidget {
         ),
       );
     }
+    if (analysis.ai == AiPhase.running) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg, vertical: SfSpace.xs),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Finding retakes and writing captions\u2026', style: t.bodySmall),
+            const SizedBox(height: 4),
+            LinearProgressIndicator(borderRadius: BorderRadius.circular(2)),
+          ],
+        ),
+      );
+    }
+    if (analysis.ai == AiPhase.failed) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+        child: Row(
+          children: [
+            const Icon(Icons.auto_awesome_outlined, color: SfColors.warning, size: 18),
+            const SizedBox(width: SfSpace.sm),
+            Expanded(
+              child: Text(
+                'AI suggestions: ${analysis.aiError ?? 'not available'}',
+                style: t.bodySmall,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            TextButton(onPressed: onRetryAi, child: const Text('Retry')),
+          ],
+        ),
+      );
+    }
     final removed = st.cutSeconds;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg, vertical: SfSpace.xs),
@@ -355,7 +399,7 @@ class _ChipRow extends StatelessWidget {
       ('voice', Icons.graphic_eq_rounded, 'Voice', s.voice != VoiceMode.off),
       ('look', Icons.wb_sunny_outlined, 'Look', s.light != LightPreset.off || s.autoZoom),
       ('music', Icons.music_note_outlined, 'Music', s.music && s.musicTrack != null),
-      ('captions', Icons.title_rounded, 'Captions', false),
+      ('captions', Icons.title_rounded, 'Captions', s.captions && st.ofKind('caption').isNotEmpty),
       ('images', Icons.image_outlined, 'Images', false),
     ];
     return SizedBox(

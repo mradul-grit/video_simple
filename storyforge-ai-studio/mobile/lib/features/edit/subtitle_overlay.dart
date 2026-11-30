@@ -5,8 +5,10 @@ import 'edit_settings.dart';
 
 /// One subtitle chunk on the output timeline, with each word's output time for the highlight.
 class TimedChunk {
-  const TimedChunk(this.start, this.end, this.text, this.words);
+  const TimedChunk(this.start, this.end, this.text, this.words, {this.hook = false});
 
+  /// A caption that opens the video.
+  final bool hook;
   final double start;
   final double end;
   final String text;
@@ -24,9 +26,10 @@ double? outputTimeFor(RenderPlan plan, String clipId, double t) {
 }
 
 /// Subtitle chunks as they play in the output, from the plan's subtitle overlays.
-List<TimedChunk> timedChunks(RenderPlan plan, Map<String, String> clipOfItem) {
+/// [kind] is the overlay list in the plan: subtitles or captions.
+List<TimedChunk> timedChunks(RenderPlan plan, Map<String, String> clipOfItem, {String kind = 'subtitles'}) {
   final out = <TimedChunk>[];
-  final overlays = ((plan.json['overlays'] as Map?)?['subtitles'] as List?) ?? const [];
+  final overlays = ((plan.json['overlays'] as Map?)?[kind] as List?) ?? const [];
   for (final o in overlays) {
     final m = (o as Map).cast<String, Object?>();
     final p = (m['payload'] as Map).cast<String, Object?>();
@@ -40,7 +43,15 @@ List<TimedChunk> timedChunks(RenderPlan plan, Map<String, String> clipOfItem) {
         if (s != null && e != null) words.add((wm['t']! as String, s, e));
       }
     }
-    out.add(TimedChunk((m['start']! as num).toDouble(), (m['end']! as num).toDouble(), p['text'] as String? ?? '', words));
+    out.add(
+      TimedChunk(
+        (m['start']! as num).toDouble(),
+        (m['end']! as num).toDouble(),
+        p['text'] as String? ?? '',
+        words,
+        hook: p['hook'] == true,
+      ),
+    );
   }
   return out;
 }
@@ -133,6 +144,64 @@ class _Chunk extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(color: Colors.black.withValues(alpha: .72), borderRadius: BorderRadius.circular(fontSize * .22)),
       child: Padding(padding: EdgeInsets.symmetric(horizontal: fontSize * .35, vertical: fontSize * .12), child: text),
+    );
+  }
+}
+
+/// The active key-point caption, as a headline card near the top (same look as the export).
+class CaptionOverlay extends StatelessWidget {
+  const CaptionOverlay({super.key, required this.chunks, required this.positionS});
+
+  final List<TimedChunk> chunks;
+  final double positionS;
+
+  @override
+  Widget build(BuildContext context) {
+    TimedChunk? active;
+    for (final c in chunks) {
+      if (positionS >= c.start && positionS < c.end) {
+        active = c;
+        break;
+      }
+    }
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (active == null) return const SizedBox.expand();
+        final k = box.maxWidth / 1080;
+        final fontSize = 76 * k * 0.8;
+        return Stack(
+          children: [
+            Positioned(
+              left: 60 * k,
+              right: 60 * k,
+              top: box.maxHeight * 0.13 - fontSize,
+              child: Center(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xEBFF8A3D),
+                    borderRadius: BorderRadius.circular(fontSize * .22),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: fontSize * .35, vertical: fontSize * .12),
+                    child: Text(
+                      active.text,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: fontSize,
+                        height: 1.15,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF1A0E06),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

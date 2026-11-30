@@ -47,6 +47,7 @@ internal data class Plan(
     val voice: Map<String, VoiceSource>,
     val fadeMs: Int,
     val subtitles: List<PlanSubtitle> = emptyList(),
+    val captions: List<PlanSubtitle> = emptyList(),
     /** (preset, strength) or null when the light is off. */
     val light: Pair<String, Double>? = null,
     val music: PlanMusic? = null,
@@ -113,7 +114,7 @@ internal object PlanParser {
                     VoiceSource(if (v.getString("kind") == "file" && !v.isNull("path")) v.getString("path") else null)
                 }
             }
-            val subtitles = root.optJSONObject("overlays")?.optJSONArray("subtitles")?.let { arr ->
+            fun overlays(kind: String) = root.optJSONObject("overlays")?.optJSONArray(kind)?.let { arr ->
                 (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->
                     val p = o.getJSONObject("payload")
                     val words = p.optJSONArray("out_words")?.let { w ->
@@ -126,12 +127,14 @@ internal object PlanParser {
                         endUs = us(o.getDouble("end")),
                         text = p.optString("text", ""),
                         words = words,
-                        style = p.optString("style", "highlight"),
-                        y = p.optDouble("y", 0.72),
-                        scale = p.optDouble("scale", 1.0),
+                        style = p.optString("style", if (kind == "captions") "caption" else "highlight"),
+                        y = p.optDouble("y", if (kind == "captions") 0.13 else 0.72),
+                        scale = p.optDouble("scale", if (kind == "captions") 0.8 else 1.0),
                     )
                 }
             } ?: emptyList()
+            val subtitles = overlays("subtitles")
+            val captions = overlays("captions")
             return Plan(
                 width = out.getInt("width"),
                 height = out.getInt("height"),
@@ -142,6 +145,7 @@ internal object PlanParser {
                 voice = voiceSources,
                 fadeMs = voice.getInt("fade_ms"),
                 subtitles = subtitles,
+                captions = captions,
                 light = root.optJSONObject("light")?.let { it.getString("preset") to it.getDouble("strength") },
                 music = root.optJSONObject("music")?.let { m ->
                     val sp = m.getJSONArray("speech")

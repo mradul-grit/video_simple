@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../analysis/analysis_runner.dart' show ProjectAi;
 import '../analysis/clip_result.dart';
 import 'edit_settings.dart';
 
@@ -39,7 +40,10 @@ bool itemOn(EditItem item, EditSettings s) {
   final category = switch (item.kind) {
     'cut.silence' => s.cuts && s.cutSilence,
     'cut.filler' => s.cuts && s.cutFillers,
+    'cut.retake' => s.cuts && s.cutRetakes,
+    'cut.offtopic' => s.cuts && s.cutOfftopic,
     'subtitle' => s.subtitles,
+    'caption' => s.captions,
     _ => false,
   };
   final o = s.overrides[item.id];
@@ -49,8 +53,9 @@ bool itemOn(EditItem item, EditSettings s) {
 
 /// The master switch an item belongs to (overrides never beat a switched-off category).
 bool categoryOn(String kind, EditSettings s) => switch (kind) {
-  'cut.silence' || 'cut.filler' => s.cuts,
+  'cut.silence' || 'cut.filler' || 'cut.retake' || 'cut.offtopic' => s.cuts,
   'subtitle' => s.subtitles,
+  'caption' => s.captions,
   _ => false,
 };
 
@@ -148,12 +153,51 @@ List<EditItem> subtitleChunks(String clipId, ClipResult r, {int maxWords = 3, in
   return out;
 }
 
+/// Retakes, off-topic runs and captions from the project AI pass.
+List<EditItem> aiItems(ProjectAi ai, Set<String> clipIds) {
+  double d(Object? v) => (v as num).toDouble();
+  final out = <EditItem>[];
+  for (final c in ai.cuts) {
+    final clip = c['clip_id'] as String?;
+    if (clip == null || !clipIds.contains(clip)) continue;
+    out.add(
+      EditItem(
+        id: '${c['kind']}:$clip:${d(c['start']).toStringAsFixed(2)}',
+        kind: c['kind'] as String,
+        clipId: clip,
+        start: d(c['start']),
+        end: d(c['end']),
+        label: c['reason'] as String? ?? 'Suggested cut',
+      ),
+    );
+  }
+  for (final c in ai.captions) {
+    final clip = c['clip_id'] as String?;
+    if (clip == null || !clipIds.contains(clip)) continue;
+    final start = d(c['start']), end = d(c['end']);
+    out.add(
+      EditItem(
+        id: 'caption:$clip:${start.toStringAsFixed(2)}',
+        kind: 'caption',
+        clipId: clip,
+        start: start,
+        // A headline stays up for its point, but never longer than 6 s.
+        end: math.min(end, start + 6),
+        label: c['text'] as String,
+        payload: {'text': c['text'], 'hook': c['hook'] == true},
+      ),
+    );
+  }
+  return out;
+}
+
 /// Every item for a project, in clip order.
-List<EditItem> allItems(Map<String, ClipResult> results, List<String> clipOrder, EditSettings s) => [
+List<EditItem> allItems(Map<String, ClipResult> results, List<String> clipOrder, EditSettings s, {ProjectAi? ai}) => [
   for (final id in clipOrder)
     if (results[id] != null) ...[
       ...silenceCuts(id, results[id]!, s.pace),
       ...fillerCuts(id, results[id]!),
       ...subtitleChunks(id, results[id]!),
     ],
+  if (ai != null) ...aiItems(ai, clipOrder.toSet()),
 ];
