@@ -130,6 +130,13 @@ class SessionController extends AsyncNotifier<String?> {
     state = AsyncData(token);
   }
 
+  /// Deletes everything this account has on the server, then signs out. Throws (still signed
+  /// in) when the server refuses, so the user can read why and try again.
+  Future<void> deleteAccount() async {
+    await ref.read(apiProvider).deleteAccount();
+    await signOut();
+  }
+
   Future<void> signOut() async {
     final wasCloud = _cloud;
     _cloud = false;

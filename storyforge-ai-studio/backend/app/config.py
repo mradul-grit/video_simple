@@ -73,9 +73,11 @@ class Settings(BaseSettings):
     sarvam_api_key: str = ""
     sarvam_model: str = "saaras:v4"
     # Supabase Auth (real accounts). The URL is enough to verify tokens; the publishable key is
-    # public and handed to the app. The secret key is never needed here.
+    # public and handed to the app. The secret key is used for one thing only: removing the
+    # sign-in account when a user deletes their account (Auth admin API).
     supabase_url: str = ""
     supabase_publishable_key: str = ""
+    supabase_secret_key: str = ""
 
     visual_search_provider: str = "openverse"
     image_generation_provider: str = "disabled"

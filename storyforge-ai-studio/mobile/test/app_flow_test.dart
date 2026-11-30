@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storyforge_mobile/features/analysis/audio_consent.dart';
+import 'package:storyforge_mobile/core/api_client.dart';
 import 'package:storyforge_mobile/core/cloud_auth.dart';
 import 'package:storyforge_mobile/core/models.dart';
 import 'package:storyforge_mobile/features/projects/project_screen.dart';
@@ -122,6 +123,37 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Too many sign-in emails were sent.'), findsOneWidget);
       expect(find.text('Check your email'), findsNothing);
+    });
+
+    testWidgets('delete my account: cancel keeps it, confirm deletes and signs out', (tester) async {
+      final cloud = FakeCloudAuth(token: 'saved', email: 'a@b.co');
+      final api = FakeApi(info: fakeSystemInfo(cloud: fakeCloudConfig));
+      await pumpApp(tester, api: api, cloud: cloud);
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('delete-account')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(api.accountDeletes, 0);
+
+      api.deleteAccountError = ApiException('Account deletion is not set up on this server yet. Nothing was deleted.');
+      await tester.tap(find.byKey(const Key('delete-account')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete account'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Nothing was deleted'), findsOneWidget);
+      expect(find.text('Signed in as a@b.co.'), findsOneWidget, reason: 'still signed in');
+
+      api.deleteAccountError = null;
+      await tester.tap(find.byKey(const Key('delete-account')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete account'));
+      await tester.pumpAndSettle();
+      expect(api.accountDeletes, 1);
+      expect(cloud.signOuts, 1);
+      expect(find.text('Email me a sign-in link'), findsOneWidget);
     });
 
     testWidgets('development servers still offer the test account', (tester) async {

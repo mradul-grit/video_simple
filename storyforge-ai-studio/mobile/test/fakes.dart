@@ -116,6 +116,14 @@ class FakeApi implements StoryForgeApi {
 
   @override
   Future<String> devLogin(String email) async => 'token-for-$email';
+  int accountDeletes = 0;
+  ApiException? deleteAccountError;
+  @override
+  Future<void> deleteAccount() async {
+    if (deleteAccountError != null) throw deleteAccountError!;
+    accountDeletes++;
+    projects.clear();
+  }
 
   @override
   Future<List<Project>> listProjects() async => List.of(projects);

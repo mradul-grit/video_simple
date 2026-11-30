@@ -32,6 +32,7 @@ LIMITS: dict[str, tuple[int, int]] = {
     "renders:enqueue": (10, 60),
     "jobs:retry": (10, 60),
     "clips:create": (60, 60),  # one per clip; a project has up to 10
+    "account:delete": (3, 60),
 }
 
 
