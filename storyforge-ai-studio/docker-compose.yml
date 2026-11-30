@@ -84,6 +84,7 @@ services:
       EDIT_LLM_PROVIDER: ${EDIT_LLM_PROVIDER:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       COMFYUI_BASE_URL: http://host.docker.internal:8188
       # Whisper models live outside the image so rebuilds never re-download them.
       WHISPER_MODEL_DIR: /models/whisper

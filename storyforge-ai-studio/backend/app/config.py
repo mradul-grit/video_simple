@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     edit_llm_provider: str = ""  # gemini | ollama | mock
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    # Cloud speech-to-text for Indian languages (TRANSCRIPTION_PROVIDER=sarvam).
+    sarvam_api_key: str = ""
+    sarvam_model: str = "saaras:v4"
 
     visual_search_provider: str = "openverse"
     image_generation_provider: str = "disabled"

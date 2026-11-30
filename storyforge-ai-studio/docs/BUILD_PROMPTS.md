@@ -16,9 +16,9 @@ Rules: `.kiro/steering/build-mode.md`. Architecture: `docs/ARCHITECTURE_V2.md`.
 | B4 | On-device preview and export | done | |
 | B5 | Save to gallery and share | done (phone not verified) | |
 | B6 | Audio-only analysis API | done | |
-| B7 | Cloud speech-to-text providers + bake-off script | todo | API keys |
+| B7 | Cloud speech-to-text providers + bake-off script | Sarvam done and live | |
 | B8 | Voice clarity + pause detection | todo | |
-| B9 | Project LLM pass | done; needs a Gemini key to be useful | Gemini API key |
+| B9 | Project LLM pass | done, Gemini live | |
 | B10 | Toggles UI + pace slider | done (light/music render in B13/B14) | |
 | B11 | Subtitles and captions | done | |
 | B12 | Image suggestions | todo | Pexels/Pixabay keys |
