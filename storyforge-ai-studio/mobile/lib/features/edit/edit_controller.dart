@@ -12,6 +12,7 @@ import '../projects/clip_importer.dart';
 import '../editor/render_plan.dart';
 import 'clip_stats.dart';
 import 'edit_settings.dart';
+import 'image_library.dart';
 import 'suggestions.dart';
 
 /// Everything the editor screen draws.
@@ -72,6 +73,7 @@ class EditorController extends Notifier<EditorState> {
   List<ClipRow> _clips = const [];
   final Map<String, ClipStats> _stats = {};
   final Map<String, ({double x, double y})> _faces = {};
+  ImageLibraryState _images = const ImageLibraryState();
   Timer? _save;
   late AppDatabase _db;
 
@@ -98,6 +100,10 @@ class EditorController extends Notifier<EditorState> {
         _analysis = a;
         _rebuild();
       }
+    });
+    ref.listen(imageLibraryProvider(projectId), (_, next) {
+      _images = next;
+      _rebuild();
     });
     unawaited(_load());
     return EditorState.empty;
@@ -172,10 +178,30 @@ class EditorController extends Notifier<EditorState> {
       cleanVoice: _analysis.cleanVoice,
       studioVoice: _analysis.studioVoice,
     );
+    if (s.images) Future.microtask(() => _syncImages(s, items));
+  }
+
+  /// With pictures on: find candidates for every moment and fetch the chosen (or first) one.
+  void _syncImages(EditSettings s, List<EditItem> items) {
+    if (!ref.mounted) return;
+    final moments = [
+      for (final i in items)
+        if (i.kind == 'image') i,
+    ];
+    if (moments.isEmpty) return;
+    final lib = ref.read(imageLibraryProvider(projectId).notifier);
+    unawaited(lib.ensureCandidates(moments));
+    for (final m in moments) {
+      final pick = s.imagePicks[m.id];
+      if (!itemOn(m, s) || pick?.ownPath != null) continue;
+      final c = _images.candidateFor(m.id, pick);
+      if (c != null) unawaited(lib.download(c));
+    }
   }
 
   RenderPlan _plan(EditSettings s, List<EditItem> items) {
     final subtitleStyle = {'style': s.subtitleStyle.name, 'y': s.subtitleY, 'scale': s.subtitleScale};
+    ImageLayout layoutOf(EditItem i) => s.imagePicks[i.id]?.layout ?? ImageLayout.full;
     final suggestions = [
       for (final i in items)
         PlanSuggestion(
@@ -183,11 +209,20 @@ class EditorController extends Notifier<EditorState> {
           kind: i.kind,
           clipId: i.clipId,
           start: i.start,
-          end: i.end,
-          status: itemOn(i, s) ? 'on' : 'off',
+          end: i.kind == 'image' ? imageEnd(i, layoutOf(i)) : i.end,
+          // A picture that is not on the phone yet is left out until it arrives.
+          status:
+              itemOn(i, s) && (i.kind != 'image' || _images.fileFor(i.id, s.imagePicks[i.id]) != null) ? 'on' : 'off',
           payload: switch (i.kind) {
             'subtitle' => {...i.payload, 'text': s.subtitleEdits[i.id] ?? i.payload['text'], ...subtitleStyle},
-            'caption' => {...i.payload, 'text': s.subtitleEdits[i.id] ?? i.payload['text'], 'style': 'caption', 'y': 0.13, 'scale': 0.8},
+            'caption' => {
+              ...i.payload,
+              'text': s.subtitleEdits[i.id] ?? i.payload['text'],
+              'style': 'caption',
+              'y': 0.13,
+              'scale': 0.8,
+            },
+            'image' => {...i.payload, 'path': _images.fileFor(i.id, s.imagePicks[i.id]), 'layout': layoutOf(i).name},
             _ => i.payload,
           },
         ),

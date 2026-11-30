@@ -72,6 +72,9 @@ internal object PlanComposition {
         plan.music?.let { music -> musicSequence(context, music, plan.durationMs / 1000.0)?.let { sequences += it } }
         val builder = Composition.Builder(sequences)
         val overlays = mutableListOf<TextureOverlay>()
+        // Pictures first, so subtitles and captions stay readable on top of them. Shown in the
+        // preview too: the zoom and fades are part of the look.
+        if (plan.images.isNotEmpty()) overlays += ImageOverlay(plan.width, plan.height, plan.images)
         if (forExport && plan.subtitles.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.subtitles)
         if (forExport && plan.captions.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.captions)
         if (overlays.isNotEmpty()) {

@@ -424,7 +424,7 @@ class _ChipRow extends StatelessWidget {
       ('look', Icons.wb_sunny_outlined, 'Look', s.light != LightPreset.off || s.autoZoom),
       ('music', Icons.music_note_outlined, 'Music', s.music && s.musicTrack != null),
       ('captions', Icons.title_rounded, 'Captions', s.captions && st.ofKind('caption').isNotEmpty),
-      ('images', Icons.image_outlined, 'Images', false),
+      ('images', Icons.image_outlined, 'Images', s.images && st.ofKind('image').isNotEmpty),
     ];
     return SizedBox(
       height: 76,
