@@ -17,11 +17,13 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import update
 
 from app.api.deps import CurrentUser, DbSession
 from app.api.ratelimit import per_user
 from app.config import settings
 from app.db.models import CLIP_JOB_ACTIVE, ClipJob, ClipJobStatus
+from app.services.quota import enforce
 
 router = APIRouter(prefix="/analysis-jobs", tags=["clip analysis"])
 
@@ -64,6 +66,7 @@ RETRYABLE_CODES = {
     "AI_FAILED",
     "AI_INVALID_OUTPUT",
     "VOICE_FAILED",
+    "ANALYSIS_TIMEOUT",
 }
 
 
@@ -113,6 +116,15 @@ def create_clip_job(body: ClipJobCreate, current_user: CurrentUser, db: DbSessio
 
     if body.duration_seconds > settings.max_video_duration_seconds:
         raise HTTPException(413, "Clips can be up to 15 minutes long.")
+    enforce(
+        db,
+        ClipJob,
+        current_user.id,
+        active_statuses=(ClipJobStatus.uploaded, *CLIP_JOB_ACTIVE),
+        max_active=settings.max_active_clip_jobs,
+        max_per_day=settings.max_clip_jobs_per_day,
+        what="clip analyses",
+    )
     job = ClipJob(
         owner_id=current_user.id,
         client_project_id=body.client_project_id,
@@ -141,8 +153,15 @@ def start_clip_job(job_id: str, current_user: CurrentUser, db: DbSession) -> Cli
         raise HTTPException(409, "This analysis failed. Start a new one for the clip.")
     if job.status != ClipJobStatus.uploaded:
         raise HTTPException(409, "Upload the audio first.")
-    job.status, job.stage, job.progress = ClipJobStatus.queued, "queued", 0
+    claimed = db.execute(
+        update(ClipJob)
+        .where(ClipJob.id == job.id, ClipJob.status == ClipJobStatus.uploaded)
+        .values(status=ClipJobStatus.queued, stage="queued", progress=0)
+    ).rowcount
     db.commit()
+    if claimed != 1:  # a second tap or retry started it first: do not queue it twice
+        db.refresh(job)
+        return _out(job)
     try:
         from app.workers.clip_tasks import run_clip_analysis
 

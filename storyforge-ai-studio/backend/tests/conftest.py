@@ -8,6 +8,9 @@ ffmpeg/ffprobe). Nothing here needs Postgres, Redis or network access.
 from __future__ import annotations
 
 import os
+
+os.environ.setdefault("APP_ENV", "development")  # before app.config is imported
+
 import shutil
 import subprocess
 import uuid

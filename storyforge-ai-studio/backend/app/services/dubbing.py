@@ -81,7 +81,7 @@ def slots(items: list[Sentence], clip_duration: float) -> dict[int, tuple[float,
 
 def _pcm(wav_bytes: bytes, tempo: float = 1.0) -> array:
     """Mono 16-bit samples at RATE, optionally sped up without changing the pitch."""
-    cmd = ["ffmpeg", "-v", "error", "-i", "pipe:0"]
+    cmd = ["ffmpeg", "-v", "error", "-protocol_whitelist", "pipe", "-i", "pipe:0"]
     if abs(tempo - 1) > 0.005:
         cmd += ["-af", f"atempo={tempo:.4f}"]
     cmd += ["-ac", "1", "-ar", str(RATE), "-f", "s16le", "pipe:1"]

@@ -13,6 +13,7 @@ GET  /health      -> model, device, languages
 from __future__ import annotations
 
 import hashlib
+import hmac
 import io
 import logging
 import os
@@ -52,8 +53,8 @@ app = FastAPI(title="StoryForge GPU", docs_url=None, redoc_url=None)
 
 def _auth(authorization: Annotated[str | None, Header()] = None) -> None:
     if not TOKEN:
-        raise HTTPException(503, "DUB_GPU_TOKEN is not set on the GPU service")
-    if authorization != f"Bearer {TOKEN}":
+        raise HTTPException(403, "DUB_GPU_TOKEN is not set on the GPU service")
+    if not hmac.compare_digest(authorization or "", f"Bearer {TOKEN}"):
         raise HTTPException(401, "Bad token")
 
 

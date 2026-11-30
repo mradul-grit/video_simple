@@ -25,6 +25,7 @@ from typing import Any, Protocol
 import httpx
 
 from app.ai.base import ProviderError, ProviderInfo
+from app.ai.retry import backoff_delay, retry_after_seconds
 from app.ai.story import copied, grounding
 
 logger = logging.getLogger(__name__)
@@ -166,7 +167,7 @@ class GeminiEditBrain:
                 "responseSchema": SCHEMA,
             },
         }
-        for attempt in range(2):
+        for attempt in range(5):
             try:
                 r = httpx.post(
                     url, json=body, headers={"x-goog-api-key": self._key}, timeout=self._timeout
@@ -184,8 +185,8 @@ class GeminiEditBrain:
                     "gemini", "AI_NOT_CONFIGURED", "The Gemini API key was refused."
                 )
             if r.status_code == 429 or r.status_code >= 500:
-                if attempt == 0:
-                    time.sleep(2)
+                if attempt < 4:
+                    time.sleep(backoff_delay(attempt, hint=retry_after_seconds(r.headers)))
                     continue
                 raise ProviderError(
                     "gemini", "AI_UNAVAILABLE", "The AI service is busy. Try again shortly."

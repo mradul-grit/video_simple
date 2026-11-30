@@ -18,6 +18,7 @@ from typing import Any, Protocol
 import httpx
 
 from app.ai.base import ProviderError, ProviderInfo
+from app.ai.retry import RETRY_STATUSES, backoff_delay, retry_after_seconds
 
 # Target languages the voice model speaks (a subset of Chatterbox Multilingual's 23), with a
 # typical speaking rate in characters per second, used as the translation's length budget.
@@ -157,7 +158,7 @@ class GeminiTranslator:
                 "responseSchema": SCHEMA,
             },
         }
-        for attempt in range(2):
+        for attempt in range(5):
             try:
                 r = httpx.post(
                     url, json=body, headers={"x-goog-api-key": self._key}, timeout=self._timeout
@@ -173,8 +174,8 @@ class GeminiTranslator:
                     "gemini", "AI_NOT_CONFIGURED", "The Gemini API key was refused."
                 )
             if r.status_code == 429 or r.status_code >= 500:
-                if attempt == 0:
-                    time.sleep(2)
+                if attempt < 4:
+                    time.sleep(backoff_delay(attempt, hint=retry_after_seconds(r.headers)))
                     continue
                 raise ProviderError(
                     "gemini", "AI_UNAVAILABLE", "Translation is busy. Try again shortly."
@@ -221,7 +222,10 @@ class GpuServiceVoice:
 
     def speak(self, text: str, language: str, reference: Path) -> bytes:
         ref = reference.read_bytes()
-        for attempt in range(2):
+        last: ProviderError | None = None
+        # A serverless GPU may need minutes to start and load the model: keep trying with growing
+        # waits (about 5 minutes in all) before giving up on a line.
+        for attempt in range(7):
             try:
                 r = httpx.post(
                     f"{self._url}/v1/tts",
@@ -234,26 +238,31 @@ class GpuServiceVoice:
                 raise ProviderError(
                     "dub_gpu", "AI_TIMEOUT", "The voice service took too long."
                 ) from exc
-            except httpx.HTTPError as exc:
-                if attempt == 0:
-                    time.sleep(3)  # serverless cold start
-                    continue
-                raise ProviderError(
+            except httpx.HTTPError:
+                last = ProviderError(
                     "dub_gpu", "AI_UNAVAILABLE", "The voice service is not reachable."
-                ) from exc
-            if r.status_code in (401, 403, 503):
+                )
+                time.sleep(backoff_delay(attempt, base=4.0, cap=60.0))
+                continue
+            if r.status_code in (401, 403):
                 raise ProviderError(
                     "dub_gpu", "AI_NOT_CONFIGURED", "The voice service refused the request."
                 )
-            if r.status_code >= 500 and attempt == 0:
-                time.sleep(3)
+            if r.status_code in RETRY_STATUSES:
+                last = ProviderError(
+                    "dub_gpu", "AI_UNAVAILABLE", "The voice service is busy or starting."
+                )
+                hint = retry_after_seconds(r.headers)
+                time.sleep(backoff_delay(attempt, base=4.0, cap=60.0, hint=hint))
                 continue
             if r.status_code != 200 or not r.content.startswith(b"RIFF"):
                 raise ProviderError(
                     "dub_gpu", "AI_FAILED", f"The voice service failed ({r.status_code})."
                 )
             return r.content
-        raise ProviderError("dub_gpu", "AI_UNAVAILABLE", "The voice service is not reachable.")
+        raise last or ProviderError(
+            "dub_gpu", "AI_UNAVAILABLE", "The voice service is not reachable."
+        )
 
 
 class DemoVoice:

@@ -30,9 +30,11 @@ services:
       retries: 10
 
   api:
+    user: "0:0" # development: existing volumes are root-owned; docker-compose.prod.yml runs non-root
     build:
       context: ./backend
     environment:
+      APP_ENV: ${APP_ENV:-development}  # this file is for development; see docker-compose.prod.yml
       # Supabase Auth: public values only (tokens are checked with the project's public keys).
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
@@ -69,11 +71,13 @@ services:
     command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
 
   worker:
+    user: "0:0"
     build:
       context: ./backend
       args:
         EXTRAS: dev,ai
     environment:
+      APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: postgresql+psycopg://storyforge:storyforge_dev_only@postgres:5432/storyforge
       REDIS_URL: redis://redis:6379/0
       LOCAL_STORAGE_ROOT: /app/media_data
@@ -108,18 +112,33 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    # -Q: default queue plus the clip-analysis queue. -B: hourly purge of expired clip audio.
-    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=1", "-Q", "celery,clips", "-B"]
+    # Default queue only (media validation, legacy renders, maintenance). Clip analysis, project AI
+    # and voice checks have their own worker below; dubbing has `dub-worker`; `beat` schedules.
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=1", "-Q", "celery", "-n", "default@%h"]
+    restart: unless-stopped
+  # Clip analysis, the editorial AI pass and voice checks: the user is waiting on these, so they
+  # get their own worker (two at a time; raise --concurrency with RAM: each Whisper job uses ~1 GB).
+  clips-worker:
+    extends:
+      service: worker
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=2", "-Q", "clips,voice", "-n", "clips@%h"]
+  # The scheduler: one process only (it enqueues the reaper, the purge and the heartbeat).
+  beat:
+    extends:
+      service: worker
+    command: ["celery", "-A", "app.workers.celery_app", "beat", "--loglevel=INFO", "-s", "/tmp/celerybeat-schedule"]
 
   # Dubbing (docs/DUBBING.md): `docker compose --profile dub up -d gpu dub-worker`.
   # Its own worker, so minutes of speech generation never hold up clip analysis.
   dub-worker:
     profiles: ["dub"]
+    user: "0:0"
     build:
       context: ./backend
       args:
         EXTRAS: dev,ai
     environment:
+      APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: postgresql+psycopg://storyforge:storyforge_dev_only@postgres:5432/storyforge
       REDIS_URL: redis://redis:6379/0
       LOCAL_STORAGE_ROOT: /app/media_data
@@ -147,6 +166,7 @@ services:
       redis:
         condition: service_healthy
     command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=1", "-Q", "dub", "-n", "dub@%h"]
+    restart: unless-stopped
   # Voice model service (Chatterbox Multilingual, MIT). CPU build for development; production
   # runs the same image on a GPU (see gpu/Dockerfile). Not published on the host.
   gpu:

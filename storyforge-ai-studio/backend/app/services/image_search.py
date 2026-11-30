@@ -20,7 +20,9 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 OPENVERSE_URL = "https://api.openverse.org/v1/images/"
-CACHE_SECONDS = 24 * 3600
+CACHE_SECONDS = 7 * 24 * 3600  # pictures for a phrase do not change from day to day
+COOLDOWN_SECONDS = 600  # after Openverse says 429, leave it alone for a while
+COOLDOWN_KEY = "img:ov:cooldown"
 EMPTY_CACHE_SECONDS = 600  # "nothing found" may change when the search improves
 MIN_SIDE = 480  # smaller pictures look soft at 1080 wide
 _DECODABLE = (".jpg", ".jpeg", ".png", ".webp")  # what Android decodes as a still
@@ -118,6 +120,26 @@ def _shape(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _cool_down() -> None:
+    """Remember (for every worker) that Openverse refused us, so users do not keep hitting it."""
+    for cache in (_get_cache(), _fallback):
+        try:
+            cache.set(COOLDOWN_KEY, "1", COOLDOWN_SECONDS)
+            return
+        except Exception:
+            continue
+
+
+def _cooling_down() -> bool:
+    for cache in (_get_cache(), _fallback):
+        try:
+            if cache.get(COOLDOWN_KEY) is not None:
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def _fetch(query: str) -> list[dict[str, Any]]:
     try:
         r = httpx.get(
@@ -130,6 +152,7 @@ def _fetch(query: str) -> list[dict[str, Any]]:
         logger.warning("openverse unreachable: %s", exc)
         raise ImageSearchUnavailable("Image search is not reachable right now.") from exc
     if r.status_code == 429:
+        _cool_down()
         raise ImageSearchUnavailable("Image search is busy. Try again in a minute.")
     if r.status_code >= 400:
         logger.warning("openverse error %s: %s", r.status_code, r.text[:200])
@@ -151,6 +174,8 @@ def search(query: str, limit: int = 3) -> list[dict[str, Any]]:
         cache, hit = _fallback, _fallback.get(key)
     if hit is not None:
         return json.loads(hit)[:limit]
+    if _cooling_down():
+        raise ImageSearchUnavailable("Image search is busy. Try again in a few minutes.")
     items = _fetch(q)
     # Very specific queries ("patna railway station") often find nothing: widen by dropping
     # leading words ("railway station", then "station") until there are enough pictures.
@@ -159,7 +184,13 @@ def search(query: str, limit: int = 3) -> list[dict[str, Any]]:
         if len(items) >= limit:
             break
         seen = {i["id"] for i in items}
-        items += [i for i in _fetch(" ".join(words[n:])) if i["id"] not in seen]
+        try:
+            wider = _fetch(" ".join(words[n:]))
+        except ImageSearchUnavailable:
+            if items:
+                break  # keep what was found instead of losing it
+            raise
+        items += [i for i in wider if i["id"] not in seen]
     ttl = CACHE_SECONDS if items else EMPTY_CACHE_SECONDS
     try:
         cache.set(key, json.dumps(items), ttl)

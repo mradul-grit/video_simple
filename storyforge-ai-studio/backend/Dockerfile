@@ -18,5 +18,9 @@ COPY app ./app
 ARG EXTRAS=dev
 RUN pip install --upgrade pip && pip install -e ".[${EXTRAS}]"
 
+RUN useradd --create-home --uid 10001 storyforge \
+    && mkdir -p /app/media_data \
+    && chown -R storyforge /app/media_data
+USER storyforge
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--proxy-headers"]

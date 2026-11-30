@@ -1,17 +1,19 @@
 """Dubbing (docs/DUBBING.md).
 
 verify_voice: the uploaded consent recording -> transcribed and checked against the consent
-sentence -> prepared voice sample. The raw upload is deleted whatever happens.
+sentence -> prepared voice sample. The raw upload is deleted whatever happens, except while the
+task is waiting to retry a temporary provider failure (then the user need not record again).
 
 run_dub: the project's clip transcripts -> timing-aware translation -> each sentence spoken in the
-user's voice by the GPU service -> one clip-length track per clip, stored next to the clean
-voice. Dub tracks expire with the clip analyses.
+user's voice by the GPU service -> one clip-length track per clip in `dubs/<owner>/<job>/`.
+Temporary provider failures retry with backoff; a job left "running" by a dead worker is taken
+over; the reaper (app.workers.maintenance) fails anything stuck longer than any real run.
 """
 
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from celery import Task
@@ -20,10 +22,20 @@ from app.workers.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
 
+STALE_RUNNING = timedelta(minutes=10)  # a running dub updates its row at least this often
 
-@celery_app.task(bind=True, name="app.workers.dub_tasks.verify_voice", acks_late=True)
+
+def _aware(t: datetime | None) -> datetime:
+    t = t or datetime.now(UTC)
+    return t if t.tzinfo else t.replace(tzinfo=UTC)
+
+
+@celery_app.task(
+    bind=True, name="app.workers.dub_tasks.verify_voice", acks_late=True, max_retries=2
+)
 def verify_voice(self: Task, voice_id: str) -> dict:
     from app.ai.base import ProviderError
+    from app.ai.retry import backoff_delay
     from app.config import settings
     from app.db.base import SessionLocal
     from app.db.models import VoiceProfile
@@ -37,7 +49,8 @@ def verify_voice(self: Task, voice_id: str) -> dict:
     if voice is None or voice.status != "verifying":
         db.close()
         return {"status": "skipped"}
-    upload_key = voice.upload_key
+    upload_key, owner_id = voice.upload_key, voice.owner_id
+    retrying = False
 
     def fail(code: str, message: str) -> dict:
         voice.status, voice.error_code, voice.message = "failed", code, message
@@ -55,6 +68,11 @@ def verify_voice(self: Task, voice_id: str) -> dict:
         try:
             heard = _transcribe(storage.get_path(sample_key), settings, seconds, voice.language)
         except ProviderError as exc:
+            if exc.retryable and self.request.retries < self.max_retries:
+                retrying = True
+                raise self.retry(
+                    exc=exc, countdown=backoff_delay(self.request.retries, base=20.0, cap=300.0)
+                ) from exc
             return fail(exc.code, exc.message)
         text = " ".join(str(s.get("text", "")) for s in heard.segments)
         score = consent_score(text, voice.language)
@@ -70,17 +88,21 @@ def verify_voice(self: Task, voice_id: str) -> dict:
         voice.status, voice.message, voice.consented_at = "ready", "Ready", datetime.now(UTC)
         db.commit()
         return {"status": "ready", "score": score}
-    except Exception:
+    except Exception as exc:
+        if retrying:
+            raise
         logger.exception("voice %s verification failed", voice_id)
         db.rollback()
         fail("VOICE_FAILED", "Your voice could not be prepared. Try again.")
-        raise
+        raise exc
     finally:
-        if upload_key:
+        if upload_key and not retrying:
             try:
                 storage.delete_object(upload_key)
             except Exception:
                 logger.warning("could not delete the voice upload of %s", voice_id)
+        if db.get(VoiceProfile, voice_id) is None:  # deleted meanwhile: leave nothing behind
+            storage.delete_prefix(f"voices/{owner_id}/{voice_id}")
         db.close()
 
 
@@ -98,7 +120,6 @@ def _set(db, job, **values: Any) -> bool:
 @celery_app.task(
     bind=True,
     name="app.workers.dub_tasks.run_dub",
-    autoretry_for=(OSError,),
     retry_backoff=True,
     max_retries=2,
     acks_late=True,
@@ -106,6 +127,7 @@ def _set(db, job, **values: Any) -> bool:
 def run_dub(self: Task, job_id: str) -> dict:
     from app.ai.base import ProviderError
     from app.ai.dub import Line, char_rate, get_dub_voice, get_translator
+    from app.ai.retry import backoff_delay
     from app.config import settings
     from app.db.base import SessionLocal
     from app.db.models import ClipJob, DubJob, VoiceProfile
@@ -115,9 +137,17 @@ def run_dub(self: Task, job_id: str) -> dict:
     db = SessionLocal()
     storage = get_storage()
     job = db.get(DubJob, job_id)
-    if job is None or job.status != "queued":
+    stale = (
+        job is not None
+        and job.status == "running"
+        and datetime.now(UTC) - _aware(job.updated_at) > STALE_RUNNING
+    )
+    if job is None or (job.status != "queued" and not stale):
         db.close()
         return {"status": "skipped"}
+    owner_id = job.owner_id
+    prefix = f"dubs/{owner_id}/{job_id}"
+    retrying = False
 
     def fail(code: str, message: str) -> dict:
         db.rollback()
@@ -183,7 +213,8 @@ def run_dub(self: Task, job_id: str) -> dict:
                 text = translated.get(s.index)
                 if not text:
                     continue  # the translator skipped it: keep that moment silent
-                if done % 3 == 0 and not _set(
+                # Touch the row every line: it is the heartbeat the reaper and takeover rely on.
+                if not _set(
                     db,
                     job,
                     stage="speaking",
@@ -205,7 +236,7 @@ def run_dub(self: Task, job_id: str) -> dict:
                     }
                 )
                 done += 1
-            key = f"clips/{job.owner_id}/{clip.id}/dub/{job.id}.m4a"
+            key = f"{prefix}/{clip.id}.m4a"
             mix(placed, duration, storage.get_path(key))
             out_clips[clip.client_clip_id] = {
                 "clip_job_id": clip.id,
@@ -233,12 +264,27 @@ def run_dub(self: Task, job_id: str) -> dict:
         return {"status": "completed", "sentences": total}
     except ProviderError as exc:
         logger.warning("dub job %s: %s (%s)", job_id, exc, exc.code)
+        if exc.retryable and self.request.retries < self.max_retries:
+            retrying = True
+            db.rollback()
+            db.refresh(job)
+            if job.status in ("queued", "running"):
+                job.status, job.stage = "queued", "retrying"
+                job.message = "The voice service is busy. Trying again."
+                db.commit()
+            raise self.retry(
+                exc=exc, countdown=backoff_delay(self.request.retries, base=30.0, cap=600.0)
+            ) from exc
         return fail(exc.code, exc.message)
     except DubMixError as exc:
         return fail("DUB_FAILED", str(exc))
-    except Exception:
+    except Exception as exc:
+        if retrying:
+            raise
         logger.exception("dub job %s failed", job_id)
         fail("DUB_FAILED", "Dubbing failed. Try again.")
-        raise
+        raise exc
     finally:
+        if db.get(DubJob, job_id) is None:  # deleted (account deletion) while running
+            storage.delete_prefix(prefix)
         db.close()

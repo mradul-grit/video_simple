@@ -23,13 +23,20 @@ from app.api.v1.storage import router as storage_router
 from app.api.v1.system import router as system_router
 from app.api.v1.visual import router as visual_router
 from app.config import settings
+from app.logging_setup import request_id_var
+from app.logging_setup import setup as setup_logging
+
+setup_logging(settings.log_level, settings.sentry_dsn, settings.app_env)
+
+_DEV = settings.app_env == "development"
 
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
     description=("Story-aware short-form video creation API. All routes versioned under /api/v1."),
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if _DEV else None,  # the API map is not for the public internet
+    redoc_url="/redoc" if _DEV else None,
+    openapi_url="/openapi.json" if _DEV else None,
 )
 
 # ---------------------------------------------------------------------------
@@ -50,8 +57,17 @@ app.add_middleware(
 @app.middleware("http")
 async def attach_request_id(request: Request, call_next) -> Response:
     request_id = errors.request_id_for(request)
-    response = await call_next(request)
+    token = request_id_var.set(request_id)
+    try:
+        response = await call_next(request)
+    finally:
+        request_id_var.reset(token)
     response.headers["X-Request-Id"] = request_id
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    if not _DEV:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
 
@@ -66,13 +82,14 @@ _V1 = settings.api_v1_prefix
 app.include_router(health_router, prefix=_V1)
 app.include_router(system_router, prefix=_V1)
 app.include_router(auth_router, prefix=_V1)
-app.include_router(projects_router, prefix=_V1)
-app.include_router(media_router, prefix=_V1)
-app.include_router(analysis_router, prefix=_V1)
-app.include_router(visual_router, prefix=_V1)
-app.include_router(manifest_router, prefix=_V1)
-app.include_router(renders_router, prefix=_V1)
-app.include_router(jobs_router, prefix=_V1)
+app.include_router(projects_router, prefix=_V1)  # kept: the app lists earlier server projects
+if settings.legacy_enabled:  # v1 server-side editing: heavy, unused by the app, off in production
+    app.include_router(media_router, prefix=_V1)
+    app.include_router(analysis_router, prefix=_V1)
+    app.include_router(visual_router, prefix=_V1)
+    app.include_router(manifest_router, prefix=_V1)
+    app.include_router(renders_router, prefix=_V1)
+    app.include_router(jobs_router, prefix=_V1)
 app.include_router(clip_jobs_router, prefix=_V1)
 app.include_router(project_ai_router, prefix=_V1)
 app.include_router(account_router, prefix=_V1)

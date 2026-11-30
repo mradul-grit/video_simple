@@ -61,7 +61,18 @@ def consent_score(heard: str, language: str) -> float:
 
 def _duration(path: Path) -> float:
     r = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ],
         capture_output=True,
         text=True,
         timeout=60,
@@ -87,6 +98,8 @@ def prepare_sample(src: Path, dst: Path, timeout: int = 120) -> float:
             "ffmpeg",
             "-v",
             "error",
+            "-protocol_whitelist",
+            "file",
             "-y",
             "-i",
             str(src),

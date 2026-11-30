@@ -33,7 +33,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
     ),
 )
 def dev_login(body: DevLoginRequest, request: Request, db: DbSession) -> TokenResponse:
-    if settings.app_env != "development":
+    if settings.app_env != "development" or not settings.dev_auth_enabled:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Dev login is only available in development environment.",

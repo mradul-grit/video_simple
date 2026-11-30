@@ -17,6 +17,7 @@ from app.api.deps import CurrentUser, DbSession
 from app.api.ratelimit import per_user
 from app.config import settings
 from app.db.models import ClipJob, ClipJobStatus, ProjectAiJob
+from app.services.quota import enforce
 
 router = APIRouter(prefix="/project-ai-jobs", tags=["project ai"])
 
@@ -77,6 +78,15 @@ def create_project_ai_job(
             raise HTTPException(404, "Clip analysis not found")
         if j.status != ClipJobStatus.completed or not j.result:
             raise HTTPException(409, "Every clip must finish its analysis first.")
+    enforce(
+        db,
+        ProjectAiJob,
+        current_user.id,
+        active_statuses=("queued", "running"),
+        max_active=settings.max_active_project_ai,
+        max_per_day=settings.max_project_ai_per_day,
+        what="AI edits",
+    )
     job = ProjectAiJob(
         owner_id=current_user.id,
         client_project_id=body.client_project_id,

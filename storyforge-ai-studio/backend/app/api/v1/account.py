@@ -74,6 +74,7 @@ def delete_account(current_user: CurrentUser, token: TokenClaims, db: DbSession)
         db.delete(project)  # ORM cascade: media, jobs, transcript, manifests, renders
     storage.delete_prefix(f"clips/{user_id}")  # analyses, clean voice and dub tracks
     storage.delete_prefix(f"voices/{user_id}")  # AI voice samples
+    storage.delete_prefix(f"dubs/{user_id}")  # dub tracks
     db.query(DubJob).filter(DubJob.owner_id == user_id).delete()
     db.query(VoiceProfile).filter(VoiceProfile.owner_id == user_id).delete()
     db.query(ProjectAiJob).filter(ProjectAiJob.owner_id == user_id).delete()

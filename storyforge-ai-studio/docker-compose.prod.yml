@@ -1,0 +1,66 @@
+# Production overrides. Use together with the base file:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod up -d
+#
+# What changes from development (docs/ENGINEERING.md, "Going live"):
+#  - APP_ENV=production: no dev login, no public API docs, strong secrets required at start-up
+#  - no source bind-mounts and no --reload; the code in the image is what runs
+#  - database password, SECRET_KEY and STORAGE_SIGNING_SECRET come from .env.prod (git-ignored),
+#    never from this repository
+#  - containers restart on failure; Postgres and Redis are not published on the host
+#  - several API processes (the image's default) behind a TLS reverse proxy you provide
+#
+# .env.prod must define: POSTGRES_PASSWORD, SECRET_KEY (>=32 chars), STORAGE_SIGNING_SECRET (>=32),
+# SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY, GEMINI_API_KEY, SARVAM_API_KEY,
+# TRANSCRIPTION_PROVIDER=sarvam, EDIT_LLM_PROVIDER=gemini, DUB_PROVIDER, DUB_GPU_URL, DUB_GPU_TOKEN,
+# INTERNAL_HEALTH_TOKEN, SENTRY_DSN (optional).
+x-prod-env: &prod-env
+  APP_ENV: production
+  DATABASE_URL: postgresql+psycopg://storyforge:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/storyforge
+  SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
+  STORAGE_SIGNING_SECRET: ${STORAGE_SIGNING_SECRET:?set STORAGE_SIGNING_SECRET}
+  INTERNAL_HEALTH_TOKEN: ${INTERNAL_HEALTH_TOKEN:-}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  LLM_PROVIDER: mock # the legacy Ollama story pass is not used in production
+  OLLAMA_BASE_URL: ""
+
+services:
+  postgres:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+  redis:
+    restart: unless-stopped
+    ports: !reset []
+  api:
+    user: "10001:10001"
+    restart: unless-stopped
+    environment: *prod-env
+    volumes: !override
+      - media_data:/app/media_data
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers"]
+    ports:
+      - "127.0.0.1:8000:8000" # the TLS reverse proxy runs on this host and forwards here
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/health/live', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  worker:
+    user: "10001:10001"
+    restart: unless-stopped
+    environment: *prod-env
+    volumes: !override
+      - media_data:/app/media_data
+      - ${STORYFORGE_MODELS_DIR:-/srv/storyforge/models}:/models
+  clips-worker:
+    restart: unless-stopped
+  beat:
+    restart: unless-stopped
+  dub-worker:
+    user: "10001:10001"
+    restart: unless-stopped
+    environment: *prod-env
+    volumes: !override
+      - media_data:/app/media_data
+      - ${STORYFORGE_MODELS_DIR:-/srv/storyforge/models}:/models

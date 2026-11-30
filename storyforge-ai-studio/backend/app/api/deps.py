@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
@@ -52,9 +53,13 @@ class _Jwks:
     _client: jwt.PyJWKClient | None = None
     _url: str | None = None
     _lock = threading.Lock()
+    _unknown: dict[str, float] = {}  # key id -> when it was not found (no refetch for 60 s)
 
     @classmethod
     def key_for(cls, token: str) -> Any:
+        kid = jwt.get_unverified_header(token).get("kid")
+        if kid and time.monotonic() - cls._unknown.get(kid, -1e9) < 60:
+            raise jwt.InvalidTokenError("unknown signing key")
         url = f"{settings.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
         with cls._lock:
             if cls._client is None or cls._url != url:
@@ -63,7 +68,15 @@ class _Jwks:
                     url,
                 )
             client = cls._client
-        return client.get_signing_key_from_jwt(token).key
+        try:
+            return client.get_signing_key_from_jwt(token).key
+        except jwt.PyJWKClientError as exc:
+            if kid and "Unable to find" in str(exc):
+                if len(cls._unknown) > 200:
+                    cls._unknown.clear()
+                cls._unknown[kid] = time.monotonic()
+                raise jwt.InvalidTokenError("unknown signing key") from exc
+            raise
 
 
 def _decode_supabase(token: str) -> dict[str, Any]:
@@ -110,7 +123,7 @@ def _decode_token(token: str) -> tuple[str, dict[str, Any]]:
     except jwt.ExpiredSignatureError as exc:
         raise _unauthorized("Token expired") from exc
     except jwt.InvalidTokenError as exc:
-        raise _unauthorized(f"Invalid token: {exc}") from exc
+        raise _unauthorized("Invalid token") from exc
 
 
 def _supabase_user(db: Session, claims: dict[str, Any]) -> User:
@@ -121,9 +134,13 @@ def _supabase_user(db: Session, claims: dict[str, Any]) -> User:
         return user
     if not email:
         raise _unauthorized("This account has no email address")
-    user = db.query(User).filter(func.lower(User.email) == email).first()
-    if user is not None:
-        return user  # same person, earlier development account: keep their projects
+    # Only on a developer machine: an earlier development account with this email is the same
+    # person. In production an account is found by its Supabase id alone, so signing up with
+    # someone else's address (before confirming it) can never open their data.
+    if settings.app_env == "development":
+        user = db.query(User).filter(func.lower(User.email) == email).first()
+        if user is not None:
+            return user
     meta = claims.get("user_metadata") or {}
     user = User(id=sub if _is_uuid(sub) else str(uuid.uuid4()), email=email,
                 display_name=str(meta.get("full_name") or email.split("@")[0])[:200])  # fmt: skip
@@ -132,7 +149,11 @@ def _supabase_user(db: Session, claims: dict[str, Any]) -> User:
         db.commit()
     except IntegrityError:  # two first requests at once: the other one created it
         db.rollback()
-        user = db.query(User).filter(func.lower(User.email) == email).one()
+        user = db.get(User, sub)
+        if user is None and settings.app_env == "development":
+            user = db.query(User).filter(func.lower(User.email) == email).first()
+        if user is None:
+            raise _unauthorized("This account could not be opened") from None
     return user
 
 
