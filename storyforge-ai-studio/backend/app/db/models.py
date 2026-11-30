@@ -577,3 +577,70 @@ class ProjectAiJob(Base):
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
+
+
+class VoiceProfile(Base):
+    """A user's own AI voice. The consent recording is also the voice sample.
+
+    Created only from a recording of the consent sentence, which the server checks was said
+    (see app.services.voices). Deleting the profile deletes the sample at once.
+    """
+
+    __tablename__ = "voice_profiles"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    language: Mapped[str] = mapped_column(String(16), nullable=False)  # consent sentence language
+    # awaiting_upload | verifying | ready | failed
+    status: Mapped[str] = mapped_column(String(20), default="awaiting_upload", nullable=False)
+    message: Mapped[str | None] = mapped_column(String(500))
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    # Consent record: what had to be said, what was heard, how well it matched, when.
+    consent_text: Mapped[str] = mapped_column(Text, nullable=False)
+    heard_text: Mapped[str | None] = mapped_column(Text)
+    consent_score: Mapped[float | None] = mapped_column(Float)
+    consented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    upload_key: Mapped[str | None] = mapped_column(String(500))
+    sample_key: Mapped[str | None] = mapped_column(String(500))  # prepared reference WAV
+    sample_seconds: Mapped[float | None] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+
+class DubJob(Base):
+    """A project's speech translated and spoken in the user's own voice (phone ids, no video)."""
+
+    __tablename__ = "dub_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    voice_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("voice_profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    client_project_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    clip_job_ids: Mapped[list] = mapped_column(JSON, nullable=False)
+    target_language: Mapped[str] = mapped_column(String(16), nullable=False)
+    # queued | running | completed | failed | cancelled | expired
+    status: Mapped[str] = mapped_column(String(20), default="queued", nullable=False)
+    stage: Mapped[str | None] = mapped_column(String(100))
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    message: Mapped[str | None] = mapped_column(String(500))
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    # {"clips": {client_clip_id: {"audio_key": ..., "segments": [...]}}, ...}
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    provenance: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )

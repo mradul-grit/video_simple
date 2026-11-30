@@ -19,6 +19,7 @@ class ProviderInfo(BaseModel):
     language_model: str
     visual_search: str
     image_generation: str
+    dubbing: str = "mock"  # gpu (cloned voice) | mock (demo tones)
     demo_mode: bool  # True when any analysis provider returns labelled mock output
 
 
@@ -56,6 +57,7 @@ def system_info() -> SystemInfo:
             language_model=settings.llm_provider,
             visual_search=settings.visual_search_provider,
             image_generation=settings.image_generation_provider,
+            dubbing=settings.dub_provider,
             demo_mode=demo,
         ),
         auth=AuthInfo(

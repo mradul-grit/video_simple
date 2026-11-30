@@ -6,7 +6,7 @@ celery_app = Celery(
     "storyforge",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["app.workers.tasks", "app.workers.clip_tasks"],
+    include=["app.workers.tasks", "app.workers.clip_tasks", "app.workers.dub_tasks"],
 )
 celery_app.conf.update(
     task_serializer="json",
@@ -22,6 +22,9 @@ celery_app.conf.update(
         "app.workers.clip_tasks.run_clip_analysis": {"queue": "clips"},
         "app.workers.clip_tasks.purge_expired_clip_jobs": {"queue": "clips"},
         "app.workers.clip_tasks.run_project_ai": {"queue": "clips"},
+        # Dubbing waits on the GPU service for minutes; its own queue and worker keep analysis fast.
+        "app.workers.dub_tasks.verify_voice": {"queue": "dub"},
+        "app.workers.dub_tasks.run_dub": {"queue": "dub"},
     },
     beat_schedule={
         "purge-expired-clip-jobs": {

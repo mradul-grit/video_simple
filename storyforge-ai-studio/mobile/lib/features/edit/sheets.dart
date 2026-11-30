@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
+import '../dub/dub_section.dart';
 import '../projects/clip_importer.dart';
 import 'edit_controller.dart';
 import 'edit_settings.dart';
@@ -33,7 +34,7 @@ Future<void> showCategorySheet(
         return switch (category) {
           'cuts' => _CutsSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
           'subtitles' => _SubtitlesSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
-          'voice' => _VoiceSheet(st: st, ctl: ctl, scroll: scroll),
+          'voice' => _VoiceSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
           'look' => _LookSheet(st: st, ctl: ctl, scroll: scroll),
           'music' => _MusicSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
           'captions' when st.ofKind('caption').isNotEmpty => _CaptionsSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
@@ -365,11 +366,12 @@ class _CaptionsSheet extends StatelessWidget {
 // ---------------------------------------------------------------- Voice
 
 class _VoiceSheet extends StatelessWidget {
-  const _VoiceSheet({required this.st, required this.ctl, required this.scroll});
+  const _VoiceSheet({required this.st, required this.ctl, required this.scroll, required this.projectId});
 
   final EditorState st;
   final EditorController ctl;
   final ScrollController scroll;
+  final String projectId;
 
   @override
   Widget build(BuildContext context) {
@@ -404,6 +406,8 @@ class _VoiceSheet extends StatelessWidget {
             style: t.bodyMedium,
           ),
         ),
+        const Divider(),
+        DubSection(projectId: projectId, st: st, ctl: ctl),
       ],
     );
   }

@@ -11,6 +11,7 @@ import '../../app/theme.dart';
 import '../../core/db/db_providers.dart';
 import '../analysis/analysis_runner.dart';
 import '../analysis/audio_consent.dart';
+import '../dub/dub_api.dart' show dubLanguageName;
 import '../editor/render_plan.dart';
 import '../projects/clip_importer.dart';
 import '../projects/clip_list.dart';
@@ -276,6 +277,18 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
                                 onPlaced: ctl.placeSubtitles,
                               ),
                               if (st.settings.captions) CaptionOverlay(chunks: _captions, positionS: _position),
+                              if (st.settings.dubLanguage != null && st.plan?.json['voice'] is Map && (st.plan!.json['voice']! as Map)['mode'] == 'dub')
+                                Positioned(
+                                  left: 8,
+                                  top: 8,
+                                  child: IgnorePointer(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
+                                      child: Text('AI voice \u00b7 ${dubLanguageName(st.settings.dubLanguage!)}', key: const Key('dub-badge'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                    ),
+                                  ),
+                                ),
                               if (!_state.playing && _texture != null)
                                 const IgnorePointer(child: Center(child: Icon(Icons.play_circle_fill_rounded, size: 72, color: Colors.white70))),
                               if (_previewError != null)

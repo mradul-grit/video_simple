@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
 import '../../core/models.dart';
@@ -68,6 +69,14 @@ class SettingsScreen extends ConsumerWidget {
               label: const Text('Sign out'),
             ),
             const SizedBox(height: SfSpace.sm),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.record_voice_over_outlined),
+              title: const Text('Your AI voice'),
+              subtitle: const Text('For dubbing your videos into other languages'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => context.push('/voice'),
+            ),
             const _DeleteAccountButton(),
             const SizedBox(height: SfSpace.xl),
           ],
