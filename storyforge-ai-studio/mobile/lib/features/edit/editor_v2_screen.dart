@@ -10,6 +10,7 @@ import 'package:media_engine/media_engine.dart';
 import '../../app/theme.dart';
 import '../../core/db/db_providers.dart';
 import '../analysis/analysis_runner.dart';
+import '../analysis/audio_consent.dart';
 import '../editor/render_plan.dart';
 import '../projects/clip_importer.dart';
 import '../projects/clip_list.dart';
@@ -52,8 +53,18 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
     WidgetsBinding.instance.addObserver(this);
     _ticker = createTicker(_tick)..start();
     unawaited(_startPreview());
-    // Analysis runs in the background as soon as the editor opens; it survives leaving the screen.
-    unawaited(Future(() => ref.read(projectAnalysisProvider(widget.projectId).notifier).run()));
+    // Analysis runs in the background as soon as the editor opens (after a one-time consent).
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_startAnalysis()));
+  }
+
+  bool _consentDeclined = false;
+
+  Future<void> _startAnalysis() async {
+    if (!mounted) return;
+    final ok = await ensureAudioConsent(context, ref);
+    if (!mounted) return;
+    setState(() => _consentDeclined = !ok);
+    if (ok) await ref.read(projectAnalysisProvider(widget.projectId).notifier).run();
   }
 
   Future<void> _startPreview() async {
@@ -252,6 +263,19 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
                 ],
               ),
             ),
+            if (_consentDeclined && !st.analysed)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+                child: Row(
+                  children: [
+                    const Icon(Icons.mic_off_outlined, size: 18, color: SfColors.textSecondary),
+                    const SizedBox(width: SfSpace.sm),
+                    Expanded(child: Text('Cuts, subtitles and clean voice need your audio.', style: t.bodySmall)),
+                    TextButton(onPressed: _startAnalysis, child: const Text('Allow')),
+                  ],
+                ),
+              )
+            else
             _StatusLine(
               st: st,
               analysis: analysis,

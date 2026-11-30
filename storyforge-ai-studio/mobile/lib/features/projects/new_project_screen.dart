@@ -46,11 +46,20 @@ class _NewProjectScreenState extends ConsumerState<NewProjectScreen> {
   String? _importing;
   bool _created = false;
 
+  // Kept from initState: `ref` must not be used in dispose.
+  late final ClipImporter _importer = ref.read(clipImporterProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    _importer; // resolve now, while the element is mounted
+  }
+
   @override
   void dispose() {
     _title.dispose();
     // Thumbnails made for a project that was never created are not needed.
-    if (!_created) unawaited(ref.read(clipImporterProvider).deleteProjectFiles(_projectId));
+    if (!_created) unawaited(_importer.deleteProjectFiles(_projectId).catchError((Object _) {}));
     super.dispose();
   }
 
