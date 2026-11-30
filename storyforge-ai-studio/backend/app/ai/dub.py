@@ -47,6 +47,10 @@ class Line:
     seconds: float  # time available for the spoken translation
 
 
+def char_rate(language: str) -> float:
+    return DUB_LANGUAGES.get(language, ("", 14.0))[1]
+
+
 def char_budget(seconds: float, language: str) -> int:
     rate = DUB_LANGUAGES.get(language, ("", 14.0))[1]
     return max(8, int(seconds * rate))

@@ -215,6 +215,80 @@ List<EditItem> aiItems(ProjectAi ai, Set<String> clipIds) {
 double imageEnd(EditItem item, ImageLayout layout) =>
     item.start + item.length.clamp(layout.minS, layout.maxS).toDouble();
 
+/// Subtitle chunks for dubbed speech: each translated sentence split into short chunks, timed
+/// by their share of the sentence's characters (the dub has no word timings).
+List<EditItem> dubSubtitleChunks(String language, String clipId, List<({double start, double end, String text})> sentences,
+    {int maxWords = 3, int maxChars = 18}) {
+  final out = <EditItem>[];
+  for (final s in sentences) {
+    final words = s.text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final chunks = <List<String>>[];
+    for (final w in words) {
+      final last = chunks.isEmpty ? null : chunks.last;
+      final chars = last == null ? 0 : last.join(' ').length + 1 + w.length;
+      final ended = last != null && RegExp(r'[.!?,;:\u0964]$').hasMatch(last.last);
+      if (last == null || last.length >= maxWords || chars > maxChars || ended) {
+        chunks.add([w]);
+      } else {
+        last.add(w);
+      }
+    }
+    final total = chunks.fold<int>(0, (a, c) => a + c.join(' ').length);
+    var t = s.start;
+    for (final c in chunks) {
+      final text = c.join(' ');
+      final len = total == 0 ? 0.0 : (s.end - s.start) * text.length / total;
+      out.add(
+        EditItem(
+          id: 'dubsub:$language:$clipId:${t.toStringAsFixed(2)}',
+          kind: 'subtitle',
+          clipId: clipId,
+          start: t,
+          end: t + len,
+          label: text,
+          payload: {'text': text},
+        ),
+      );
+      t += len;
+    }
+  }
+  return out;
+}
+
+/// Cuts made for the original speech, made safe for dubbed speech: filler cuts are dropped (the
+/// dub has no fillers), a cut that starts a dubbed sentence's slot removes the whole sentence,
+/// and any other cut is shortened so it never removes dubbed words.
+List<EditItem> cutsForDub(List<EditItem> items, Map<String, List<(double, double)>> dubSpeech) {
+  final out = <EditItem>[];
+  for (final i in items) {
+    if (!i.kind.startsWith('cut.')) {
+      out.add(i);
+      continue;
+    }
+    if (i.kind == 'cut.filler') continue;
+    var (a, b) = (i.start, i.end);
+    for (final (s, e) in dubSpeech[i.clipId] ?? const <(double, double)>[]) {
+      if (e <= a || s >= b) continue; // no overlap
+      if (s >= a) {
+        // The sentence begins inside the cut: for whole-sentence cuts (retakes, off-topic) take
+        // all of it; a pause cut stops where the dubbed sentence starts.
+        if (i.kind == 'cut.silence') {
+          b = s;
+        } else {
+          b = math.max(b, e);
+        }
+      } else {
+        a = e; // dubbed speech runs into the cut: start the cut after it
+      }
+    }
+    if (b - a >= 0.15) {
+      out.add(EditItem(id: i.id, kind: i.kind, clipId: i.clipId, start: a, end: b, label: i.label,
+          confidence: i.confidence, defaultOn: i.defaultOn, payload: i.payload));  // fmt: skip
+    }
+  }
+  return out;
+}
+
 /// Every item for a project, in clip order.
 List<EditItem> allItems(Map<String, ClipResult> results, List<String> clipOrder, EditSettings s, {ProjectAi? ai}) => [
   for (final id in clipOrder)

@@ -8,6 +8,7 @@ import '../../core/db/app_database.dart';
 import '../../core/db/db_providers.dart';
 import '../analysis/analysis_runner.dart';
 import '../analysis/clip_result.dart';
+import '../dub/dub_controller.dart';
 import '../projects/clip_importer.dart';
 import '../projects/output_format.dart';
 import '../editor/render_plan.dart';
@@ -77,6 +78,7 @@ class EditorController extends Notifier<EditorState> {
   final Map<String, ({double x, double y})> _faces = {};
   ImageLibraryState _images = const ImageLibraryState();
   String _preset = 'reels';
+  ProjectDubs _dubs = const ProjectDubs();
   Timer? _save;
   late AppDatabase _db;
 
@@ -110,6 +112,10 @@ class EditorController extends Notifier<EditorState> {
         _preset = preset;
         _rebuild();
       }
+    });
+    ref.listen(dubProvider(projectId), (_, next) {
+      _dubs = next;
+      _rebuild();
     });
     ref.listen(imageLibraryProvider(projectId), (_, next) {
       _images = next;
@@ -176,7 +182,7 @@ class EditorController extends Notifier<EditorState> {
   void _rebuild({bool? loaded}) {
     final s = _history.current;
     final order = [for (final c in _clips) c.id];
-    final items = allItems(_analysis.results, order, s, ai: _analysis.ai);
+    final items = _withDub(allItems(_analysis.results, order, s, ai: _analysis.ai), s);
     final plan = _clips.isEmpty ? null : _plan(s, items);
     state = EditorState(
       loaded: loaded ?? state.loaded,
@@ -191,6 +197,28 @@ class EditorController extends Notifier<EditorState> {
       studioVoice: _analysis.studioVoice,
     );
     if (s.images) Future.microtask(() => _syncImages(s, items));
+  }
+
+  /// The dub chosen in [s], when it is on this phone.
+  LanguageDub? _activeDub(EditSettings s) {
+    final lang = s.dubLanguage;
+    final d = lang == null ? null : _dubs[lang];
+    return d != null && d.ready ? d : null;
+  }
+
+  /// Dubbed: subtitles in the new language, and cuts that never remove dubbed words.
+  List<EditItem> _withDub(List<EditItem> items, EditSettings s) {
+    final dub = _activeDub(s);
+    if (dub == null) return items;
+    final speech = {
+      for (final e in dub.segments.entries) e.key: [for (final g in e.value) (g.start, g.end)],
+    };
+    return [
+      ...cutsForDub([for (final i in items) if (i.kind != 'subtitle') i], speech),
+      for (final c in _clips)
+        if (dub.segments[c.id] case final segs?)
+          ...dubSubtitleChunks(dub.language, c.id, [for (final g in segs) (start: g.start, end: g.end, text: g.text)]),
+    ];
   }
 
   /// With pictures on: find candidates for every moment and fetch the chosen (or first) one.
@@ -277,8 +305,10 @@ class EditorController extends Notifier<EditorState> {
         width: size.width,
         height: size.height,
         switches: {'light': s.light != LightPreset.off, 'music': s.music && s.musicTrack != null},
-        voiceMode: s.voice.name,
-        voiceFiles: switch (s.voice) {
+        voiceMode: _activeDub(s) != null ? 'dub' : s.voice.name,
+        voiceFiles: _activeDub(s) != null
+            ? {..._analysis.cleanVoice, ..._activeDub(s)!.files} // photos and silent clips keep theirs
+            : switch (s.voice) {
           VoiceMode.off => const {},
           VoiceMode.clean => _analysis.cleanVoice,
           VoiceMode.studio => _analysis.studioVoice.isEmpty ? _analysis.cleanVoice : _analysis.studioVoice,
@@ -290,7 +320,9 @@ class EditorController extends Notifier<EditorState> {
         lightPreset: s.light.planName,
         lightStrength: s.lightStrength,
         music: s.musicTrack == null ? null : MusicChoice(path: s.musicTrack!, volume: s.musicVolume),
-        speechByClip: {for (final e in _analysis.results.entries) e.key: e.value.speech},
+        speechByClip: _activeDub(s) != null
+            ? {for (final e in _activeDub(s)!.segments.entries) e.key: [for (final g in e.value) (g.start, g.end)]}
+            : {for (final e in _analysis.results.entries) e.key: e.value.speech},
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../core/providers.dart';
 import '../features/auth/sign_in_screen.dart';
 import '../features/editor/editor_screen.dart';
+import '../features/dub/my_voice_screen.dart';
 import '../features/edit/editor_v2_screen.dart';
 import '../features/editor/plan_preview_screen.dart';
 import '../features/exports/exports_screen.dart';
@@ -41,6 +42,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: '/loading', builder: (_, __) => const _Splash()),
       GoRoute(path: '/sign-in', builder: (_, __) => const SignInScreen()),
+      GoRoute(path: '/voice', builder: (_, __) => const MyVoiceScreen()),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),
         branches: [

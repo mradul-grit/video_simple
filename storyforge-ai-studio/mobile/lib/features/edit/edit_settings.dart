@@ -168,6 +168,7 @@ class EditSettings {
     this.overrides = const {},
     this.subtitleEdits = const {},
     this.imagePicks = const {},
+    this.dubLanguage,
   });
 
   factory EditSettings.fromJson(Map<String, dynamic> j) {
@@ -198,6 +199,7 @@ class EditSettings {
       reframe: j['reframe'] as bool? ?? d.reframe,
       overrides: ((j['overrides'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, v as bool)),
       subtitleEdits: ((j['subtitle_edits'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, v as String)),
+      dubLanguage: j['dub_language'] as String?,
       imagePicks: ((j['image_picks'] as Map?) ?? const {}).map(
         (k, v) => MapEntry(k as String, ImagePick.fromJson((v as Map).cast())),
       ),
@@ -241,6 +243,12 @@ class EditSettings {
   /// Picture and layout per image moment (moment id -> pick).
   final Map<String, ImagePick> imagePicks;
 
+  /// The language the video is dubbed into with the user's AI voice; null = original speech.
+  final String? dubLanguage;
+
+  /// [language] null switches back to the original speech.
+  EditSettings withDub(String? language) => EditSettings.fromJson({...toJson(), 'dub_language': language});
+
   EditSettings copyWith({
     bool? cuts,
     bool? cutSilence,
@@ -267,6 +275,7 @@ class EditSettings {
     Map<String, String>? subtitleEdits,
     Map<String, ImagePick>? imagePicks,
   }) => EditSettings(
+    dubLanguage: dubLanguage,
     cuts: cuts ?? this.cuts,
     cutSilence: cutSilence ?? this.cutSilence,
     cutFillers: cutFillers ?? this.cutFillers,
@@ -330,6 +339,7 @@ class EditSettings {
     'overrides': overrides,
     'subtitle_edits': subtitleEdits,
     'image_picks': {for (final e in imagePicks.entries) e.key: e.value.toJson()},
+    'dub_language': dubLanguage,
   };
 
   @override

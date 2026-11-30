@@ -93,9 +93,20 @@ def _pcm(wav_bytes: bytes, tempo: float = 1.0) -> array:
     return samples
 
 
-def fit(wav_bytes: bytes, available: float) -> tuple[array, float]:
-    """Samples that fit in [available] seconds, and the speed-up used."""
+def natural_limit(text: str, chars_per_second: float) -> float:
+    """The longest [text] could plausibly take to say. Voice models sometimes keep talking
+    after the text ends (measured: two invented Hindi words after a 6 s line on CPU); anything
+    past this limit is that run-on, not speech."""
+    return len(text) / chars_per_second * 1.7 + 0.6
+
+
+def fit(wav_bytes: bytes, available: float, natural: float | None = None) -> tuple[array, float]:
+    """Samples that fit in [available] seconds, and the speed-up used. [natural] cuts off run-on
+    speech first (see natural_limit)."""
     samples = _pcm(wav_bytes)
+    if natural is not None and len(samples) > natural * RATE:
+        samples = _fade_out(samples[: int(natural * RATE)])
+        wav_bytes = _wav(samples)
     seconds = len(samples) / RATE
     tempo = 1.0
     if seconds > available:
@@ -103,12 +114,26 @@ def fit(wav_bytes: bytes, available: float) -> tuple[array, float]:
         samples = _pcm(wav_bytes, tempo)
     limit = int(available * RATE)
     if len(samples) > limit:
-        samples = samples[:limit]
-        fade = min(int(FADE_S * RATE), len(samples))
-        for i in range(fade):
-            j = len(samples) - fade + i
-            samples[j] = int(samples[j] * (1 - (i + 1) / fade))
+        samples = _fade_out(samples[:limit])
     return samples, tempo
+
+
+def _fade_out(samples: array) -> array:
+    fade = min(int(FADE_S * RATE), len(samples))
+    for i in range(fade):
+        j = len(samples) - fade + i
+        samples[j] = int(samples[j] * (1 - (i + 1) / fade))
+    return samples
+
+
+def _wav(samples: array) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(samples.tobytes())
+    return buf.getvalue()
 
 
 def mix(placed: list[tuple[float, array]], clip_duration: float, out_path: Path) -> None:

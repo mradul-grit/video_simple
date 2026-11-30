@@ -105,11 +105,11 @@ def _set(db, job, **values: Any) -> bool:
 )
 def run_dub(self: Task, job_id: str) -> dict:
     from app.ai.base import ProviderError
-    from app.ai.dub import Line, get_dub_voice, get_translator
+    from app.ai.dub import Line, char_rate, get_dub_voice, get_translator
     from app.config import settings
     from app.db.base import SessionLocal
     from app.db.models import ClipJob, DubJob, VoiceProfile
-    from app.services.dubbing import DubMixError, fit, mix, sentences, slots
+    from app.services.dubbing import DubMixError, fit, mix, natural_limit, sentences, slots
     from app.storage.factory import get_storage
 
     db = SessionLocal()
@@ -193,7 +193,7 @@ def run_dub(self: Task, job_id: str) -> dict:
                     return {"status": "cancelled"}
                 wav = voice_model.speak(text, target, reference)
                 start, available = room[s.index]
-                samples, tempo = fit(wav, available)
+                samples, tempo = fit(wav, available, natural_limit(text, char_rate(target)))
                 sped_up += tempo > 1.01
                 placed.append((start, samples))
                 segs.append(

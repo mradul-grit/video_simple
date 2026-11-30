@@ -161,6 +161,17 @@ def test_mix_places_each_line_at_its_time_in_a_clip_length_track(tmp_path):
     assert loud(2.0, 3.8) < 200 and loud(4.2, 4.8) > 2000
 
 
+@needs_ffmpeg
+def test_run_on_speech_past_the_text_is_cut_before_fitting():
+    # A 2 s line that the model kept talking through for 6 s.
+    limit = dubbing.natural_limit("Hola a todos, hoy vamos.", 15.0)
+    assert 2.5 < limit < 4.0
+    samples, tempo = dubbing.fit(tone(6.0), available=10.0, natural=limit)
+    assert tempo == 1.0
+    assert len(samples) / dubbing.RATE == pytest.approx(limit, abs=0.02)
+    assert samples[-1] == 0
+
+
 # ---------------------------------------------------------------- providers
 
 
