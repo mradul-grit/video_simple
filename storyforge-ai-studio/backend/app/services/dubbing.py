@@ -100,13 +100,45 @@ def natural_limit(text: str, chars_per_second: float) -> float:
     return len(text) / chars_per_second * 1.7 + 0.6
 
 
+def trim_run_on(
+    samples: array, expected: float, frame_s: float = 0.02, pause_s: float = 0.25
+) -> array:
+    """Cut at the first real pause after most of the line was said.
+
+    Voice models sometimes add invented words after a line, and they come after a pause
+    (measured: "मैंने इनको पढ़ी थी" after a 2-word Hindi line). A pause that starts once at least
+    60% of the line's expected length has been spoken ends the line.
+    """
+    frame = max(1, int(frame_s * RATE))
+    rms = []
+    for i in range(0, len(samples), frame):
+        chunk = samples[i : i + frame]
+        rms.append((sum(v * v for v in chunk) / max(1, len(chunk))) ** 0.5)
+    if not rms:
+        return samples
+    quiet = max(max(rms) * 0.05, 120.0)
+    need = int(pause_s / frame_s)
+    start_after = int(0.6 * expected / frame_s)
+    run = 0
+    for k, level in enumerate(rms):
+        run = run + 1 if level < quiet else 0
+        first = k - run + 1
+        if run >= need and first >= start_after and any(r >= quiet for r in rms[:first]):
+            return _fade_out(samples[: (first + 2) * frame])
+    return samples
+
+
 def fit(wav_bytes: bytes, available: float, natural: float | None = None) -> tuple[array, float]:
     """Samples that fit in [available] seconds, and the speed-up used. [natural] cuts off run-on
     speech first (see natural_limit)."""
     samples = _pcm(wav_bytes)
-    if natural is not None and len(samples) > natural * RATE:
-        samples = _fade_out(samples[: int(natural * RATE)])
-        wav_bytes = _wav(samples)
+    if natural is not None:
+        trimmed = trim_run_on(samples, expected=natural / 1.7)
+        if len(trimmed) > natural * RATE:
+            trimmed = _fade_out(trimmed[: int(natural * RATE)])
+        if len(trimmed) < len(samples):
+            samples = trimmed
+            wav_bytes = _wav(samples)
     seconds = len(samples) / RATE
     tempo = 1.0
     if seconds > available:

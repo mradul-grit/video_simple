@@ -172,6 +172,37 @@ def test_run_on_speech_past_the_text_is_cut_before_fitting():
     assert samples[-1] == 0
 
 
+@needs_ffmpeg
+def test_words_added_after_a_pause_are_cut():
+    gap = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=24000:cl=mono",
+            "-t",
+            "0.5",
+            "-f",
+            "wav",
+            "-",
+        ],
+        capture_output=True,
+        check=True,
+    ).stdout
+    line, _ = dubbing.fit(tone(1.0), 10)
+    pause, _ = dubbing.fit(gap, 10)
+    extra, _ = dubbing.fit(tone(1.2, 660), 10)
+    run_on = line + pause + extra  # the line, a pause, then invented words
+    cut = dubbing.trim_run_on(run_on, expected=1.0)
+    assert len(cut) / dubbing.RATE == pytest.approx(1.04, abs=0.03)
+    # A pause early in the line (before 60% of it) is part of the line and stays.
+    early = dubbing.trim_run_on(line[: dubbing.RATE // 4] + pause + line, expected=1.5)
+    assert len(early) == dubbing.RATE // 4 + len(pause) + len(line)
+
+
 # ---------------------------------------------------------------- providers
 
 

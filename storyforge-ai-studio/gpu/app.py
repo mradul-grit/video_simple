@@ -35,6 +35,17 @@ LANGUAGES = {
     "ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "it", "ja", "ko", "ms", "nl",
     "no", "pl", "pt", "ru", "sv", "sw", "tr", "zh",
 }  # fmt: skip
+# Characters per second people speak, per language; the token cap below follows from it.
+RATES = {"ja": 7.0, "ko": 7.0, "zh": 5.0, "ar": 12.0, "hi": 13.0, "ru": 13.0, "pl": 13.0}
+TOKENS_PER_SECOND = 25  # Chatterbox speech tokens
+
+
+def token_cap(text: str, language: str) -> int:
+    """Most speech tokens a line can need: 1.8x its natural length, plus a margin. The model
+    otherwise samples up to 1,000 tokens (40 s), slowly, and may invent words past the text."""
+    seconds = len(text) / RATES.get(language, 14.0)
+    return min(1000, int(seconds * 1.8 * TOKENS_PER_SECOND) + 40)
+
 
 app = FastAPI(title="StoryForge GPU", docs_url=None, redoc_url=None)
 
@@ -95,7 +106,18 @@ class _Model:
             else:
                 self._conds.move_to_end(key)
             model.conds = conds
-            wav = model.generate(text, language_id=language, exaggeration=exaggeration, cfg_weight=cfg_weight)
+            inference = model.t3.inference
+            cap = token_cap(text, language)
+
+            def capped(*args: Any, **kwargs: Any) -> Any:
+                kwargs["max_new_tokens"] = min(kwargs.get("max_new_tokens") or 1000, cap)
+                return inference(*args, **kwargs)
+
+            model.t3.inference = capped  # generate() hard-codes 1,000
+            try:
+                wav = model.generate(text, language_id=language, exaggeration=exaggeration, cfg_weight=cfg_weight)
+            finally:
+                model.t3.inference = inference
             buf = io.BytesIO()
             torchaudio.save(buf, wav.cpu(), model.sr, format="wav")
             return buf.getvalue()
