@@ -167,5 +167,5 @@ class ClipJobsApi {
 }
 
 final clipJobsApiProvider = Provider<ClipJobsApi>(
-  (ref) => ClipJobsApi(baseUrl: ref.watch(apiBaseUrlProvider), token: () => ref.read(sessionProvider).value),
+  (ref) => ClipJobsApi(baseUrl: ref.watch(apiBaseUrlProvider), token: () => ref.read(sessionProvider.notifier).currentToken),
 );

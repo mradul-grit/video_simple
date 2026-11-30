@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
@@ -6,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storyforge_mobile/app/app.dart';
 import 'package:storyforge_mobile/core/api_client.dart';
+import 'package:storyforge_mobile/core/cloud_auth.dart';
 import 'package:storyforge_mobile/core/models.dart';
 import 'package:storyforge_mobile/core/providers.dart';
 import 'package:storyforge_mobile/core/db/app_database.dart';
@@ -33,7 +36,8 @@ final _now = DateTime.utc(2026, 11, 16, 10);
 Project project(String id, String title) =>
     Project(id: id, title: title, languagePreference: 'auto', outputPreset: 'reels', createdAt: _now, updatedAt: _now);
 
-SystemInfo fakeSystemInfo({bool demo = true, String env = 'development'}) => SystemInfo(
+SystemInfo fakeSystemInfo({bool demo = true, String env = 'development', CloudAuthConfig? cloud}) => SystemInfo(
+  cloudAuth: cloud,
   environment: env,
   maxUploadBytes: 100 * 1024 * 1024,
   maxDurationSeconds: 900,
@@ -43,6 +47,50 @@ SystemInfo fakeSystemInfo({bool demo = true, String env = 'development'}) => Sys
   languageModelProvider: demo ? 'mock' : 'ollama',
   demoMode: demo,
 );
+
+const fakeCloudConfig = CloudAuthConfig(url: 'https://test.supabase.co', publishableKey: 'sb_publishable_test');
+
+/// Email-link accounts without Supabase. [openLink] plays the user tapping the emailed link.
+class FakeCloudAuth implements CloudAuth {
+  FakeCloudAuth({this.token, this.email});
+  final _tokens = StreamController<String?>.broadcast();
+  String? token;
+  @override
+  String? email;
+  final sentLinks = <String>[];
+  CloudAuthException? sendError;
+  int signOuts = 0;
+
+  void openLink(String accessToken) {
+    token = accessToken;
+    email = sentLinks.last;
+    _tokens.add(accessToken);
+  }
+
+  void refresh(String accessToken) {
+    token = accessToken;
+    _tokens.add(accessToken);
+  }
+
+  @override
+  Future<String?> restore() async => token;
+  @override
+  Future<void> sendLink(CloudAuthConfig config, String email) async {
+    if (sendError != null) throw sendError!;
+    sentLinks.add(email);
+  }
+
+  @override
+  Stream<String?> get tokens => _tokens.stream;
+  @override
+  String? get accessToken => token;
+  @override
+  Future<void> signOut() async {
+    signOuts++;
+    token = null;
+    _tokens.add(null);
+  }
+}
 
 /// In-memory backend with call recording. Jobs complete immediately.
 class FakeApi implements StoryForgeApi {
@@ -254,6 +302,7 @@ Future<void> pumpApp(
   WidgetTester tester, {
   required FakeApi api,
   MemoryTokenStore? tokens,
+  FakeCloudAuth? cloud,
   Future<VideoPick?> Function()? picker,
   MemoryDraftStore? drafts,
   MemoryServerAddressStore? servers,
@@ -275,6 +324,7 @@ Future<void> pumpApp(
         else
           apiProvider.overrideWithValue(api),
         tokenStoreProvider.overrideWithValue(tokens ?? MemoryTokenStore('existing-token')),
+        cloudAuthProvider.overrideWithValue(cloud ?? FakeCloudAuth()),
         serverAddressStoreProvider.overrideWithValue(servers ?? MemoryServerAddressStore()),
         savedServerAddressProvider.overrideWithValue(serverAddress),
         // The native player is absent in widget tests: preview only with a fake player factory.

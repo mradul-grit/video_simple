@@ -53,7 +53,14 @@ class SettingsScreen extends ConsumerWidget {
               _ => [const Padding(padding: EdgeInsets.all(SfSpace.md), child: LinearProgressIndicator())],
             },
             const SectionHeader('Account'),
-            Text('Signed in with a development test account.', style: Theme.of(context).textTheme.bodyMedium),
+            Text(
+              switch (ref.read(sessionProvider.notifier)) {
+                final s when s.isCloudAccount => 'Signed in as ${s.email ?? 'your account'}.',
+                _ => 'Signed in with a development test account.',
+              },
+              key: const Key('account-line'),
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
             const SizedBox(height: SfSpace.md),
             OutlinedButton.icon(
               onPressed: () => ref.read(sessionProvider.notifier).signOut(),

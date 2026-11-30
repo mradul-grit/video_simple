@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api_client.dart';
+import 'cloud_auth.dart';
 import 'config.dart';
 import 'models.dart';
 import 'server_address.dart';
@@ -52,27 +53,90 @@ final apiProvider = Provider<StoryForgeApi>((ref) => DioStoryForgeApi(baseUrl: r
 final videoPreviewEnabledProvider = Provider<bool>((ref) => true);
 final tokenStoreProvider = Provider<TokenStore>((ref) => SecureTokenStore());
 
-/// Current session token; null when signed out.
+final cloudAuthProvider = Provider<CloudAuth>((ref) {
+  final auth = SupabaseCloudAuth();
+  ref.onDispose(auth.dispose);
+  return auth;
+});
+
+/// Who is signed in. The state is the token given at sign-in and changes only on sign-in and
+/// sign-out, so screens do not reload when the token is refreshed in the background (about
+/// hourly). Requests read the freshest token from [currentToken] through the API client.
+///
+/// A real account (email sign-in link) wins over a development token kept from earlier.
 class SessionController extends AsyncNotifier<String?> {
+  String? _token;
+  bool _cloud = false;
+  bool _ready = false;
+
+  /// The token to send right now (refreshed in the background for real accounts).
+  String? get currentToken => _token;
+
+  /// True when signed in with a real account rather than a development token.
+  bool get isCloudAccount => _cloud;
+
+  String? get email => _cloud ? ref.read(cloudAuthProvider).email : null;
+
   @override
   Future<String?> build() async {
-    final token = await ref.read(tokenStoreProvider).read();
-    ref.read(apiProvider).setToken(token);
-    return token;
+    final cloud = ref.read(cloudAuthProvider);
+    final sub = cloud.tokens.listen(_onCloudToken);
+    ref.onDispose(sub.cancel);
+    try {
+      await cloud.restore();
+    } catch (_) {
+      // Saved configuration unusable: fall back to a development token or the sign-in screen.
+    }
+    // Read after restore: an emailed link that opened the app may have signed in meanwhile.
+    final cloudToken = cloud.accessToken;
+    _cloud = cloudToken != null;
+    _set(cloudToken ?? await ref.read(tokenStoreProvider).read());
+    _ready = true;
+    return _token;
   }
 
+  void _set(String? token) {
+    _token = token;
+    ref.read(apiProvider).setToken(token);
+  }
+
+  void _onCloudToken(String? token) {
+    if (!_ready) return; // build() reads the latest token itself
+    if (token == null) {
+      if (!_cloud) return;
+      _cloud = false;
+      _set(null);
+      state = const AsyncData(null);
+      return;
+    }
+    final wasSignedIn = _cloud && _token != null;
+    _cloud = true;
+    _set(token);
+    if (!wasSignedIn) {
+      ref.read(tokenStoreProvider).clear(); // a real account replaces any development token
+      state = AsyncData(token);
+    }
+  }
+
+  /// Emails a sign-in link. Opening it on this phone signs in (see [_onCloudToken]).
+  Future<void> sendSignInLink(CloudAuthConfig config, String email) =>
+      ref.read(cloudAuthProvider).sendLink(config, email);
+
   Future<void> signInDev(String email) async {
-    final api = ref.read(apiProvider);
-    final token = await api.devLogin(email);
+    final token = await ref.read(apiProvider).devLogin(email);
     await ref.read(tokenStoreProvider).write(token);
-    api.setToken(token);
+    _cloud = false;
+    _set(token);
     state = AsyncData(token);
   }
 
   Future<void> signOut() async {
-    await ref.read(tokenStoreProvider).clear();
-    ref.read(apiProvider).setToken(null);
+    final wasCloud = _cloud;
+    _cloud = false;
+    _set(null);
     state = const AsyncData(null);
+    await ref.read(tokenStoreProvider).clear();
+    if (wasCloud) await ref.read(cloudAuthProvider).signOut();
   }
 }
 
