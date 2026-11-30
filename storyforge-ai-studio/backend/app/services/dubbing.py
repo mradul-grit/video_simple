@@ -1,0 +1,157 @@
+"""Timing and mixing for dubbed speech.
+
+Each original sentence gets a slot: from its start to just before the next sentence (or the end
+of the clip). The spoken translation is placed at the sentence's start. When it is longer than
+the slot it is sped up (at most MAX_SPEEDUP) and, as a last resort, trimmed with a short fade.
+The result is one track per clip, exactly as long as the clip, so every cut, caption and picture
+in the edit lines up with the dub the same way it does with the clean voice.
+"""
+
+from __future__ import annotations
+
+import io
+import subprocess
+import wave
+from array import array
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+RATE = 24000
+GAP_S = 0.08  # keep a breath between sentences
+MAX_SPEEDUP = 1.3
+FADE_S = 0.12
+MAX_LINE_CHARS = 500  # the voice service takes up to 600 characters per call
+
+
+class DubMixError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Sentence:
+    index: int  # unique within the job
+    clip_id: str
+    start: float
+    end: float
+    text: str
+
+
+def sentences(clip_id: str, result: dict[str, Any], first_index: int) -> list[Sentence]:
+    """Spoken sentences of one clip analysis, long ones split at word boundaries."""
+    out: list[Sentence] = []
+    for seg in result.get("segments") or []:
+        text = " ".join(str(seg.get("text", "")).split())
+        start, end = float(seg.get("start", 0)), float(seg.get("end", 0))
+        if not text or end <= start:
+            continue
+        pieces = _split(text)
+        span = (end - start) / len(pieces)
+        for k, piece in enumerate(pieces):
+            out.append(
+                Sentence(
+                    first_index + len(out), clip_id, start + k * span, start + (k + 1) * span, piece
+                )
+            )
+    return out
+
+
+def _split(text: str) -> list[str]:
+    if len(text) <= MAX_LINE_CHARS:
+        return [text]
+    words, pieces, cur = text.split(), [], ""
+    for w in words:
+        if cur and len(cur) + 1 + len(w) > MAX_LINE_CHARS:
+            pieces.append(cur)
+            cur = w
+        else:
+            cur = f"{cur} {w}".strip()
+    return [*pieces, cur] if cur else pieces
+
+
+def slots(items: list[Sentence], clip_duration: float) -> dict[int, tuple[float, float]]:
+    """(start, available seconds) per sentence of one clip, sorted by time."""
+    ordered = sorted(items, key=lambda s: s.start)
+    out: dict[int, tuple[float, float]] = {}
+    for k, s in enumerate(ordered):
+        limit = ordered[k + 1].start - GAP_S if k + 1 < len(ordered) else clip_duration
+        out[s.index] = (s.start, max(limit - s.start, 0.2))  # never into the next sentence
+    return out
+
+
+def _pcm(wav_bytes: bytes, tempo: float = 1.0) -> array:
+    """Mono 16-bit samples at RATE, optionally sped up without changing the pitch."""
+    cmd = ["ffmpeg", "-v", "error", "-i", "pipe:0"]
+    if abs(tempo - 1) > 0.005:
+        cmd += ["-af", f"atempo={tempo:.4f}"]
+    cmd += ["-ac", "1", "-ar", str(RATE), "-f", "s16le", "pipe:1"]
+    r = subprocess.run(cmd, input=wav_bytes, capture_output=True, timeout=120)
+    if r.returncode != 0:
+        raise DubMixError("A dubbed line could not be read.")
+    samples = array("h")
+    samples.frombytes(r.stdout[: len(r.stdout) // 2 * 2])
+    return samples
+
+
+def fit(wav_bytes: bytes, available: float) -> tuple[array, float]:
+    """Samples that fit in [available] seconds, and the speed-up used."""
+    samples = _pcm(wav_bytes)
+    seconds = len(samples) / RATE
+    tempo = 1.0
+    if seconds > available:
+        tempo = min(MAX_SPEEDUP, seconds / available)
+        samples = _pcm(wav_bytes, tempo)
+    limit = int(available * RATE)
+    if len(samples) > limit:
+        samples = samples[:limit]
+        fade = min(int(FADE_S * RATE), len(samples))
+        for i in range(fade):
+            j = len(samples) - fade + i
+            samples[j] = int(samples[j] * (1 - (i + 1) / fade))
+    return samples, tempo
+
+
+def mix(placed: list[tuple[float, array]], clip_duration: float, out_path: Path) -> None:
+    """One clip-length track: every piece at its start, the rest silence; -14 LUFS AAC."""
+    total = int(clip_duration * RATE) + 1
+    track = array("h", bytes(2 * total))
+    for start, samples in placed:
+        at = max(0, int(start * RATE))
+        n = min(len(samples), total - at)
+        if n > 0:  # pieces never overlap: slots end before the next start
+            track[at : at + n] = samples[:n]
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(track.tobytes())
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            "pipe:0",
+            "-af",
+            "loudnorm=I=-14:TP=-1.5:LRA=11",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "96k",
+            "-t",
+            f"{clip_duration:.3f}",
+            str(out_path),
+        ],
+        input=buf.getvalue(),
+        capture_output=True,
+        timeout=300,
+    )
+    if r.returncode != 0 or not out_path.exists():
+        raise DubMixError("The dubbed track could not be written.")

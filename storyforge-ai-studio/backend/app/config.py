@@ -80,6 +80,14 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_publishable_key: str = ""
     supabase_secret_key: str = ""
+    # Dubbing (docs/DUBBING.md). Voice: "gpu" = the StoryForge GPU service, "mock" = demo tones.
+    # Translator: "gemini" or "mock"; empty = Gemini when its key is set.
+    dub_provider: str = "mock"
+    dub_translator: str = ""
+    dub_gpu_url: str = ""
+    dub_gpu_token: str = ""
+    dub_gpu_timeout_seconds: int = 300
+    max_voices_per_user: int = 3
 
     visual_search_provider: str = "openverse"
     image_generation_provider: str = "disabled"

@@ -1,0 +1,129 @@
+"""StoryForge GPU service: voice-cloned speech (Chatterbox Multilingual, MIT).
+
+One small HTTP service so the same image runs on a serverless GPU (scale to zero, billed per
+second), a rented GPU box, or a laptop CPU for development. The StoryForge worker is its only
+client; requests carry a shared token. Nothing is stored: the reference voice and the text
+arrive with each request and the speech goes back in the response.
+
+POST /v1/tts      form: text, language, reference (audio file), exaggeration, cfg_weight
+                  -> audio/wav (mono, the model's sample rate)
+GET  /health      -> model, device, languages
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import logging
+import os
+import tempfile
+import threading
+import time
+from collections import OrderedDict
+from typing import Annotated, Any
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import Response
+
+logger = logging.getLogger("storyforge.gpu")
+logging.basicConfig(level=logging.INFO)
+
+TOKEN = os.environ.get("DUB_GPU_TOKEN", "")
+MAX_TEXT = 600  # characters per request: one or two spoken sentences
+MAX_REFERENCE_BYTES = 8 * 1024 * 1024
+LANGUAGES = {
+    "ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "it", "ja", "ko", "ms", "nl",
+    "no", "pl", "pt", "ru", "sv", "sw", "tr", "zh",
+}  # fmt: skip
+
+app = FastAPI(title="StoryForge GPU", docs_url=None, redoc_url=None)
+
+
+def _auth(authorization: Annotated[str | None, Header()] = None) -> None:
+    if not TOKEN:
+        raise HTTPException(503, "DUB_GPU_TOKEN is not set on the GPU service")
+    if authorization != f"Bearer {TOKEN}":
+        raise HTTPException(401, "Bad token")
+
+
+class _Model:
+    """Loaded once on first use; one generation at a time (the GPU is the bottleneck)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._model: Any = None
+        self.device = "cpu"
+        self.variant = "unloaded"
+        # Voice conditioning per reference audio: computing it takes a few seconds.
+        self._conds: OrderedDict[str, Any] = OrderedDict()
+
+    def _load(self) -> Any:
+        if self._model is None:
+            import torch
+            from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+
+            self.device = "cuda" if torch.cuda.is_available() else "cpu"
+            started = time.time()
+            try:  # newer releases ship the V3 checkpoint behind a flag
+                self._model = ChatterboxMultilingualTTS.from_pretrained(device=self.device, t3_model="v3")
+                self.variant = "multilingual-v3"
+            except TypeError:
+                self._model = ChatterboxMultilingualTTS.from_pretrained(device=self.device)
+                self.variant = "multilingual"
+            logger.info("loaded chatterbox %s on %s in %.1fs", self.variant, self.device, time.time() - started)
+        return self._model
+
+    def speak(self, text: str, language: str, reference: bytes, exaggeration: float, cfg_weight: float) -> bytes:
+        import torchaudio
+
+        key = hashlib.sha256(reference).hexdigest() + f":{exaggeration:.2f}"
+        with self._lock:
+            model = self._load()
+            conds = self._conds.get(key)
+            if conds is None:
+                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+                    f.write(reference)
+                    path = f.name
+                try:
+                    model.prepare_conditionals(path, exaggeration=exaggeration)
+                finally:
+                    os.unlink(path)
+                conds = model.conds
+                self._conds[key] = conds
+                while len(self._conds) > 32:
+                    self._conds.popitem(last=False)
+            else:
+                self._conds.move_to_end(key)
+            model.conds = conds
+            wav = model.generate(text, language_id=language, exaggeration=exaggeration, cfg_weight=cfg_weight)
+            buf = io.BytesIO()
+            torchaudio.save(buf, wav.cpu(), model.sr, format="wav")
+            return buf.getvalue()
+
+
+MODEL = _Model()
+
+
+@app.get("/health")
+def health() -> dict[str, Any]:
+    return {"ok": True, "model": MODEL.variant, "device": MODEL.device, "languages": sorted(LANGUAGES)}
+
+
+@app.post("/v1/tts", dependencies=[Depends(_auth)])
+def tts(
+    text: Annotated[str, Form(min_length=1, max_length=MAX_TEXT)],
+    language: Annotated[str, Form()],
+    reference: Annotated[UploadFile, File()],
+    exaggeration: Annotated[float, Form(ge=0.25, le=2.0)] = 0.5,
+    cfg_weight: Annotated[float, Form(ge=0.0, le=1.0)] = 0.5,
+) -> Response:
+    if language not in LANGUAGES:
+        raise HTTPException(422, f"Unsupported language {language}")
+    ref = reference.file.read(MAX_REFERENCE_BYTES + 1)
+    if not ref or len(ref) > MAX_REFERENCE_BYTES:
+        raise HTTPException(413, "Reference audio is missing or too large")
+    started = time.time()
+    audio = MODEL.speak(text.strip(), language, ref, exaggeration, cfg_weight)
+    seconds = time.time() - started
+    logger.info("tts %s %d chars in %.1fs", language, len(text), seconds)
+    return Response(audio, media_type="audio/wav", headers={"X-Generation-Seconds": f"{seconds:.2f}"})
