@@ -46,6 +46,11 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
 
     override suspend fun probe(uri: String): ClipInfo = Probe.run(context, Uris.parse(uri), uri)
 
+    override fun freeBytes(path: String): Long = FileCopy.freeBytes(path)
+
+    override suspend fun copyToApp(uri: String, outPath: String): String =
+        FileCopy.run(context, Uris.parse(uri), outPath)
+
     override suspend fun importPhoto(uri: String, outPath: String, maxSize: Long): ClipInfo =
         PhotoImport.run(context, Uris.parse(uri), outPath, maxSize.toInt())
 

@@ -94,6 +94,14 @@ abstract class MediaEngineHostApi {
   @async
   ClipInfo importPhoto(String uri, String outPath, int maxSize);
 
+  /// Free bytes on the volume that holds [path].
+  int freeBytes(String path);
+
+  /// Copies the video or file behind a content:// URI into app storage at [outPath] (for picks
+  /// whose access ends with the picker). Fails with NO_SPACE when the phone has no room.
+  @async
+  String copyToApp(String uri, String outPath);
+
   /// Cancels a running task. No-op if it already finished.
   void cancel(String taskId);
 

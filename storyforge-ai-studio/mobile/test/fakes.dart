@@ -75,6 +75,8 @@ class FakeCloudAuth implements CloudAuth {
   @override
   Future<String?> restore() async => token;
   @override
+  Future<String?> freshToken({bool force = false}) async => token;
+  @override
   Future<void> sendLink(CloudAuthConfig config, String email) async {
     if (sendError != null) throw sendError!;
     sentLinks.add(email);

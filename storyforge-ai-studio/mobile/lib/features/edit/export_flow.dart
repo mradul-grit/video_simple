@@ -17,8 +17,27 @@ import '../projects/clip_list.dart';
 
 /// Renders [plan] on the phone, records the export and shows Save / Share.
 /// The progress sheet can be closed: the export keeps running (foreground service).
+var _exportRunning = false;
+
+/// Why an export could not start; the message is shown to the user.
+class ExportRefused implements Exception {
+  const ExportRefused(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
 Future<ExportRow?> runExport(BuildContext context, WidgetRef ref, {required String projectId, required RenderPlan plan}) async {
+  if (_exportRunning) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('An export is already running. Wait for it to finish.')));
+    return null;
+  }
+  _exportRunning = true;
+  // Everything the finished export needs is read now: the editor may be closed by then, and a
+  // WidgetRef from a closed screen cannot be used.
   final engine = ref.read(mediaEngineProvider);
+  final exportsRepo = ref.read(localExportsRepoProvider);
+  final title = (await ref.read(localProjectsRepoProvider).project(projectId))?.title ?? 'Video';
   final taskId = MediaEngine.newTaskId();
   final progress = ValueNotifier<double>(0);
   final result = Completer<ExportRow?>();
@@ -27,21 +46,27 @@ Future<ExportRow?> runExport(BuildContext context, WidgetRef ref, {required Stri
   Future<void> work() async {
     try {
       await engine.pause();
+      await engine.disposePreview(); // frees its decoders for the export's own
       final base = await getApplicationSupportDirectory();
+      // 12 Mbit/s video + audio, about 1.6 MB per output second; the gallery copy needs the same again.
+      final need = (plan.durationS * 1.6e6).round();
+      final free = await engine.freeBytes(base.path);
+      if (free < need * 2 + 100 * 1024 * 1024) {
+        final mb = ((need * 2 + 100 * 1024 * 1024) / 1e6).ceil();
+        throw ExportRefused('Not enough free space. This video needs about $mb MB; free some space and try again.');
+      }
       final stamp = DateTime.now().millisecondsSinceEpoch;
       final out = '${base.path}/exports/${projectId}_$stamp.mp4';
       final path = await engine.exportPlan(jsonEncode(plan.json), out, taskId: taskId, onProgress: (p) => progress.value = p);
       final thumbs = await engine
           .thumbnails(path, outDir: '${base.path}/exports/thumbs/$stamp', count: 1, maxSize: 360)
           .catchError((_) => <String>[]);
-      final project = await ref.read(localProjectsRepoProvider).project(projectId);
       final out0 = plan.json['output']! as Map;
       result.complete(
-        await ref
-            .read(localExportsRepoProvider)
+        await exportsRepo
             .add(
               projectId: projectId,
-              title: project?.title ?? 'Video',
+              title: title,
               path: path,
               durationMs: (plan.durationS * 1000).round(),
               width: out0['width']! as int,
@@ -52,6 +77,8 @@ Future<ExportRow?> runExport(BuildContext context, WidgetRef ref, {required Stri
     } catch (e) {
       error = e;
       result.complete(null);
+    } finally {
+      _exportRunning = false;
     }
   }
 

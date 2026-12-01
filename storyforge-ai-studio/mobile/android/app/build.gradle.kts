@@ -5,6 +5,11 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val keystoreProps = java.util.Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
 android {
     namespace = "dev.storyforge.storyforge_mobile"
     // Google Play requires target API 36 since 2026-08-31.
@@ -28,12 +33,32 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        // Upload key: android/key.properties (git-ignored) with storeFile, storePassword, keyAlias,
+        // keyPassword. CI writes it from secrets. See docs/ENGINEERING.md, "Releasing".
+        if (keystoreProps.isNotEmpty()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Local test builds without a key fall back to debug signing; the Play bundle task
+            // below refuses to build that way.
+            signingConfig = if (keystoreProps.isNotEmpty()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
         }
+    }
+}
+
+gradle.taskGraph.whenReady {
+    if (allTasks.any { it.name == "bundleRelease" } && keystoreProps.isEmpty()) {
+        throw GradleException("bundleRelease needs android/key.properties (an upload key). A debug-signed bundle cannot be published.")
     }
 }
 

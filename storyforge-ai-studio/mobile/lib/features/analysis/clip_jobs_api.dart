@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+
+import '../../core/auth_interceptor.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api_client.dart';
@@ -79,6 +81,9 @@ class ClipJobsApi {
   final String baseUrl;
   final String? Function() token;
   final Dio _dio;
+
+  /// Keeps signed-in calls working across token expiry (see AuthRetryInterceptor).
+  void enableTokenRefresh(TokenRefresh refresh) => _dio.interceptors.add(AuthRetryInterceptor(_dio, refresh));
 
   String get _api => '$baseUrl${AppConfig.apiPrefix}/analysis-jobs';
   Options get _auth => Options(headers: {if (token() != null) 'Authorization': 'Bearer ${token()}'});
@@ -167,5 +172,6 @@ class ClipJobsApi {
 }
 
 final clipJobsApiProvider = Provider<ClipJobsApi>(
-  (ref) => ClipJobsApi(baseUrl: ref.watch(apiBaseUrlProvider), token: () => ref.read(sessionProvider.notifier).currentToken),
+  (ref) => (ClipJobsApi(baseUrl: ref.watch(apiBaseUrlProvider), token: () => ref.read(sessionProvider.notifier).currentToken)
+    ..enableTokenRefresh(({bool force = false}) => ref.read(sessionProvider.notifier).freshToken(force: force))),
 );

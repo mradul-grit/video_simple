@@ -8,7 +8,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api_client.dart';
+import '../../core/auth_interceptor.dart';
 import '../../core/config.dart';
+import '../../core/files.dart';
 import '../../core/providers.dart';
 import '../projects/clip_importer.dart';
 import 'edit_settings.dart';
@@ -118,6 +120,9 @@ final imageSearchProvider = Provider<ImageSearch>((ref) {
   final dio = Dio(
     BaseOptions(connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 20)),
   );
+  dio.interceptors.add(
+    AuthRetryInterceptor(dio, ({bool force = false}) => ref.read(sessionProvider.notifier).freshToken(force: force)),
+  );
   return (query) async {
     final base = ref.read(apiBaseUrlProvider);
     final token = ref.read(sessionProvider.notifier).currentToken;
@@ -223,7 +228,7 @@ class ImageLibraryController extends Notifier<ImageLibraryState> {
       for (final e in state.moments.entries)
         if (e.value.candidates.isNotEmpty) e.key: [for (final c in e.value.candidates) c.toJson()],
     };
-    await _index(d).writeAsString(jsonEncode(j));
+    await writeAtomic(_index(d), jsonEncode(j));
   }
 
   /// Searches for every moment that has no candidates yet. Safe to call often.
@@ -290,14 +295,15 @@ class ImageLibraryController extends Notifier<ImageLibraryState> {
 
   bool downloadFailed(String candidateId) => _failedDownloads.contains(candidateId);
 
-  /// Copies a gallery photo into the project; returns its path, or null when cancelled.
+  /// Brings a gallery photo into the project: upright and at most 2,560 px on its long side (the
+  /// native importer), so a 50-megapixel original never reaches the editor. Null when cancelled.
   Future<String?> importOwnPhoto() async {
     final picked = await ref.read(photoPickerProvider)();
     if (picked == null) return null;
     final d = await _images();
-    final ext = RegExp(r'\.(jpe?g|png|webp|heic)$', caseSensitive: false).firstMatch(picked)?.group(1) ?? 'jpg';
-    final copy = await File(picked).copy('${d.path}/own_${DateTime.now().millisecondsSinceEpoch}.${ext.toLowerCase()}');
-    return copy.path;
+    final out = '${d.path}/own_${DateTime.now().millisecondsSinceEpoch}.jpg';
+    final info = await ref.read(mediaEngineProvider).importPhoto(picked, out, maxSize: 2560);
+    return info.uri;
   }
 }
 

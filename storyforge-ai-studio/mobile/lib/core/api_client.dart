@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:dio/dio.dart';
+
+import 'auth_interceptor.dart';
 import 'package:flutter/foundation.dart';
 
 import 'config.dart';
@@ -100,6 +102,9 @@ class DioStoryForgeApi implements StoryForgeApi {
 
   final Dio _dio;
   final String _base;
+
+  /// Keeps signed-in calls working across token expiry (see AuthRetryInterceptor).
+  void enableTokenRefresh(TokenRefresh refresh) => _dio.interceptors.add(AuthRetryInterceptor(_dio, refresh));
   String? _token;
 
   @override

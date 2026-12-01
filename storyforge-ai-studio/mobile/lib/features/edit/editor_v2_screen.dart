@@ -79,6 +79,7 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
       if (_scrubbing || !mounted) return;
       _state = s;
       _stateAt = DateTime.now();
+      if (s.playing && !_ticker.isActive) _ticker.start();
     });
     _errorSub = _engine.previewErrors.listen((e) {
       if (mounted) setState(() => _previewError = e);
@@ -126,7 +127,10 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
     if (s.playing && !_scrubbing) p += DateTime.now().difference(_stateAt).inMilliseconds / 1000;
     final d = (ref.read(editorProvider(widget.projectId)).plan?.durationS ?? 0);
     p = p.clamp(0, d == 0 ? 0 : d).toDouble();
-    if ((p - _position).abs() > 0.015) setState(() => _position = p);
+    if ((p - _position).abs() > 0.04) setState(() => _position = p); // ~25 updates a second
+    if (!s.playing && !_scrubbing && DateTime.now().difference(_stateAt).inMilliseconds > 400 && _ticker.isActive) {
+      _ticker.stop(); // paused: no frame is requested until playback starts again
+    }
   }
 
   /// Pushes the plan to the engine, debounced so dragging a slider doesn't rebuild every frame.
@@ -141,9 +145,16 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
       final json = jsonEncode(plan.json);
       if (json == _sentPlan) return;
       _sentPlan = json;
-      unawaited(_engine.setPlan(json).catchError((Object e) {
-        if (mounted) setState(() => _previewError = '$e');
-      }));
+      unawaited(
+        _engine
+            .setPlan(json)
+            .then((_) {
+              if (mounted && _previewError != null) setState(() => _previewError = null);
+            })
+            .catchError((Object e) {
+              if (mounted) setState(() => _previewError = '$e');
+            }),
+      );
     }
 
     immediate ? go() : _planTimer = Timer(const Duration(milliseconds: 180), go);
@@ -171,6 +182,7 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
     _state = PreviewState(positionMs: (s * 1000).round(), durationMs: _state.durationMs, playing: _state.playing, ended: false);
     _stateAt = DateTime.now();
     setState(() => _position = s);
+    if (_state.playing && !_ticker.isActive) _ticker.start();
     unawaited(_engine.seekTo((s * 1000).round()));
   }
 

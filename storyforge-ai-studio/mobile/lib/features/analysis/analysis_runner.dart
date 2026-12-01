@@ -388,6 +388,7 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
   Future<String?> _send(ClipRow clip, String language, ClipFiles files) async {
     final api = ref.read(clipJobsApiProvider);
     final store = ref.read(analysisStoreProvider);
+    var queued = false;
     try {
       final existing = await store.jobId(projectId, clip.id);
       if (existing != null) {
@@ -424,9 +425,12 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
       await store.saveJob(projectId, clip.id, job.id);
       await api.upload(job.uploadUrl!, files.audio, onProgress: (p) => _set(clip.id, _of(clip.id).copyWith(progress: p)));
       await api.start(job.id);
+      queued = true;
       _set(clip.id, const ClipAnalysisState(phase: ClipPhase.analysing));
       return job.id;
     } catch (e) {
+      // A job that never started must not be resumed (and polled for ever) next time.
+      if (!queued) await store.clearJob(projectId, clip.id).catchError((Object _) {});
       _set(clip.id, ClipAnalysisState(phase: ClipPhase.failed, error: _describe(e)));
       return null;
     }
@@ -437,7 +441,22 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
     final api = ref.read(clipJobsApiProvider);
     final store = ref.read(analysisStoreProvider);
     var misses = 0;
+    var polls = 0;
+    final started = DateTime.now();
     while (!_disposed) {
+      if (DateTime.now().difference(started) > const Duration(minutes: 25)) {
+        // The server never finished: stop polling and offer Retry (a new job replaces this one).
+        await store.clearJob(projectId, clipId);
+        _set(
+          clipId,
+          const ClipAnalysisState(
+            phase: ClipPhase.failed,
+            error: 'The server is taking too long. Try again.',
+            retryable: true,
+          ),
+        );
+        return;
+      }
       ClipJob job;
       try {
         job = await api.get(jobId);
@@ -485,7 +504,9 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
         clipId,
         ClipAnalysisState(phase: ClipPhase.analysing, progress: job.progress / 100, detail: _stageLabel(job.stage)),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      // Poll fast at first, then ease off: a queue of waiting users must not become a request flood.
+      polls++;
+      await Future<void>.delayed(Duration(milliseconds: (1500 + polls * 150).clamp(1500, 6000)));
     }
   }
 }

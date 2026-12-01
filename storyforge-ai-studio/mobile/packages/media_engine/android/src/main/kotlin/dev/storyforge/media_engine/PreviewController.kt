@@ -58,6 +58,12 @@ internal class PreviewController(
         p.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
             // The surface is recreated when the app returns from the background.
             override fun onSurfaceAvailable() = attach()
+
+            // Android trims the surface when the app is in the background and memory is short:
+            // stop drawing into it, or the player keeps a dead surface (black preview on return).
+            override fun onSurfaceCleanup() {
+                player?.clearVideoSurface()
+            }
         })
         producer = p
         player = CompositionPlayer.Builder(context).build().also { it.addListener(listener) }

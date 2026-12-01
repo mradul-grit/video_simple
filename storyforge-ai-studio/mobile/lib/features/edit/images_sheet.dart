@@ -217,8 +217,8 @@ class _MomentCard extends StatelessWidget {
                       problem: failed(c.id) ? 'Tap to retry' : null,
                       child:
                           lib.files[c.id] != null
-                              ? Image.file(File(lib.files[c.id]!), fit: BoxFit.cover, errorBuilder: _broken)
-                              : Image.network(c.thumbnailUrl, fit: BoxFit.cover, errorBuilder: _broken),
+                              ? Image.file(File(lib.files[c.id]!), fit: BoxFit.cover, cacheWidth: 320, errorBuilder: _broken)
+                              : Image.network(c.thumbnailUrl, fit: BoxFit.cover, cacheWidth: 320, errorBuilder: _broken),
                     ),
                 if (images?.error != null && candidates.isEmpty)
                   Expanded(
@@ -237,7 +237,7 @@ class _MomentCard extends StatelessWidget {
                   onTap: onOwn,
                   child:
                       pick?.ownPath != null
-                          ? Image.file(File(pick!.ownPath!), fit: BoxFit.cover, errorBuilder: _broken)
+                          ? Image.file(File(pick!.ownPath!), fit: BoxFit.cover, cacheWidth: 320, errorBuilder: _broken)
                           : const Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [

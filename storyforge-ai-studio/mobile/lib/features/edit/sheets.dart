@@ -259,7 +259,7 @@ class _SubtitlesSheet extends StatelessWidget {
             min: 0.6,
             max: 1.8,
             divisions: 12,
-            onChanged: (v) => ctl.update((s) => s.copyWith(subtitleScale: v)),
+            onChanged: (v) => ctl.update((s) => s.copyWith(subtitleScale: v), coalesce: 'subtitleScale'),
           ),
         ),
         Padding(
@@ -449,7 +449,7 @@ class _LookSheet extends StatelessWidget {
             title: const Text('Strength'),
             subtitle: Slider(
               value: s.lightStrength,
-              onChanged: (v) => ctl.update((s) => s.copyWith(lightStrength: v)),
+              onChanged: (v) => ctl.update((s) => s.copyWith(lightStrength: v), coalesce: 'lightStrength'),
             ),
           ),
         if (s.light == LightPreset.softLeft || s.light == LightPreset.softRight)
@@ -522,7 +522,7 @@ class _MusicSheet extends ConsumerWidget {
               value: s.musicVolume,
               min: 0.05,
               max: 0.6,
-              onChanged: (v) => ctl.update((s) => s.copyWith(musicVolume: v)),
+              onChanged: (v) => ctl.update((s) => s.copyWith(musicVolume: v), coalesce: 'musicVolume'),
             ),
           ),
       ],

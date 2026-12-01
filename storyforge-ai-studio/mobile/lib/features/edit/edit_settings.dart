@@ -363,6 +363,12 @@ class SettingsHistory {
   bool get canUndo => _index > 0;
   bool get canRedo => _index < _items.length - 1;
 
+  /// Overwrites the newest entry (a continuing slider drag).
+  void replaceCurrent(EditSettings s) {
+    if (_index == 0) return push(s);
+    _items[_index] = s;
+  }
+
   void push(EditSettings s) {
     if (s == current) return;
     _items.removeRange(_index + 1, _items.length);

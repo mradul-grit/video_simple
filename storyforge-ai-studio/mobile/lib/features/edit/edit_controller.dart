@@ -329,8 +329,21 @@ class EditorController extends Notifier<EditorState> {
 
   // ---- Changes ----
 
-  void update(EditSettings Function(EditSettings s) change) {
-    _history.push(change(_history.current));
+  String? _lastKey;
+  DateTime _lastAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Applies a change. Changes with the same [coalesce] key within a second (a slider being
+  /// dragged) replace each other instead of filling the undo history.
+  void update(EditSettings Function(EditSettings s) change, {String? coalesce}) {
+    final next = change(_history.current);
+    final now = DateTime.now();
+    if (coalesce != null && coalesce == _lastKey && now.difference(_lastAt).inMilliseconds < 1000) {
+      _history.replaceCurrent(next);
+    } else {
+      _history.push(next);
+    }
+    _lastKey = coalesce;
+    _lastAt = now;
     _rebuild();
     _schedulePersist();
   }
