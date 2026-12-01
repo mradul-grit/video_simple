@@ -23,6 +23,15 @@ class ProviderInfo(BaseModel):
     demo_mode: bool  # True when any analysis provider returns labelled mock output
 
 
+class EnhanceInfo(BaseModel):
+    """AI sharpening limits, so the app can say what is possible before uploading anything."""
+
+    available: bool
+    demo: bool
+    max_seconds: int
+    max_minutes_per_day: int
+
+
 class AuthInfo(BaseModel):
     """How the app signs users in. Only public values."""
 
@@ -40,6 +49,7 @@ class SystemInfo(BaseModel):
     media_retention_days: int
     providers: ProviderInfo
     auth: AuthInfo
+    enhance: EnhanceInfo | None = None
 
 
 @router.get("/info", response_model=SystemInfo)
@@ -59,6 +69,12 @@ def system_info() -> SystemInfo:
             image_generation=settings.image_generation_provider,
             dubbing=settings.dub_provider,
             demo_mode=demo,
+        ),
+        enhance=EnhanceInfo(
+            available=settings.enhance_provider in ("gpu", "demo"),
+            demo=settings.enhance_provider == "demo",
+            max_seconds=settings.max_enhance_seconds,
+            max_minutes_per_day=settings.max_enhance_minutes_per_day,
         ),
         auth=AuthInfo(
             supabase_url=settings.supabase_url or None,

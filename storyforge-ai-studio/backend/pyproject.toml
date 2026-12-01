@@ -22,6 +22,7 @@ dependencies = [
   "python-multipart>=0.0.9,<1",
   "jsonschema>=4.23,<5",
   "PyJWT[crypto]>=2.8,<3",
+  "av>=14,<16",  # exact-timestamp joins of AI-sharpened video
 ]
 
 [project.optional-dependencies]

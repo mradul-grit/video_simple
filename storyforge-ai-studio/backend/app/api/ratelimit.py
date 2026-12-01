@@ -37,6 +37,7 @@ LIMITS: dict[str, tuple[int, int]] = {
     "voices:create": (5, 3600),
     "dubs:create": (10, 3600),  # each one is minutes of GPU time
     "feedback:create": (5, 3600),
+    "enhance:create": (20, 3600),
 }
 
 

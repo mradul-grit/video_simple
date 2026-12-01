@@ -646,6 +646,50 @@ class DubJob(Base):
     )
 
 
+class EnhanceJob(Base):
+    """AI sharpening of one clip's picture (docs/ENHANCEMENT.md). The phone uploads the video
+    track only (no sound), for the part of the clip the edit uses; the result replaces the
+    clip's picture on the phone. Upload deleted after processing, result after a day."""
+
+    __tablename__ = "enhance_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    client_project_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    client_clip_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    # awaiting_upload | uploaded | queued | running | completed | failed | cancelled | expired
+    status: Mapped[str] = mapped_column(
+        String(20), default="awaiting_upload", nullable=False, index=True
+    )
+    stage: Mapped[str | None] = mapped_column(String(100))
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    message: Mapped[str | None] = mapped_column(String(500))
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    declared_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    upload_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    upload_key: Mapped[str | None] = mapped_column(String(500))
+    result_key: Mapped[str | None] = mapped_column(String(500))
+    result_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    out_w: Mapped[int] = mapped_column(Integer, nullable=False)
+    out_h: Mapped[int] = mapped_column(Integer, nullable=False)
+    strength: Mapped[str] = mapped_column(String(20), nullable=False)  # natural | strong
+    frames: Mapped[int | None] = mapped_column(Integer)
+    gpu_seconds: Mapped[float | None] = mapped_column(Float)
+    provenance: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # When the user agreed to send this picture for processing (required to create the job).
+    consented_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+
+
 class Feedback(Base):
     """A problem report or idea sent from the app's "Report a problem" screen.
 

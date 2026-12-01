@@ -22,7 +22,14 @@ from fastapi.responses import FileResponse
 from sqlalchemy import update
 
 from app.api.deps import DbSession
-from app.db.models import ClipJob, ClipJobStatus, MediaAsset, MediaStatus, VoiceProfile
+from app.db.models import (
+    ClipJob,
+    ClipJobStatus,
+    EnhanceJob,
+    MediaAsset,
+    MediaStatus,
+    VoiceProfile,
+)
 from app.storage.factory import get_storage
 
 router = APIRouter(prefix="/storage", tags=["storage (local dev)"])
@@ -54,6 +61,12 @@ def _check_grant(db, key: str) -> tuple[str, str | None]:
         if voice is None or voice.upload_key != key or voice.status != "awaiting_upload":
             raise HTTPException(409, _USED)
         return "voice", voice.id
+    enhance_id = _owner_row_id(key, "enhance")
+    if enhance_id is not None:
+        job = db.get(EnhanceJob, enhance_id)
+        if job is None or job.upload_key != key or job.status != "awaiting_upload":
+            raise HTTPException(409, _USED)
+        return "enhance", job.id
     asset = db.query(MediaAsset).filter(MediaAsset.storage_key == key).first()
     if asset is None or asset.status not in (MediaStatus.pending, MediaStatus.uploading):
         raise HTTPException(409, _USED)
@@ -97,6 +110,12 @@ async def upload(
             update(ClipJob)
             .where(ClipJob.id == row_id, ClipJob.status == ClipJobStatus.awaiting_upload)
             .values(status=ClipJobStatus.uploaded, audio_bytes=total)
+        ).rowcount
+    elif kind == "enhance":
+        claimed = db.execute(
+            update(EnhanceJob)
+            .where(EnhanceJob.id == row_id, EnhanceJob.status == "awaiting_upload")
+            .values(status="uploaded", upload_bytes=total)
         ).rowcount
     elif kind == "voice":
         claimed = db.execute(

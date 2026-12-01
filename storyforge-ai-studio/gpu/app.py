@@ -1,4 +1,5 @@
-"""StoryForge GPU service: voice-cloned speech (Chatterbox Multilingual, MIT).
+"""StoryForge GPU service: voice-cloned speech (Chatterbox Multilingual, MIT) and AI video
+sharpening (Real-ESRGAN compact, BSD-3-Clause; see enhance.py).
 
 One small HTTP service so the same image runs on a serverless GPU (scale to zero, billed per
 second), a rented GPU box, or a laptop CPU for development. The StoryForge worker is its only
@@ -7,6 +8,8 @@ arrive with each request and the speech goes back in the response.
 
 POST /v1/tts      form: text, language, reference (audio file), exaggeration, cfg_weight
                   -> audio/wav (mono, the model's sample rate)
+POST /v1/enhance  form: video (MP4, picture only), out_w, out_h, rotation, denoise, stabilize
+                  -> video/mp4 (H.264, same frame timestamps)
 GET  /health      -> model, device, languages
 """
 
@@ -24,7 +27,8 @@ from collections import OrderedDict
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
+from starlette.background import BackgroundTask
 
 logger = logging.getLogger("storyforge.gpu")
 logging.basicConfig(level=logging.INFO)
@@ -150,3 +154,59 @@ def tts(
     seconds = time.time() - started
     logger.info("tts %s %d chars in %.1fs", language, len(text), seconds)
     return Response(audio, media_type="audio/wav", headers={"X-Generation-Seconds": f"{seconds:.2f}"})
+
+
+MAX_VIDEO_BYTES = 400 * 1024 * 1024
+
+
+@app.post("/v1/enhance", dependencies=[Depends(_auth)])
+def enhance(
+    video: Annotated[UploadFile, File()],
+    out_w: Annotated[int, Form(ge=64, le=2560)],
+    out_h: Annotated[int, Form(ge=64, le=2560)],
+    rotation: Annotated[int, Form()] = 0,
+    denoise: Annotated[float, Form(ge=0.0, le=1.0)] = 0.5,
+    stabilize: Annotated[float, Form(ge=0.0, le=0.8)] = 0.5,
+) -> FileResponse:
+    """One piece of video (a few seconds, cut on key frames by the worker) in, sharpened out."""
+    from pathlib import Path
+
+    from enhance import ENHANCER
+
+    if out_w % 2 or out_h % 2:
+        raise HTTPException(422, "Output size must be even")
+    work = Path(tempfile.mkdtemp(prefix="enh_"))
+    src, dst = work / "in.mp4", work / "out.mp4"
+
+    def cleanup() -> None:
+        for f in (src, dst):
+            f.unlink(missing_ok=True)
+        work.rmdir()
+
+    total = 0
+    with src.open("wb") as f:
+        while chunk := video.file.read(1 << 20):
+            total += len(chunk)
+            if total > MAX_VIDEO_BYTES:
+                cleanup()
+                raise HTTPException(413, "Video piece too large")
+            f.write(chunk)
+    try:
+        stats = ENHANCER.run(src, dst, out_w=out_w, out_h=out_h, rotation=rotation, denoise=denoise, stabilize=stabilize)
+    except ValueError as e:
+        cleanup()
+        raise HTTPException(422, f"Can't enhance this video: {e}") from e
+    except Exception as e:  # damaged input, codec trouble
+        cleanup()
+        logger.exception("enhance failed")
+        raise HTTPException(422, "Can't read this video") from e
+    logger.info(
+        "enhance %dx%d -> %dx%d, %d frames in %.1fs on %s",
+        stats.in_w, stats.in_h, stats.out_w, stats.out_h, stats.frames, stats.seconds, stats.device,
+    )
+    return FileResponse(
+        dst,
+        media_type="video/mp4",
+        headers={"X-Frames": str(stats.frames), "X-Generation-Seconds": f"{stats.seconds:.2f}", "X-Device": stats.device},
+        background=BackgroundTask(cleanup),
+    )
