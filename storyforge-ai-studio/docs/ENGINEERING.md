@@ -73,7 +73,8 @@ heartbeat age, free disk and a list of problems.
   file temporarily it is copied into the app (after checking free space).
 - **Export**: checks free space first (about 1.6 MB per output second, twice for the gallery copy),
   runs one at a time, frees the preview's decoders first, and keeps working if the editor is
-  closed.
+  closed. Its notification shows the percentage; when the user is away a second notification says
+  the video is ready or failed.
 - **Smooth editor**: the preview clock stops when paused; slider drags are one undo step; pictures
   decode at the size shown.
 - **Release build**: signed with the upload key from `android/key.properties` (the Play bundle
@@ -147,16 +148,21 @@ again (no data is lost; it lives in Docker's volumes).
 
 Open, in priority order:
 
-1. Ask for the storage permission at runtime on Android 9 before saving to the gallery (declared,
-   not yet requested).
-2. Ask for the notification permission (Android 13+) so export progress is visible, and add a
-   "ready" notification and the Android 15 foreground-service timeout.
-3. Local data is not tied to the account: on a shared phone the next user sees the projects.
-4. Drift migration tests (schema dumps for v1 to v3).
-5. HDR detection below Android 11 and an encoder-capability cap for 4K output.
-6. S3/R2 storage adapter; a remote crash reporter in the app.
-7. Batch status endpoint so many waiting phones poll less.
-8. List screens: build tiles lazily and check files outside `build`.
+Done on 1 Dec 2026: the storage permission on Android 9 and the notification permission on
+Android 13+ are requested at runtime (`debd167`); the export notification shows progress, a
+"ready"/"failed" notification appears when the app is in the background, and the Android 15
+time limit stops the service cleanly. Settings shows the space used on the phone, clears
+temporary files, and sign-out can remove this phone's projects for a shared phone (`73f0004`).
+"Report a problem" sends a message with the scrubbed error log to the `feedback` table
+(migration 0007, 5 an hour, kept 180 days, deleted with the account) (`0e9986b`). Read reports
+with `select created_at, category, message from feedback order by created_at desc;`.
+
+1. Drift migration tests (schema dumps for v1 to v3).
+2. HDR detection below Android 11 and an encoder-capability cap for 4K output.
+3. S3/R2 storage adapter; a remote crash reporter in the app.
+4. Batch status endpoint so many waiting phones poll less.
+5. List screens: build tiles lazily and check files outside `build`.
+6. Device check of the permission dialogs and notifications (the phone was locked on 1 Dec).
 
 ## Added media (pictures, GIFs, videos over the edit)
 
