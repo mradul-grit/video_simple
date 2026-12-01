@@ -65,10 +65,10 @@ internal class Exporter(private val context: Context) {
         val encoders = DefaultEncoderFactory.Builder(context)
             .setRequestedVideoEncoderSettings(
                 VideoEncoderSettings.Builder()
-                    .setBitrate(VIDEO_BITRATE)
+                    .setBitrate(videoBitrate(plan.width, plan.height))
                     .setEncodingProfileLevel(
                         MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,
-                        MediaCodecInfo.CodecProfileLevel.AVCLevel42,
+                        if (plan.width.toLong() * plan.height > 2_228_224) MediaCodecInfo.CodecProfileLevel.AVCLevel51 else MediaCodecInfo.CodecProfileLevel.AVCLevel42,
                     )
                     .setiFrameIntervalSeconds(1f)
                     .build(),
@@ -119,6 +119,10 @@ internal class Exporter(private val context: Context) {
 
     private companion object {
         const val VIDEO_BITRATE = 12_000_000
+
+        /** 12 Mbit/s at 1080x1920, scaled with the pixel count: about 21 at 2K and 40 at 4K. */
+        fun videoBitrate(width: Int, height: Int): Int =
+            (VIDEO_BITRATE * (width.toDouble() * height / (1080.0 * 1920))).toInt().coerceIn(VIDEO_BITRATE, 40_000_000)
         const val AUDIO_BITRATE = 192_000
     }
 }

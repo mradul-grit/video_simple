@@ -34,8 +34,10 @@ internal object PlanComposition {
      */
     private var appContext: Context? = null
 
-    fun build(context: Context, plan: Plan, forExport: Boolean = false): Composition {
+    fun build(context: Context, fullPlan: Plan, forExport: Boolean = false): Composition {
         appContext = context.applicationContext
+        // The preview never renders above 1080p-class: a 2K/4K export would only slow it down.
+        val plan = if (forExport) fullPlan else previewSized(fullPlan)
         val video = plan.segments.map { seg ->
             val src = plan.sources.getValue(seg.clipId)
             if (src.isImage) {
@@ -49,9 +51,11 @@ internal object PlanComposition {
                     .setEffects(Effects(emptyList<AudioProcessor>(), videoEffects(plan, seg, src)))
                     .build()
             } else {
-                EditedMediaItem.Builder(mediaItem(src.uri, seg))
+                // An AI-enhanced clip shows its enhanced picture; its sound stays the original's.
+                val item = if (src.videoUri != null) mediaItem(src.videoUri, seg, src.videoOffsetMs) else mediaItem(src.uri, seg)
+                EditedMediaItem.Builder(item)
                     .setRemoveAudio(true)
-                    .setDurationUs(src.durationUs)
+                    .apply { if (src.videoUri == null) setDurationUs(src.durationUs) }
                     .setEffects(Effects(emptyList<AudioProcessor>(), videoEffects(plan, seg, src)))
                     .build()
             }
@@ -191,19 +195,34 @@ internal object PlanComposition {
         }.build()
     }
 
-    private fun mediaItem(uri: String, seg: PlanSegment): MediaItem =
+    private fun mediaItem(uri: String, seg: PlanSegment, offsetMs: Long = 0): MediaItem =
         MediaItem.Builder()
             .setUri(Uris.parse(uri))
             .setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(seg.srcStartMs)
-                    .setEndPositionMs(seg.srcEndMs)
+                    .setStartPositionMs((seg.srcStartMs - offsetMs).coerceAtLeast(0))
+                    .setEndPositionMs((seg.srcEndMs - offsetMs).coerceAtLeast(1))
                     .build(),
             )
             .build()
 
+    /** [plan] scaled to fit 1920 px on its long side (same shape), for the live preview. */
+    private fun previewSized(plan: Plan): Plan {
+        val long = maxOf(plan.width, plan.height)
+        if (long <= PREVIEW_MAX_LONG) return plan
+        val k = PREVIEW_MAX_LONG.toDouble() / long
+        fun even(v: Int) = maxOf(2, ((v * k) / 2).toInt() * 2)
+        return plan.copy(width = even(plan.width), height = even(plan.height))
+    }
+
+    private const val PREVIEW_MAX_LONG = 1920
+
     private fun videoEffects(plan: Plan, seg: PlanSegment, src: PlanSource): List<Effect> {
         val effects = mutableListOf<Effect>()
+        // On-phone enhancement works on the clip's own pixels, before framing and scaling. Clips
+        // with an AI picture are already clean and sharp, and photos do not need it.
+        val enhance = plan.enhance?.takeIf { src.videoUri == null && !src.isImage }
+        if (enhance != null) effects += EnhanceEffect(enhance)
         val c = seg.crop
         if (!c.isFull) {
             // Plan crop is fractions from the top-left; Media3 wants -1..1 with y up.
@@ -223,6 +242,7 @@ internal object PlanComposition {
             Presentation.LAYOUT_SCALE_TO_FIT
         }
         effects += Presentation.createForWidthAndHeight(plan.width, plan.height, layout)
+        if (enhance != null) effects += SharpenEffect(enhance.sharpen)
         plan.light?.let { (preset, strength) ->
             // The face position inside the output frame: crop and zoom move it.
             val (fx, fy) = src.face ?: (0.5 to 0.38)

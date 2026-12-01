@@ -9,6 +9,8 @@ import '../../core/db/db_providers.dart';
 import '../analysis/analysis_runner.dart';
 import '../analysis/clip_result.dart';
 import '../dub/dub_controller.dart';
+import '../enhance/enhance_controller.dart';
+import '../enhance/enhance_models.dart';
 import '../projects/clip_importer.dart';
 import '../projects/output_format.dart';
 import '../editor/render_plan.dart';
@@ -80,6 +82,9 @@ class EditorController extends Notifier<EditorState> {
   ImageLibraryState _images = const ImageLibraryState();
   String _preset = 'reels';
   ProjectDubs _dubs = const ProjectDubs();
+  ProjectEnhancements _ai = const ProjectEnhancements();
+  int _maxShort = 1080;
+  bool _compare = false;
   Timer? _save;
   late AppDatabase _db;
 
@@ -122,6 +127,17 @@ class EditorController extends Notifier<EditorState> {
       _images = next;
       _rebuild();
     });
+    ref.listen(enhanceProvider(projectId), (_, next) {
+      _ai = next;
+      _rebuild();
+    });
+    ref.listen(deviceProfileProvider, (_, next) {
+      final m = maxShortSide(next.value);
+      if (m != _maxShort) {
+        _maxShort = m;
+        _rebuild();
+      }
+    }, fireImmediately: true);
     unawaited(_load());
     return EditorState.empty;
   }
@@ -184,7 +200,9 @@ class EditorController extends Notifier<EditorState> {
     final s = _history.current;
     final order = [for (final c in _clips) c.id];
     final items = _withDub(allItems(_analysis.results, order, s, ai: _analysis.ai), s);
-    final plan = _clips.isEmpty ? null : _plan(s, items);
+    // Comparing: the same edit with the original pictures (no enhancement, no AI pictures).
+    final shown = _compare ? s.copyWith(enhance: EnhanceLevel.off, aiEnhance: false) : s;
+    final plan = _clips.isEmpty ? null : _plan(shown, items);
     state = EditorState(
       loaded: loaded ?? state.loaded,
       clips: _clips,
@@ -240,17 +258,30 @@ class EditorController extends Notifier<EditorState> {
     }
   }
 
+  /// The plan, with AI pictures for the clips whose picture covers every part the edit uses.
   RenderPlan _plan(EditSettings s, List<EditItem> items) {
+    final base = _planWith(s, items, const {});
+    if (!s.aiEnhance || !_ai.clips.values.any((c) => c.ready)) return base;
+    final used = usedRanges(base);
+    final ai = <String, EnhancedClip>{
+      for (final c in _ai.clips.values)
+        if (used[c.clipId] case final r? when c.covers(r.start, r.end)) c.clipId: c,
+    };
+    return ai.isEmpty ? base : _planWith(s, items, ai);
+  }
+
+  RenderPlan _planWith(EditSettings s, List<EditItem> items, Map<String, EnhancedClip> ai) {
     final subtitleStyle = {'style': s.subtitleStyle.name, 'x': s.subtitleX, 'y': s.subtitleY, 'scale': s.subtitleScale};
     ImageLayout layoutOf(EditItem i) => s.imagePicks[i.id]?.layout ?? ImageLayout.full;
     final original = keepsOriginalFrame(_preset);
-    final size = outputSize(_preset, [
+    final formatSize = outputSize(_preset, [
       for (final c in _clips)
         (
           size: c.rotation % 180 == 90 ? (width: c.height, height: c.width) : (width: c.width, height: c.height),
           isImage: c.isImage,
         ),
     ]);
+    final size = scaledOutput(formatSize, s.outputQuality.shortSide, maxShort: _maxShort);
     final suggestions = [
       for (final i in items)
         PlanSuggestion(
@@ -299,6 +330,8 @@ class EditorController extends Notifier<EditorState> {
             isHdr: c.isHdr,
             stats: _stats[c.id],
             isImage: c.isImage,
+            videoUri: ai[c.id]?.path,
+            videoOffsetS: ai[c.id]?.offsetS ?? 0,
           ),
       ],
       suggestions: suggestions,
@@ -342,6 +375,7 @@ class EditorController extends Notifier<EditorState> {
         faces: _faces,
         autoZoom: !original && s.autoZoom && items.any((i) => i.kind.startsWith('cut.') && itemOn(i, s)),
         lightPreset: s.light.planName,
+        enhance: s.enhance.name,
         lightStrength: s.lightStrength,
         music: s.musicTrack == null ? null : MusicChoice(path: s.musicTrack!, volume: s.musicVolume),
         speechByClip: _activeDub(s) != null
@@ -349,6 +383,18 @@ class EditorController extends Notifier<EditorState> {
             : {for (final e in _analysis.results.entries) e.key: e.value.speech},
       ),
     );
+  }
+
+  /// Whether the picture is enhanced at all (on-phone or an AI picture in use).
+  bool get hasEnhancement =>
+      _history.current.enhance != EnhanceLevel.off ||
+      (_history.current.aiEnhance && _ai.clips.values.any((c) => c.ready));
+
+  /// While true the preview shows the original pictures (not part of undo).
+  void setCompare(bool on) {
+    if (on == _compare) return;
+    _compare = on;
+    _rebuild();
   }
 
   // ---- Changes ----

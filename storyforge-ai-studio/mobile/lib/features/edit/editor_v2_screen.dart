@@ -303,6 +303,22 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
                                 ),
                               if (!_state.playing && _texture != null)
                                 const IgnorePointer(child: Center(child: Icon(Icons.play_circle_fill_rounded, size: 72, color: Colors.white70))),
+                              if (_texture != null && ctl.hasEnhancement)
+                                Positioned(
+                                  right: 8,
+                                  top: 8,
+                                  child: Listener(
+                                    key: const Key('compare-original'),
+                                    onPointerDown: (_) => ctl.setCompare(true),
+                                    onPointerUp: (_) => ctl.setCompare(false),
+                                    onPointerCancel: (_) => ctl.setCompare(false),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(14)),
+                                      child: const Text('Hold: original', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                    ),
+                                  ),
+                                ),
                               if (_previewError != null)
                                 Positioned(
                                   left: 12,

@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
 import '../dub/dub_section.dart';
+import '../enhance/ai_enhance_sheet.dart';
+import '../enhance/enhance_models.dart';
 import '../projects/clip_importer.dart';
 import 'edit_controller.dart';
 import 'edit_settings.dart';
@@ -424,7 +426,7 @@ class _VoiceSheet extends StatelessWidget {
 
 // ---------------------------------------------------------------- Look (light, zoom, framing)
 
-class _LookSheet extends StatelessWidget {
+class _LookSheet extends ConsumerWidget {
   const _LookSheet({required this.st, required this.ctl, required this.scroll});
 
   final EditorState st;
@@ -432,12 +434,57 @@ class _LookSheet extends StatelessWidget {
   final ScrollController scroll;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final s = st.settings;
+    final maxShort = maxShortSide(ref.watch(deviceProfileProvider).value);
     return ListView(
       controller: scroll,
       children: [
-        const _Header(title: 'Look', subtitle: 'Light, zoom and framing'),
+        const _Header(title: 'Look', subtitle: 'Picture, light, zoom and framing'),
+        ListTile(
+          title: const Text('Enhance picture'),
+          subtitle: const Text('Less grain, more detail. Done on your phone, free, in the preview too.'),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+          child: Wrap(
+            spacing: SfSpace.sm,
+            children: [
+              for (final e in EnhanceLevel.values)
+                ChoiceChip(
+                  key: Key('enhance-${e.name}'),
+                  label: Text(e.label),
+                  selected: s.enhance == e,
+                  onSelected: (_) => ctl.update((s) => s.copyWith(enhance: e)),
+                ),
+            ],
+          ),
+        ),
+        AiEnhanceTile(projectId: ctl.projectId, st: st, ctl: ctl),
+        ListTile(
+          title: const Text('Export size'),
+          subtitle: Text(
+            maxShort < 2160
+                ? 'This phone exports up to ${maxShort == 1440 ? '2K' : '1080p'}.'
+                : 'Bigger files; worth it for clips that are sharp (or AI-sharpened).',
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+          child: Wrap(
+            spacing: SfSpace.sm,
+            children: [
+              for (final q in OutputQuality.values)
+                ChoiceChip(
+                  key: Key('quality-${q.name}'),
+                  label: Text(q.label),
+                  selected: s.outputQuality == q,
+                  onSelected: q.shortSide > maxShort ? null : (_) => ctl.update((s) => s.copyWith(outputQuality: q)),
+                ),
+            ],
+          ),
+        ),
+        const Divider(),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
           child: Wrap(

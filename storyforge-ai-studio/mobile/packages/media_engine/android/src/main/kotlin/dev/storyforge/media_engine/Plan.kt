@@ -19,6 +19,12 @@ internal data class PlanSource(
     val face: Pair<Double, Double>? = null,
     /** A still photo shown for [durationUs]. */
     val isImage: Boolean = false,
+    /**
+     * The AI-enhanced picture of this clip (video only, the sound stays the original's), and where
+     * it starts in the clip: source time t is at t - [videoOffsetMs] in that file.
+     */
+    val videoUri: String? = null,
+    val videoOffsetMs: Long = 0,
 ) {
     val displayWidth get() = if (rotation % 180 == 90) height else width
     val displayHeight get() = if (rotation % 180 == 90) width else height
@@ -96,8 +102,10 @@ internal data class Plan(
     /** (preset, strength) or null when the light is off. */
     val light: Pair<String, Double>? = null,
     val music: PlanMusic? = null,
+    /** On-phone enhancement for clips without an AI picture: "natural" or "strong". */
+    val enhance: EnhanceLevel? = null,
 ) {
-    val hasHdr get() = sources.values.any { it.isHdr }
+    val hasHdr get() = sources.values.any { it.isHdr && it.videoUri == null }
 }
 
 internal object PlanParser {
@@ -131,6 +139,8 @@ internal object PlanParser {
                         },
                         face = s.optJSONObject("face")?.let { it.getDouble("x") to it.getDouble("y") },
                         isImage = s.optBoolean("is_image", false),
+                        videoUri = s.optJSONObject("video")?.optString("uri")?.takeIf { it.isNotEmpty() },
+                        videoOffsetMs = ((s.optJSONObject("video")?.optDouble("offset_s", 0.0) ?: 0.0) * 1000).roundToLong(),
                     )
                 }
             }
@@ -238,6 +248,7 @@ internal object PlanParser {
                 videos = videos,
                 voiceGain = voice.optDouble("volume", 1.0),
                 light = root.optJSONObject("light")?.let { it.getString("preset") to it.getDouble("strength") },
+                enhance = root.optJSONObject("enhance")?.let { EnhanceLevel.of(it.optString("level")) },
                 music = root.optJSONObject("music")?.let { m ->
                     val sp = m.getJSONArray("speech")
                     PlanMusic(

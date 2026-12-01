@@ -284,6 +284,134 @@ struct ClipInfo: Hashable, CustomStringConvertible {
   }
 }
 
+/// What this phone can do (for choosing how to enhance and how big to export).
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct DeviceProfile: Hashable, CustomStringConvertible {
+  var ramMb: Int64
+  /// Android's own low-RAM flag (Go edition phones).
+  var lowRam: Bool
+  var sdk: Int64
+  var model: String
+  /// A hardware H.264 encoder takes 1440x2560 / 2160x3840 at 30 fps.
+  var encodes2k: Bool
+  var encodes4k: Bool
+  /// "wifi" (unmetered), "cellular" (metered) or "none".
+  var network: String
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> DeviceProfile? {
+    let ramMb = pigeonVar_list[0] as! Int64
+    let lowRam = pigeonVar_list[1] as! Bool
+    let sdk = pigeonVar_list[2] as! Int64
+    let model = pigeonVar_list[3] as! String
+    let encodes2k = pigeonVar_list[4] as! Bool
+    let encodes4k = pigeonVar_list[5] as! Bool
+    let network = pigeonVar_list[6] as! String
+
+    return DeviceProfile(
+      ramMb: ramMb,
+      lowRam: lowRam,
+      sdk: sdk,
+      model: model,
+      encodes2k: encodes2k,
+      encodes4k: encodes4k,
+      network: network
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      ramMb,
+      lowRam,
+      sdk,
+      model,
+      encodes2k,
+      encodes4k,
+      network,
+    ]
+  }
+  static func == (lhs: DeviceProfile, rhs: DeviceProfile) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MessagesPigeonInternal.deepEquals(lhs.ramMb, rhs.ramMb) && MessagesPigeonInternal.deepEquals(lhs.lowRam, rhs.lowRam) && MessagesPigeonInternal.deepEquals(lhs.sdk, rhs.sdk) && MessagesPigeonInternal.deepEquals(lhs.model, rhs.model) && MessagesPigeonInternal.deepEquals(lhs.encodes2k, rhs.encodes2k) && MessagesPigeonInternal.deepEquals(lhs.encodes4k, rhs.encodes4k) && MessagesPigeonInternal.deepEquals(lhs.network, rhs.network)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("DeviceProfile")
+    MessagesPigeonInternal.deepHash(value: ramMb, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: lowRam, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: sdk, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: model, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: encodes2k, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: encodes4k, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: network, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "DeviceProfile(ramMb: \(String(describing: ramMb)), lowRam: \(String(describing: lowRam)), sdk: \(String(describing: sdk)), model: \(String(describing: model)), encodes2k: \(String(describing: encodes2k)), encodes4k: \(String(describing: encodes4k)), network: \(String(describing: network)))"
+  }
+}
+
+/// A lossless copy of a clip's video track (see [MediaEngineHostApi.cutVideoTrack]).
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct VideoCutResult: Hashable, CustomStringConvertible {
+  var path: String
+  /// Where the copy really starts in the clip (the key frame at or before the asked start).
+  var startMs: Int64
+  var durationMs: Int64
+  var frames: Int64
+  var bytes: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> VideoCutResult? {
+    let path = pigeonVar_list[0] as! String
+    let startMs = pigeonVar_list[1] as! Int64
+    let durationMs = pigeonVar_list[2] as! Int64
+    let frames = pigeonVar_list[3] as! Int64
+    let bytes = pigeonVar_list[4] as! Int64
+
+    return VideoCutResult(
+      path: path,
+      startMs: startMs,
+      durationMs: durationMs,
+      frames: frames,
+      bytes: bytes
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      path,
+      startMs,
+      durationMs,
+      frames,
+      bytes,
+    ]
+  }
+  static func == (lhs: VideoCutResult, rhs: VideoCutResult) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MessagesPigeonInternal.deepEquals(lhs.path, rhs.path) && MessagesPigeonInternal.deepEquals(lhs.startMs, rhs.startMs) && MessagesPigeonInternal.deepEquals(lhs.durationMs, rhs.durationMs) && MessagesPigeonInternal.deepEquals(lhs.frames, rhs.frames) && MessagesPigeonInternal.deepEquals(lhs.bytes, rhs.bytes)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("VideoCutResult")
+    MessagesPigeonInternal.deepHash(value: path, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: startMs, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: durationMs, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: frames, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: bytes, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "VideoCutResult(path: \(String(describing: path)), startMs: \(String(describing: startMs)), durationMs: \(String(describing: durationMs)), frames: \(String(describing: frames)), bytes: \(String(describing: bytes)))"
+  }
+}
+
 /// Median face position in a clip, as fractions of the displayed frame.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
@@ -357,6 +485,10 @@ private class MessagesPigeonCodecReader: FlutterStandardReader {
     case 129:
       return ClipInfo.fromList(self.readValue() as! [Any?])
     case 130:
+      return DeviceProfile.fromList(self.readValue() as! [Any?])
+    case 131:
+      return VideoCutResult.fromList(self.readValue() as! [Any?])
+    case 132:
       return FaceInfo.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -369,8 +501,14 @@ private class MessagesPigeonCodecWriter: FlutterStandardWriter {
     if let value = value as? ClipInfo {
       super.writeByte(129)
       super.writeValue(value.toList())
-    } else if let value = value as? FaceInfo {
+    } else if let value = value as? DeviceProfile {
       super.writeByte(130)
+      super.writeValue(value.toList())
+    } else if let value = value as? VideoCutResult {
+      super.writeByte(131)
+      super.writeValue(value.toList())
+    } else if let value = value as? FaceInfo {
+      super.writeByte(132)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -412,6 +550,11 @@ protocol MediaEngineHostApi {
   func importPhoto(uri: String, outPath: String, maxSize: Int64) async throws -> ClipInfo
   /// Free bytes on the volume that holds [path].
   func freeBytes(path: String) throws -> Int64
+  /// RAM, encoder limits and network of this phone.
+  func deviceProfile() throws -> DeviceProfile
+  /// Copies the video track of [uri] between [startMs] and [endMs] to an MP4 at [outPath] without
+  /// re-encoding and without sound (for cloud enhancement: the sound never leaves the phone).
+  func cutVideoTrack(uri: String, startMs: Int64, endMs: Int64, outPath: String) async throws -> VideoCutResult
   /// Copies the video or file behind a content:// URI into app storage at [outPath] (for picks
   /// whose access ends with the picker). Fails with NO_SPACE when the phone has no room.
   func copyToApp(uri: String, outPath: String) async throws -> String
@@ -565,6 +708,42 @@ class MediaEngineHostApiSetup {
       }
     } else {
       freeBytesChannel.setMessageHandler(nil)
+    }
+    /// RAM, encoder limits and network of this phone.
+    let deviceProfileChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.deviceProfile\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      deviceProfileChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.deviceProfile()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      deviceProfileChannel.setMessageHandler(nil)
+    }
+    /// Copies the video track of [uri] between [startMs] and [endMs] to an MP4 at [outPath] without
+    /// re-encoding and without sound (for cloud enhancement: the sound never leaves the phone).
+    let cutVideoTrackChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.cutVideoTrack\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      cutVideoTrackChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let uriArg = args[0] as! String
+        let startMsArg = args[1] as! Int64
+        let endMsArg = args[2] as! Int64
+        let outPathArg = args[3] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.cutVideoTrack(uri: uriArg, startMs: startMsArg, endMs: endMsArg, outPath: outPathArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      cutVideoTrackChannel.setMessageHandler(nil)
     }
     /// Copies the video or file behind a content:// URI into app storage at [outPath] (for picks
     /// whose access ends with the picker). Fails with NO_SPACE when the phone has no room.

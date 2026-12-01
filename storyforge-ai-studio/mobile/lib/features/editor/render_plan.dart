@@ -18,10 +18,17 @@ class PlanClip {
     this.isHdr = false,
     this.stats,
     this.isImage = false,
+    this.videoUri,
+    this.videoOffsetS = 0,
   });
 
   final String id;
   final String uri;
+
+  /// The AI-sharpened picture of this clip (video only; the sound stays [uri]'s). It starts at
+  /// [videoOffsetS] in the clip.
+  final String? videoUri;
+  final double videoOffsetS;
 
   /// Mean brightness and colour (0..1) for auto light; null when not measured yet.
   final ({double luma, double r, double g, double b})? stats;
@@ -109,7 +116,11 @@ class PlanSettings {
     this.minKeepS = 0.15,
     this.fadeMs = 15,
     this.voiceVolume = 1.0,
+    this.enhance = 'off',
   });
+
+  /// On-phone enhancement: off | natural | strong.
+  final String enhance;
 
   final int width;
   final int height;
@@ -148,6 +159,19 @@ class PlanSettings {
   final double voiceVolume;
 
   bool on(String key) => switches[key] ?? false;
+}
+
+/// The part of each clip the edit uses (first and last source second of its segments).
+Map<String, ({double start, double end})> usedRanges(RenderPlan plan) {
+  final out = <String, ({double start, double end})>{};
+  for (final v in (plan.json['video'] as List? ?? const [])) {
+    final m = (v as Map).cast<String, dynamic>();
+    final id = m['clip_id'] as String;
+    final a = (m['src_start'] as num).toDouble(), b = (m['src_end'] as num).toDouble();
+    final r = out[id];
+    out[id] = r == null ? (start: a, end: b) : (start: math.min(r.start, a), end: math.max(r.end, b));
+  }
+  return out;
 }
 
 /// Whether a suggestion is part of the edit right now.
@@ -510,6 +534,7 @@ Map<String, Object?> _toJson(
           'has_audio': c.hasAudio,
           'is_hdr': c.isHdr,
           if (c.isImage) 'is_image': true,
+          if (c.videoUri != null) 'video': {'uri': c.videoUri, 'offset_s': _r(c.videoOffsetS)},
           if (c.stats != null)
             'stats': {'luma': _r(c.stats!.luma), 'r': _r(c.stats!.r), 'g': _r(c.stats!.g), 'b': _r(c.stats!.b)},
           if (st.faces[c.id] != null) 'face': {'x': _r(st.faces[c.id]!.x), 'y': _r(st.faces[c.id]!.y)},
@@ -556,5 +581,6 @@ Map<String, Object?> _toJson(
             'speech': speech,
           },
     'light': light ? {'preset': st.lightPreset, 'strength': st.lightStrength} : null,
+    'enhance': st.enhance == 'off' ? null : {'level': st.enhance},
   };
 }

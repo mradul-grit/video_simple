@@ -50,6 +50,29 @@ enum LightPreset {
   };
 }
 
+/// On-phone picture enhancement (cleaner and sharper), live in the preview and the export.
+enum EnhanceLevel {
+  off('Off'),
+  natural('Natural'),
+  strong('Strong');
+
+  const EnhanceLevel(this.label);
+  final String label;
+}
+
+/// Export size. [auto] keeps the format's own size (1080x1920, or the clip's size for "Video");
+/// the others set the short side.
+enum OutputQuality {
+  auto('Standard', 0),
+  p1080('1080p', 1080),
+  p1440('2K', 1440),
+  p2160('4K', 2160);
+
+  const OutputQuality(this.label, this.shortSide);
+  final String label;
+  final int shortSide;
+}
+
 enum SubtitleStyle {
   boldWhite('Bold white'),
   highlight('Yellow highlight'),
@@ -173,6 +196,9 @@ class EditSettings {
     this.dubLanguage,
     this.voiceVolume = 1.0,
     this.userMedia = const [],
+    this.enhance = EnhanceLevel.off,
+    this.outputQuality = OutputQuality.auto,
+    this.aiEnhance = true,
   });
 
   factory EditSettings.fromJson(Map<String, dynamic> j) {
@@ -206,6 +232,9 @@ class EditSettings {
       dubLanguage: j['dub_language'] as String?,
       voiceVolume: (j['voice_volume'] as num?)?.toDouble() ?? d.voiceVolume,
       userMedia: [for (final m in (j['user_media'] as List? ?? const [])) UserMedia.fromJson((m as Map).cast())],
+      enhance: pick(EnhanceLevel.values, j['enhance'], d.enhance),
+      outputQuality: pick(OutputQuality.values, j['output_quality'], d.outputQuality),
+      aiEnhance: j['ai_enhance'] as bool? ?? d.aiEnhance,
       imagePicks: ((j['image_picks'] as Map?) ?? const {}).map(
         (k, v) => MapEntry(k as String, ImagePick.fromJson((v as Map).cast())),
       ),
@@ -258,6 +287,15 @@ class EditSettings {
   /// Pictures, GIFs and videos the user added over the edit.
   final List<UserMedia> userMedia;
 
+  /// On-phone enhancement of the clips' pictures.
+  final EnhanceLevel enhance;
+
+  /// Export size (capped by what the phone's encoder can do).
+  final OutputQuality outputQuality;
+
+  /// Use the AI-sharpened pictures of clips that have one (false shows the originals).
+  final bool aiEnhance;
+
   /// [language] null switches back to the original speech.
   EditSettings withDub(String? language) => EditSettings.fromJson({...toJson(), 'dub_language': language});
 
@@ -288,7 +326,13 @@ class EditSettings {
     Map<String, ImagePick>? imagePicks,
     double? voiceVolume,
     List<UserMedia>? userMedia,
+    EnhanceLevel? enhance,
+    OutputQuality? outputQuality,
+    bool? aiEnhance,
   }) => EditSettings(
+    enhance: enhance ?? this.enhance,
+    outputQuality: outputQuality ?? this.outputQuality,
+    aiEnhance: aiEnhance ?? this.aiEnhance,
     dubLanguage: dubLanguage,
     voiceVolume: voiceVolume ?? this.voiceVolume,
     userMedia: userMedia ?? this.userMedia,
@@ -358,6 +402,9 @@ class EditSettings {
     'dub_language': dubLanguage,
     'voice_volume': voiceVolume,
     'user_media': [for (final m in userMedia) m.toJson()],
+    'enhance': enhance.name,
+    'output_quality': outputQuality.name,
+    'ai_enhance': aiEnhance,
   };
 
   @override

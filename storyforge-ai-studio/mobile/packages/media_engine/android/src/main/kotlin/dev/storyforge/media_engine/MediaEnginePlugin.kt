@@ -93,6 +93,11 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
 
     override fun freeBytes(path: String): Long = FileCopy.freeBytes(path)
 
+    override fun deviceProfile(): DeviceProfile = DeviceInfo.profile(context)
+
+    override suspend fun cutVideoTrack(uri: String, startMs: Long, endMs: Long, outPath: String): VideoCutResult =
+        VideoCut.run(context, Uris.parse(uri), startMs, endMs, outPath)
+
     override suspend fun copyToApp(uri: String, outPath: String): String =
         FileCopy.run(context, Uris.parse(uri), outPath)
 

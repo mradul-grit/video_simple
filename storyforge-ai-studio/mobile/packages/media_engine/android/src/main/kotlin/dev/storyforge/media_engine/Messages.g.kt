@@ -291,6 +291,132 @@ data class ClipInfo (
 }
 
 /**
+ * What this phone can do (for choosing how to enhance and how big to export).
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class DeviceProfile (
+  val ramMb: Long,
+  /** Android's own low-RAM flag (Go edition phones). */
+  val lowRam: Boolean,
+  val sdk: Long,
+  val model: String,
+  /** A hardware H.264 encoder takes 1440x2560 / 2160x3840 at 30 fps. */
+  val encodes2k: Boolean,
+  val encodes4k: Boolean,
+  /** "wifi" (unmetered), "cellular" (metered) or "none". */
+  val network: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): DeviceProfile {
+      val ramMb = pigeonVar_list[0] as Long
+      val lowRam = pigeonVar_list[1] as Boolean
+      val sdk = pigeonVar_list[2] as Long
+      val model = pigeonVar_list[3] as String
+      val encodes2k = pigeonVar_list[4] as Boolean
+      val encodes4k = pigeonVar_list[5] as Boolean
+      val network = pigeonVar_list[6] as String
+      return DeviceProfile(ramMb, lowRam, sdk, model, encodes2k, encodes4k, network)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      ramMb,
+      lowRam,
+      sdk,
+      model,
+      encodes2k,
+      encodes4k,
+      network,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as DeviceProfile
+    return MessagesPigeonUtils.deepEquals(this.ramMb, other.ramMb) && MessagesPigeonUtils.deepEquals(this.lowRam, other.lowRam) && MessagesPigeonUtils.deepEquals(this.sdk, other.sdk) && MessagesPigeonUtils.deepEquals(this.model, other.model) && MessagesPigeonUtils.deepEquals(this.encodes2k, other.encodes2k) && MessagesPigeonUtils.deepEquals(this.encodes4k, other.encodes4k) && MessagesPigeonUtils.deepEquals(this.network, other.network)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.ramMb)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.lowRam)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.sdk)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.model)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.encodes2k)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.encodes4k)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.network)
+    return result
+  }
+  override fun toString(): String {
+    return "DeviceProfile(ramMb=$ramMb, lowRam=$lowRam, sdk=$sdk, model=$model, encodes2k=$encodes2k, encodes4k=$encodes4k, network=$network)"
+  }
+}
+
+/**
+ * A lossless copy of a clip's video track (see [MediaEngineHostApi.cutVideoTrack]).
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class VideoCutResult (
+  val path: String,
+  /** Where the copy really starts in the clip (the key frame at or before the asked start). */
+  val startMs: Long,
+  val durationMs: Long,
+  val frames: Long,
+  val bytes: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): VideoCutResult {
+      val path = pigeonVar_list[0] as String
+      val startMs = pigeonVar_list[1] as Long
+      val durationMs = pigeonVar_list[2] as Long
+      val frames = pigeonVar_list[3] as Long
+      val bytes = pigeonVar_list[4] as Long
+      return VideoCutResult(path, startMs, durationMs, frames, bytes)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      path,
+      startMs,
+      durationMs,
+      frames,
+      bytes,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as VideoCutResult
+    return MessagesPigeonUtils.deepEquals(this.path, other.path) && MessagesPigeonUtils.deepEquals(this.startMs, other.startMs) && MessagesPigeonUtils.deepEquals(this.durationMs, other.durationMs) && MessagesPigeonUtils.deepEquals(this.frames, other.frames) && MessagesPigeonUtils.deepEquals(this.bytes, other.bytes)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.path)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.startMs)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.durationMs)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.frames)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.bytes)
+    return result
+  }
+  override fun toString(): String {
+    return "VideoCutResult(path=$path, startMs=$startMs, durationMs=$durationMs, frames=$frames, bytes=$bytes)"
+  }
+}
+
+/**
  * Median face position in a clip, as fractions of the displayed frame.
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -364,6 +490,16 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
       }
       130.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
+          DeviceProfile.fromList(it)
+        }
+      }
+      131.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          VideoCutResult.fromList(it)
+        }
+      }
+      132.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
           FaceInfo.fromList(it)
         }
       }
@@ -376,8 +512,16 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.toList())
       }
-      is FaceInfo -> {
+      is DeviceProfile -> {
         stream.write(130)
+        writeValue(stream, value.toList())
+      }
+      is VideoCutResult -> {
+        stream.write(131)
+        writeValue(stream, value.toList())
+      }
+      is FaceInfo -> {
+        stream.write(132)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -413,6 +557,13 @@ interface MediaEngineHostApi {
   suspend fun importPhoto(uri: String, outPath: String, maxSize: Long): ClipInfo
   /** Free bytes on the volume that holds [path]. */
   fun freeBytes(path: String): Long
+  /** RAM, encoder limits and network of this phone. */
+  fun deviceProfile(): DeviceProfile
+  /**
+   * Copies the video track of [uri] between [startMs] and [endMs] to an MP4 at [outPath] without
+   * re-encoding and without sound (for cloud enhancement: the sound never leaves the phone).
+   */
+  suspend fun cutVideoTrack(uri: String, startMs: Long, endMs: Long, outPath: String): VideoCutResult
   /**
    * Copies the video or file behind a content:// URI into app storage at [outPath] (for picks
    * whose access ends with the picker). Fails with NO_SPACE when the phone has no room.
@@ -573,6 +724,43 @@ interface MediaEngineHostApi {
               MessagesPigeonUtils.wrapError(exception)
             }
             reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.media_engine.MediaEngineHostApi.deviceProfile$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.deviceProfile())
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.media_engine.MediaEngineHostApi.cutVideoTrack$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val uriArg = args[0] as String
+            val startMsArg = args[1] as Long
+            val endMsArg = args[2] as Long
+            val outPathArg = args[3] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.cutVideoTrack(uriArg, startMsArg, endMsArg, outPathArg))
+              } catch (exception: Throwable) {
+                MessagesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
           }
         } else {
           channel.setMessageHandler(null)

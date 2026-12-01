@@ -212,6 +212,152 @@ class ClipInfo {
   }
 }
 
+/// What this phone can do (for choosing how to enhance and how big to export).
+class DeviceProfile {
+  DeviceProfile({
+    required this.ramMb,
+    required this.lowRam,
+    required this.sdk,
+    required this.model,
+    required this.encodes2k,
+    required this.encodes4k,
+    required this.network,
+  });
+
+  int ramMb;
+
+  /// Android's own low-RAM flag (Go edition phones).
+  bool lowRam;
+
+  int sdk;
+
+  String model;
+
+  /// A hardware H.264 encoder takes 1440x2560 / 2160x3840 at 30 fps.
+  bool encodes2k;
+
+  bool encodes4k;
+
+  /// "wifi" (unmetered), "cellular" (metered) or "none".
+  String network;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      ramMb,
+      lowRam,
+      sdk,
+      model,
+      encodes2k,
+      encodes4k,
+      network,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static DeviceProfile decode(Object result) {
+    result as List<Object?>;
+    return DeviceProfile(
+      ramMb: result[0]! as int,
+      lowRam: result[1]! as bool,
+      sdk: result[2]! as int,
+      model: result[3]! as String,
+      encodes2k: result[4]! as bool,
+      encodes4k: result[5]! as bool,
+      network: result[6]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! DeviceProfile || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(ramMb, other.ramMb) && _deepEquals(lowRam, other.lowRam) && _deepEquals(sdk, other.sdk) && _deepEquals(model, other.model) && _deepEquals(encodes2k, other.encodes2k) && _deepEquals(encodes4k, other.encodes4k) && _deepEquals(network, other.network);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'DeviceProfile(ramMb: $ramMb, lowRam: $lowRam, sdk: $sdk, model: $model, encodes2k: $encodes2k, encodes4k: $encodes4k, network: $network)';
+  }
+}
+
+/// A lossless copy of a clip's video track (see [MediaEngineHostApi.cutVideoTrack]).
+class VideoCutResult {
+  VideoCutResult({
+    required this.path,
+    required this.startMs,
+    required this.durationMs,
+    required this.frames,
+    required this.bytes,
+  });
+
+  String path;
+
+  /// Where the copy really starts in the clip (the key frame at or before the asked start).
+  int startMs;
+
+  int durationMs;
+
+  int frames;
+
+  int bytes;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      path,
+      startMs,
+      durationMs,
+      frames,
+      bytes,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static VideoCutResult decode(Object result) {
+    result as List<Object?>;
+    return VideoCutResult(
+      path: result[0]! as String,
+      startMs: result[1]! as int,
+      durationMs: result[2]! as int,
+      frames: result[3]! as int,
+      bytes: result[4]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! VideoCutResult || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(path, other.path) && _deepEquals(startMs, other.startMs) && _deepEquals(durationMs, other.durationMs) && _deepEquals(frames, other.frames) && _deepEquals(bytes, other.bytes);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'VideoCutResult(path: $path, startMs: $startMs, durationMs: $durationMs, frames: $frames, bytes: $bytes)';
+  }
+}
+
 /// Median face position in a clip, as fractions of the displayed frame.
 class FaceInfo {
   FaceInfo({
@@ -299,8 +445,14 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is ClipInfo) {
       buffer.putUint8(129);
       writeValue(buffer, value.encode());
-    }    else if (value is FaceInfo) {
+    }    else if (value is DeviceProfile) {
       buffer.putUint8(130);
+      writeValue(buffer, value.encode());
+    }    else if (value is VideoCutResult) {
+      buffer.putUint8(131);
+      writeValue(buffer, value.encode());
+    }    else if (value is FaceInfo) {
+      buffer.putUint8(132);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -313,6 +465,10 @@ class _PigeonCodec extends StandardMessageCodec {
       case 129:
         return ClipInfo.decode(readValue(buffer)!);
       case 130:
+        return DeviceProfile.decode(readValue(buffer)!);
+      case 131:
+        return VideoCutResult.decode(readValue(buffer)!);
+      case 132:
         return FaceInfo.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -454,6 +610,45 @@ class MediaEngineHostApi {
     )
     ;
     return pigeonVar_replyValue! as int;
+  }
+
+  /// RAM, encoder limits and network of this phone.
+  Future<DeviceProfile> deviceProfile() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.media_engine.MediaEngineHostApi.deviceProfile$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as DeviceProfile;
+  }
+
+  /// Copies the video track of [uri] between [startMs] and [endMs] to an MP4 at [outPath] without
+  /// re-encoding and without sound (for cloud enhancement: the sound never leaves the phone).
+  Future<VideoCutResult> cutVideoTrack(String uri, int startMs, int endMs, String outPath) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.media_engine.MediaEngineHostApi.cutVideoTrack$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[uri, startMs, endMs, outPath]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as VideoCutResult;
   }
 
   /// Copies the video or file behind a content:// URI into app storage at [outPath] (for picks
