@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
+import '../../core/device_storage.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../shared/widgets.dart';
@@ -64,7 +65,8 @@ class SettingsScreen extends ConsumerWidget {
             ),
             const SizedBox(height: SfSpace.md),
             OutlinedButton.icon(
-              onPressed: () => ref.read(sessionProvider.notifier).signOut(),
+              key: const Key('sign-out'),
+              onPressed: () => _signOut(context, ref),
               icon: const Icon(Icons.logout_rounded),
               label: const Text('Sign out'),
             ),
@@ -78,11 +80,58 @@ class SettingsScreen extends ConsumerWidget {
               onTap: () => context.push('/voice'),
             ),
             const _DeleteAccountButton(),
+            const SectionHeader('On this phone'),
+            const _PhoneStorage(),
             const SizedBox(height: SfSpace.xl),
           ],
         ),
       ),
     );
+  }
+
+  /// Signs out, optionally removing this phone's projects first (for a shared phone).
+  static Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+    final session = ref.read(sessionProvider.notifier);
+    final storage = ref.read(deviceStorageProvider);
+    var removeLocal = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder:
+          (context) => StatefulBuilder(
+            builder:
+                (context, setState) => AlertDialog(
+                  title: const Text('Sign out?'),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Your projects stay on this phone unless you remove them.'),
+                      const SizedBox(height: SfSpace.sm),
+                      CheckboxListTile(
+                        key: const Key('sign-out-remove-local'),
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: removeLocal,
+                        onChanged: (v) => setState(() => removeLocal = v ?? false),
+                        title: const Text('Also remove projects and exports from this phone'),
+                        subtitle: const Text('Videos saved to the gallery are kept.'),
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+                    TextButton(
+                      key: const Key('sign-out-confirm'),
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Sign out'),
+                    ),
+                  ],
+                ),
+          ),
+    );
+    if (ok != true) return;
+    if (removeLocal) await storage.removeAllProjects();
+    await session.signOut();
   }
 
   List<Widget> _infoRows(SystemInfo i) => [
@@ -161,6 +210,96 @@ class _DeleteAccountButtonState extends ConsumerState<_DeleteAccountButton> {
             : const Icon(Icons.delete_forever_outlined),
     label: const Text('Delete my account'),
   );
+}
+
+/// Space used on the phone, with "clear temporary files" and "remove all projects".
+class _PhoneStorage extends ConsumerStatefulWidget {
+  const _PhoneStorage();
+
+  @override
+  ConsumerState<_PhoneStorage> createState() => _PhoneStorageState();
+}
+
+class _PhoneStorageState extends ConsumerState<_PhoneStorage> {
+  bool _busy = false;
+
+  Future<void> _run(Future<void> Function() job, String done) async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      await job();
+      messenger.showSnackBar(SnackBar(content: Text(done)));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Couldn\'t finish: $e')));
+    } finally {
+      ref.invalidate(storageUsageProvider);
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _removeAll() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: const Text('Remove all projects from this phone?'),
+            content: const Text(
+              'This deletes every project, edit and export stored in the app on this phone. '
+              'Videos you saved to the gallery and your original videos are kept. It cannot be undone.',
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+              TextButton(
+                key: const Key('remove-all-confirm'),
+                onPressed: () => Navigator.pop(context, true),
+                style: TextButton.styleFrom(foregroundColor: SfColors.danger),
+                child: const Text('Remove all'),
+              ),
+            ],
+          ),
+    );
+    if (ok != true || !mounted) return;
+    await _run(() => ref.read(deviceStorageProvider).removeAllProjects(), 'Projects removed from this phone.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final usage = ref.watch(storageUsageProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        switch (usage) {
+          AsyncData(:final value) => Column(
+            children: [
+              _Row('Projects', formatBytes(value.projects)),
+              _Row('Exports kept in the app', formatBytes(value.exports)),
+              _Row('Temporary files', formatBytes(value.cache)),
+            ],
+          ),
+          AsyncError() => const _Row('Space used', 'Unknown'),
+          _ => const Padding(padding: EdgeInsets.all(SfSpace.md), child: LinearProgressIndicator()),
+        },
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: TextButton(
+            key: const Key('clear-cache'),
+            onPressed:
+                _busy
+                    ? null
+                    : () => _run(() => ref.read(deviceStorageProvider).clearCache(), 'Temporary files cleared.'),
+            child: const Text('Clear temporary files'),
+          ),
+        ),
+        TextButton.icon(
+          key: const Key('remove-all-projects'),
+          onPressed: _busy ? null : _removeAll,
+          style: TextButton.styleFrom(foregroundColor: SfColors.danger),
+          icon: const Icon(Icons.phonelink_erase_rounded),
+          label: const Text('Remove all projects from this phone'),
+        ),
+      ],
+    );
+  }
 }
 
 class _Row extends StatelessWidget {

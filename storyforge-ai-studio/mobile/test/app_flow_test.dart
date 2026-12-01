@@ -95,7 +95,9 @@ void main() {
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       expect(find.text('Signed in as Me@Example.com.'), findsOneWidget);
-      await tester.tap(find.text('Sign out'));
+      await tester.tap(find.byKey(const Key('sign-out')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sign-out-confirm')));
       await tester.pumpAndSettle();
       expect(cloud.signOuts, 1);
       expect(api.token, isNull);
@@ -179,7 +181,9 @@ void main() {
     expect(find.text('Demo (placeholder text)'), findsNWidgets(2));
     expect(find.text('7 days'), findsOneWidget);
 
-    await tester.tap(find.text('Sign out'));
+    await tester.tap(find.byKey(const Key('sign-out')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sign-out-confirm')));
     await tester.pumpAndSettle();
     expect(find.text('Development sign-in'), findsOneWidget);
   });

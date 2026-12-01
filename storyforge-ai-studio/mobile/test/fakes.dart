@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show DatabaseConnection;
@@ -13,6 +14,7 @@ import 'package:storyforge_mobile/core/models.dart';
 import 'package:storyforge_mobile/core/providers.dart';
 import 'package:storyforge_mobile/core/db/app_database.dart';
 import 'package:storyforge_mobile/core/db/db_providers.dart';
+import 'package:storyforge_mobile/core/device_storage.dart';
 import 'package:storyforge_mobile/core/server_address.dart';
 import 'package:storyforge_mobile/features/editor/autosave.dart';
 import 'package:storyforge_mobile/features/projects/project_screen.dart';
@@ -342,6 +344,8 @@ Future<void> pumpApp(
         if (videoFactory != null) videoControllerFactoryProvider.overrideWithValue(videoFactory),
         draftStoreProvider.overrideWithValue(drafts ?? MemoryDraftStore()),
         if (picker != null) videoPickerProvider.overrideWithValue(picker),
+        // No real files in widget tests: phone storage reports fixed sizes and records calls.
+        deviceStorageProvider.overrideWith((ref) => FakeDeviceStorage(ref.watch(databaseProvider))),
         // Local projects live in SQLite; tests use a fresh in-memory database.
         databaseProvider.overrideWith((ref) {
           final db = AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
@@ -353,4 +357,31 @@ Future<void> pumpApp(
     ),
   );
   await tester.pumpAndSettle();
+}
+
+/// Phone storage without files: fixed sizes; [removeAllProjects] still clears the database.
+class FakeDeviceStorage extends DeviceStorage {
+  FakeDeviceStorage(AppDatabase db) : super(db: db, supportDir: _none, tempDir: _none);
+
+  static Future<Directory> _none() => throw UnsupportedError('no files in widget tests');
+
+  int cacheClears = 0;
+  int removals = 0;
+
+  @override
+  Future<StorageUsage> usage() async => const StorageUsage(projects: 3000000, exports: 12000000, cache: 500000);
+
+  @override
+  Future<void> clearCache() async => cacheClears++;
+
+  @override
+  Future<void> removeAllProjects() async {
+    removals++;
+    await db.transaction(() async {
+      await db.delete(db.clips).go();
+      await db.delete(db.editDocs).go();
+      await db.delete(db.exports).go();
+      await db.delete(db.projects).go();
+    });
+  }
 }
