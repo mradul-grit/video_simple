@@ -134,6 +134,17 @@ changes; token refresh; secure session storage; backups; release signing; crash 
 picture memory; editor battery use; undo flooding; disk checks; parallel exports; partial
 files; polling deadlines; project delete leftovers; release configuration; CI Flutter version.
 
+Verified running (1 Dec 2026, dev stack on Postgres): eight services up (api, worker,
+clips-worker, beat, dub-worker, gpu, postgres, redis); each worker on its own queue (celery |
+clips, voice | dub); migration 0006; readiness ok; the scheduler's heartbeat runs every minute;
+the reaper failed a staged 2-hour-old "running" clip job with ANALYSIS_TIMEOUT; a real English
+clip went through upload, analysis and clean-voice download in 16 s with its upload deleted.
+On the phone (Z Flip 4): an added video tile at its exact place and size, an animated GIF, the
+video's own sound on and muted, and speech at 0% volume, all in an exported file.
+
+If Docker Desktop reports "WSL is unresponsive": quit Docker, run `wsl --shutdown`, start Docker
+again (no data is lost; it lives in Docker's volumes).
+
 Open, in priority order:
 
 1. Ask for the storage permission at runtime on Android 9 before saving to the gallery (declared,
