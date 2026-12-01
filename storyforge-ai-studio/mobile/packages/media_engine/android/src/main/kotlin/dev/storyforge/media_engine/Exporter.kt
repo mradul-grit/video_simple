@@ -50,15 +50,16 @@ internal class Exporter(private val context: Context) {
                 if (finished) return
                 if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
                     onProgress(holder.progress / 100.0)
+                    ExportService.progress(context, holder.progress / 100.0)
                 }
                 handler.postDelayed(this, 250)
             }
         }
-        fun finish() {
+        fun finish(ok: Boolean?) {
             finished = true
             handler.removeCallbacks(poll)
             tasks.remove(taskId)
-            ExportService.stop(context)
+            ExportService.stop(context, ok)
         }
 
         val encoders = DefaultEncoderFactory.Builder(context)
@@ -81,13 +82,13 @@ internal class Exporter(private val context: Context) {
             .setEncoderFactory(encoders)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    finish()
+                    finish(true)
                     onProgress(1.0)
                     if (cont.isActive) cont.resume(out.absolutePath)
                 }
 
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                    finish()
+                    finish(false)
                     out.delete()
                     if (cont.isActive) {
                         cont.resumeWithException(
@@ -104,7 +105,7 @@ internal class Exporter(private val context: Context) {
 
         val cancel = {
             if (!finished) {
-                finish()
+                finish(null)
                 transformer.cancel()
                 out.delete()
                 if (cont.isActive) cont.resumeWithException(FlutterError("CANCELLED", "Cancelled.", null))

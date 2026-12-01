@@ -28,6 +28,10 @@ function Wait-Log([string]$pattern, [int]$seconds) {
 }
 
 if (-not (Wait-Log '\+0: [a-z]' 900)) { Write-Output 'test never started'; Get-Content $log -Tail 20; exit 1 }
+# Right after install, run-as can report "unknown package" for a few seconds.
+for ($i = 0; $i -lt 30; $i++) { if ((cmd /c "$adb shell run-as $pkg id 2>&1") -match 'uid=') { break }; Start-Sleep -Seconds 2 }
+# Exports ask for the notification permission (Android 13+); grant it so no dialog blocks the test.
+& $adb shell "pm grant $pkg android.permission.POST_NOTIFICATIONS" 2>$null
 & $adb shell "run-as $pkg mkdir -p files/b1"
 & $adb shell "cat '$src/VID-20261126-WA0015.mp4' | run-as $pkg sh -c 'cat > files/b1/long.mp4'"
 & $adb shell "cat '$src/VID-20261126-WA0075.mp4' | run-as $pkg sh -c 'cat > files/b1/short.mp4'"
