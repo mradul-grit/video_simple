@@ -410,6 +410,11 @@ protocol MediaEngineHostApi {
   /// so the engine never decodes a huge original. Returns its facts with isImage = true and a
   /// default on-screen time of 3 s.
   func importPhoto(uri: String, outPath: String, maxSize: Int64) async throws -> ClipInfo
+  /// Free bytes on the volume that holds [path].
+  func freeBytes(path: String) throws -> Int64
+  /// Copies the video or file behind a content:// URI into app storage at [outPath] (for picks
+  /// whose access ends with the picker). Fails with NO_SPACE when the phone has no room.
+  func copyToApp(uri: String, outPath: String) async throws -> String
   /// Cancels a running task. No-op if it already finished.
   func cancel(taskId: String) throws
   /// Finds the speaker's face on [samples] frames spread over the clip (on device).
@@ -544,6 +549,42 @@ class MediaEngineHostApiSetup {
       }
     } else {
       importPhotoChannel.setMessageHandler(nil)
+    }
+    /// Free bytes on the volume that holds [path].
+    let freeBytesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.freeBytes\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      freeBytesChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let pathArg = args[0] as! String
+        do {
+          let result = try api.freeBytes(path: pathArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      freeBytesChannel.setMessageHandler(nil)
+    }
+    /// Copies the video or file behind a content:// URI into app storage at [outPath] (for picks
+    /// whose access ends with the picker). Fails with NO_SPACE when the phone has no room.
+    let copyToAppChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.copyToApp\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      copyToAppChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let uriArg = args[0] as! String
+        let outPathArg = args[1] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.copyToApp(uri: uriArg, outPath: outPathArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      copyToAppChannel.setMessageHandler(nil)
     }
     /// Cancels a running task. No-op if it already finished.
     let cancelChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.cancel\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)

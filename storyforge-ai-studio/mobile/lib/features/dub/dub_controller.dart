@@ -9,6 +9,7 @@ import '../../core/api_client.dart';
 import '../../core/db/db_providers.dart';
 import '../analysis/analysis_runner.dart';
 import '../projects/clip_importer.dart';
+import '../../core/files.dart';
 import 'dub_api.dart';
 
 /// One translated sentence of a clip, in clip seconds.
@@ -97,6 +98,7 @@ class DubController extends Notifier<ProjectDubs> {
 
   final String projectId;
   final _polling = <String>{};
+  final _lock = KeyedLock();
 
   @override
   ProjectDubs build() {
@@ -119,8 +121,13 @@ class DubController extends Notifier<ProjectDubs> {
     }
   }
 
-  Future<void> _saveIndex(Map<String, dynamic> index) async =>
-      File('${(await _dir()).path}/index.json').writeAsString(jsonEncode(index));
+  /// Changes one language's entry. Read-modify-write runs one at a time (two dubs finishing
+  /// together must not erase each other) and the file is replaced atomically.
+  Future<void> _update(void Function(Map<String, dynamic> index) change) => _lock.run('index', () async {
+    final index = await _index();
+    change(index);
+    await writeAtomic(File('${(await _dir()).path}/index.json'), jsonEncode(index));
+  });
 
   void _put(LanguageDub d) {
     if (!ref.mounted) return;
@@ -207,10 +214,7 @@ class DubController extends Notifier<ProjectDubs> {
       final job = await ref
           .read(dubApiProvider)
           .createDub(projectId: projectId, voiceId: voiceId, language: language, clipJobIds: jobIds); // fmt: skip
-      await _saveIndex({
-        ...await _index(),
-        language: {'job_id': job.id, 'status': 'running'},
-      });
+      await _update((i) => i[language] = {'job_id': job.id, 'status': 'running'});
       _put(LanguageDub(language: language, status: 'running', jobId: job.id, message: 'Queued'));
       unawaited(_poll(language, job.id));
     } on ApiException catch (e) {
@@ -223,7 +227,13 @@ class DubController extends Notifier<ProjectDubs> {
     final api = ref.read(dubApiProvider);
     try {
       var failures = 0;
+      var polls = 0;
+      final started = DateTime.now();
       while (ref.mounted) {
+        if (DateTime.now().difference(started) > const Duration(minutes: 90)) {
+          await _fail(language, jobId, 'Dubbing is taking too long. Try again.', retryable: true);
+          return;
+        }
         DubJob job;
         try {
           job = await api.dub(jobId);
@@ -246,7 +256,8 @@ class DubController extends Notifier<ProjectDubs> {
               message: job.message ?? 'Dubbing',
             ),
           ); // fmt: skip
-          await Future<void>.delayed(const Duration(seconds: 3));
+          polls++;
+          await Future<void>.delayed(Duration(seconds: (3 + polls ~/ 10).clamp(3, 10)));
           continue;
         }
         if (job.status != 'completed') {
@@ -278,23 +289,20 @@ class DubController extends Notifier<ProjectDubs> {
         await api.download(url, '${dir.path}/${e.key}.m4a');
         segs[e.key] = e.value.segments;
       }
-      await File('${dir.path}/segments.json').writeAsString(jsonEncode(segs));
-      await _saveIndex({
-        ...await _index(),
-        language: {'job_id': job.id, 'status': 'ready', 'is_demo': job.isDemo},
-      });
+      await writeAtomic(File('${dir.path}/segments.json'), jsonEncode(segs));
+      await _update((i) => i[language] = {'job_id': job.id, 'status': 'ready', 'is_demo': job.isDemo});
       final d = await _readReady(language, job.id, job.isDemo);
       if (d != null) _put(d);
     } on ApiException catch (e) {
       await _fail(language, job.id, e.message, retryable: true);
+    } on Object {
+      // Disk full or a damaged file: say so instead of staying at \"Downloading\".
+      await _fail(language, job.id, 'The dub could not be saved on this phone. Free some space and try again.', retryable: true);
     }
   }
 
   Future<void> _fail(String language, String jobId, String error, {required bool retryable}) async {
-    await _saveIndex({
-      ...await _index(),
-      language: {'job_id': jobId, 'status': 'failed', 'error': error, 'retryable': retryable},
-    }); // fmt: skip
+    await _update((i) => i[language] = {'job_id': jobId, 'status': 'failed', 'error': error, 'retryable': retryable});
     _put(LanguageDub(language: language, status: 'failed', jobId: jobId, error: error, retryable: retryable));
   }
 
@@ -313,8 +321,8 @@ class DubController extends Notifier<ProjectDubs> {
   /// Deletes the dub from this phone.
   Future<void> remove(String language) async {
     final dir = await _dir(language);
-    if (dir.existsSync()) dir.deleteSync(recursive: true);
-    await _saveIndex({...await _index()}..remove(language));
+    await deleteTree(dir);
+    await _update((i) => i.remove(language));
     if (ref.mounted) state = ProjectDubs({...state.languages}..remove(language));
   }
 }

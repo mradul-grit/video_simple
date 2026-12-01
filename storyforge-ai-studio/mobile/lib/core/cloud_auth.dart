@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -53,7 +54,44 @@ abstract interface class CloudAuth {
   String? get accessToken;
   String? get email;
 
+  /// A token that is valid now: refreshed first when it has expired or is about to ([force]
+  /// refreshes regardless, after the server answered 401). Null when there is no session or the
+  /// refresh was refused (the session is over).
+  Future<String?> freshToken({bool force = false});
+
   Future<void> signOut();
+}
+
+/// Supabase session storage in the Android Keystore (flutter_secure_storage) instead of plain
+/// SharedPreferences: the refresh token is a long-lived credential.
+class _SecureSessionStorage extends LocalStorage {
+  _SecureSessionStorage() : super();
+  static const _key = 'sf_supabase_session';
+  final _s = const FlutterSecureStorage();
+
+  @override
+  Future<void> initialize() async {}
+  @override
+  Future<bool> hasAccessToken() async => (await _s.read(key: _key)) != null;
+  @override
+  Future<String?> accessToken() => _s.read(key: _key);
+  @override
+  Future<void> removePersistedSession() => _s.delete(key: _key);
+  @override
+  Future<void> persistSession(String persistSessionString) => _s.write(key: _key, value: persistSessionString);
+}
+
+class _SecurePkceStorage extends GotrueAsyncStorage {
+  const _SecurePkceStorage();
+  static const _prefix = 'sf_pkce_';
+  final _s = const FlutterSecureStorage();
+
+  @override
+  Future<String?> getItem({required String key}) => _s.read(key: '$_prefix$key');
+  @override
+  Future<void> removeItem({required String key}) => _s.delete(key: '$_prefix$key');
+  @override
+  Future<void> setItem({required String key, required String value}) => _s.write(key: '$_prefix$key', value: value);
 }
 
 /// [CloudAuth] backed by Supabase Auth (PKCE email link, auto-refreshing session).
@@ -64,6 +102,7 @@ class SupabaseCloudAuth implements CloudAuth {
   final _tokens = StreamController<String?>.broadcast();
   CloudAuthConfig? _active;
   StreamSubscription<AuthState>? _sub;
+  Future<String?>? _refreshing;
 
   GoTrueClient? get _auth => _active == null ? null : Supabase.instance.client.auth;
 
@@ -80,19 +119,32 @@ class SupabaseCloudAuth implements CloudAuth {
   Future<String?> restore() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_prefsKey);
-    final saved = raw == null ? null : CloudAuthConfig.fromJson(jsonDecode(raw));
+    CloudAuthConfig? saved;
+    try {
+      saved = raw == null ? null : CloudAuthConfig.fromJson(jsonDecode(raw));
+    } on FormatException {
+      saved = null;
+    }
     if (saved == null) return null;
     await _start(saved);
-    return accessToken;
+    // The saved session may be expired (cold start): refresh it before anyone uses it.
+    return freshToken();
   }
 
-  /// Supabase can be started once per app run; a different project needs a restart.
+  /// Starts Supabase for [config]. A different project (a rotated key, a move from staging to
+  /// production) replaces the running one instead of blocking sign-in until the app is cleared.
   Future<void> _start(CloudAuthConfig config) async {
     if (_active == config) return;
     if (_active != null) {
-      throw const CloudAuthException('This server uses a different account system. Close and reopen the app.');
+      await _sub?.cancel();
+      await Supabase.instance.dispose();
+      _active = null;
     }
-    await Supabase.initialize(url: config.url, anonKey: config.publishableKey);
+    await Supabase.initialize(
+      url: config.url,
+      anonKey: config.publishableKey,
+      authOptions: FlutterAuthClientOptions(localStorage: _SecureSessionStorage(), pkceAsyncStorage: const _SecurePkceStorage()),
+    );
     _active = config;
     _sub = Supabase.instance.client.auth.onAuthStateChange.listen(
       (s) => _tokens.add(s.session?.accessToken),
@@ -101,15 +153,41 @@ class SupabaseCloudAuth implements CloudAuth {
   }
 
   @override
+  Future<String?> freshToken({bool force = false}) {
+    final auth = _auth;
+    final session = auth?.currentSession;
+    if (auth == null || session == null) return Future.value(null);
+    final expiresAt = session.expiresAt; // seconds since the epoch
+    final soon = expiresAt != null && expiresAt * 1000 - DateTime.now().millisecondsSinceEpoch < 60000;
+    if (!force && !soon && !session.isExpired) return Future.value(session.accessToken);
+    // One refresh at a time: parallel requests all wait for the same answer.
+    return _refreshing ??= () async {
+      try {
+        final r = await auth.refreshSession();
+        return r.session?.accessToken;
+      } on AuthException catch (e) {
+        // A refused refresh token ends the session; a network error only fails this attempt.
+        final dead = e.statusCode == '400' || e.statusCode == '401' || e.statusCode == '403';
+        return dead ? null : session.accessToken;
+      } on Object {
+        return session.accessToken;
+      } finally {
+        _refreshing = null;
+      }
+    }();
+  }
+
+  @override
   Future<void> sendLink(CloudAuthConfig config, String email) async {
     await _start(config);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_prefsKey, jsonEncode(config.toJson()));
     try {
       await _auth!.signInWithOtp(email: email, emailRedirectTo: redirectUrl);
     } on AuthException catch (e) {
       throw CloudAuthException(_friendly(e));
     }
+    // Saved only once the project answered, so a typo never replaces a working configuration.
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefsKey, jsonEncode(config.toJson()));
   }
 
   @override

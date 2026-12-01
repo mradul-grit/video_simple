@@ -411,6 +411,13 @@ interface MediaEngineHostApi {
    * default on-screen time of 3 s.
    */
   suspend fun importPhoto(uri: String, outPath: String, maxSize: Long): ClipInfo
+  /** Free bytes on the volume that holds [path]. */
+  fun freeBytes(path: String): Long
+  /**
+   * Copies the video or file behind a content:// URI into app storage at [outPath] (for picks
+   * whose access ends with the picker). Fails with NO_SPACE when the phone has no room.
+   */
+  suspend fun copyToApp(uri: String, outPath: String): String
   /** Cancels a running task. No-op if it already finished. */
   fun cancel(taskId: String)
   /** Finds the speaker's face on [samples] frames spread over the clip (on device). */
@@ -544,6 +551,43 @@ interface MediaEngineHostApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.importPhoto(uriArg, outPathArg, maxSizeArg))
+              } catch (exception: Throwable) {
+                MessagesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.media_engine.MediaEngineHostApi.freeBytes$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val pathArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              listOf(api.freeBytes(pathArg))
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.media_engine.MediaEngineHostApi.copyToApp$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val uriArg = args[0] as String
+            val outPathArg = args[1] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.copyToApp(uriArg, outPathArg))
               } catch (exception: Throwable) {
                 MessagesPigeonUtils.wrapError(exception)
               }

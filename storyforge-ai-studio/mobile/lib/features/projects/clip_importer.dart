@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:android_file_picker/android_file_picker.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_engine/media_engine.dart';
@@ -28,7 +29,9 @@ typedef PickedVideo = ({String uri, String? name});
 final clipPickerProvider = Provider<Future<List<PickedVideo>> Function()>(
   (ref) => () async {
     final files = await FilePicker.pickFiles(
-      type: FileType.media,
+      // The document picker (not the gallery shortcut) so access can be kept across restarts.
+      type: FileType.custom,
+      allowedExtensions: const ['mp4', 'mov', 'm4v', 'mkv', 'webm', '3gp', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'],
       androidOptions: const FilePickerAndroidOptions(
         safOptions: AndroidSAFOptions(grant: AndroidSAFGrant.lifetime, copyToCache: false),
       ),
@@ -110,8 +113,17 @@ class ClipImporter {
           }
         }
         final isImage = info.isImage ?? false;
-        // A photo's copy is what the project uses; the gallery original is not needed again.
-        final uri = isImage ? info.uri : p.uri;
+        var uri = isImage ? info.uri : p.uri;
+        if (!isImage && !persisted && uri.startsWith('content://')) {
+          // Access ends when the app is closed: keep a copy so the project still opens tomorrow.
+          final ext = RegExp(r'\.(\w{2,4})$').firstMatch(p.name ?? '')?.group(1)?.toLowerCase() ?? 'mp4';
+          try {
+            uri = await engine.copyToApp(uri, '$base/media/$id.$ext');
+            persisted = true;
+          } on PlatformException catch (e) {
+            if (e.code == 'NO_SPACE') rethrow; // say so: this video cannot be kept
+          }
+        }
         final thumbs = await engine.thumbnails(uri, outDir: '$base/thumbs/$id', count: 1, maxSize: 360).catchError((_) => <String>[]);
         out.add(
           ClipDraft(

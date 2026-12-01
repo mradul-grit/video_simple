@@ -209,7 +209,9 @@ FROM projects p ORDER BY p.updated_at DESC''',
 
   /// Removes the project, its clips, results and suggestions (cascade) and its editor snapshot.
   Future<void> delete(String projectId) => db.transaction(() async {
-    await (db.delete(db.editDocs)..where((d) => d.projectId.equals(projectId))).go();
+    await (db.delete(db.editDocs)
+          ..where((d) => d.projectId.equals(projectId) | d.projectId.equals('v2:$projectId')))
+        .go();
     await (db.delete(db.projects)..where((p) => p.id.equals(projectId))).go();
   });
 

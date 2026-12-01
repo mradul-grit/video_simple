@@ -437,6 +437,45 @@ class MediaEngineHostApi {
     return pigeonVar_replyValue! as ClipInfo;
   }
 
+  /// Free bytes on the volume that holds [path].
+  Future<int> freeBytes(String path) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.media_engine.MediaEngineHostApi.freeBytes$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[path]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as int;
+  }
+
+  /// Copies the video or file behind a content:// URI into app storage at [outPath] (for picks
+  /// whose access ends with the picker). Fails with NO_SPACE when the phone has no room.
+  Future<String> copyToApp(String uri, String outPath) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.media_engine.MediaEngineHostApi.copyToApp$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[uri, outPath]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as String;
+  }
+
   /// Cancels a running task. No-op if it already finished.
   Future<void> cancel(String taskId) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.media_engine.MediaEngineHostApi.cancel$pigeonVar_messageChannelSuffix';

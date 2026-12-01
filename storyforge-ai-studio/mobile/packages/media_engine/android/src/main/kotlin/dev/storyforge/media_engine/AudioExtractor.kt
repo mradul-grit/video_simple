@@ -36,8 +36,11 @@ internal class AudioExtractor(private val context: Context) {
         tasks: TaskRegistry,
         onProgress: (Double) -> Unit,
     ): String = suspendCancellableCoroutine { cont ->
-        val out = File(outPath)
-        out.parentFile?.mkdirs()
+        val final = File(outPath)
+        final.parentFile?.mkdirs()
+        final.delete()
+        // Written next to the target and renamed only when whole: a killed app leaves no truncated file.
+        val out = File("$outPath.part")
         out.delete()
 
         val mono = ChannelMixingAudioProcessor().apply {
@@ -78,7 +81,14 @@ internal class AudioExtractor(private val context: Context) {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                     finish()
                     onProgress(1.0)
-                    if (cont.isActive) cont.resume(out.absolutePath)
+                    if (!out.renameTo(final)) {
+                        out.delete()
+                        if (cont.isActive) {
+                            cont.resumeWithException(FlutterError("AUDIO_EXTRACT_FAILED", "Couldn't save the audio.", null))
+                        }
+                    } else if (cont.isActive) {
+                        cont.resume(final.absolutePath)
+                    }
                 }
 
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {

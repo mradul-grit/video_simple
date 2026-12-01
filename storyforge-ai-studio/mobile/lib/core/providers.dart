@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -47,7 +49,10 @@ class ServerAddressController extends Notifier<String> {
 final serverAddressProvider = NotifierProvider<ServerAddressController, String>(ServerAddressController.new);
 
 final apiBaseUrlProvider = Provider<String>((ref) => ref.watch(serverAddressProvider));
-final apiProvider = Provider<StoryForgeApi>((ref) => DioStoryForgeApi(baseUrl: ref.watch(apiBaseUrlProvider)));
+final apiProvider = Provider<StoryForgeApi>(
+  (ref) => DioStoryForgeApi(baseUrl: ref.watch(apiBaseUrlProvider))
+    ..enableTokenRefresh(({bool force = false}) => ref.read(sessionProvider.notifier).freshToken(force: force)),
+);
 
 /// Off in widget tests, where the native video plugin is not available.
 final videoPreviewEnabledProvider = Provider<bool>((ref) => true);
@@ -93,6 +98,19 @@ class SessionController extends AsyncNotifier<String?> {
     _set(cloudToken ?? await ref.read(tokenStoreProvider).read());
     _ready = true;
     return _token;
+  }
+
+  /// A token that is valid now. Real accounts refresh it first when needed; [force] is used after
+  /// a 401. A refused refresh ends the session (the user signs in again), a network error does not.
+  Future<String?> freshToken({bool force = false}) async {
+    if (!_cloud) return _token;
+    final t = await ref.read(cloudAuthProvider).freshToken(force: force);
+    if (t == null) {
+      if (force) unawaited(signOut());
+      return _token;
+    }
+    if (t != _token) _set(t);
+    return t;
   }
 
   void _set(String? token) {
