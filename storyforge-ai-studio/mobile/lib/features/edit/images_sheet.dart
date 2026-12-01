@@ -8,6 +8,7 @@ import '../../app/theme.dart';
 import 'edit_controller.dart';
 import 'edit_settings.dart';
 import 'image_library.dart';
+import 'media_options_sheet.dart';
 import 'suggestions.dart';
 
 /// Pictures for the moments the AI picked: three free pictures or your own photo per moment,
@@ -20,8 +21,15 @@ class ImagesSheet extends ConsumerStatefulWidget {
     required this.scroll,
     required this.onSeek,
     required this.projectId,
+    this.positionS = _zero,
+    this.onSeekTime,
   });
 
+  static double _zero() => 0;
+
+  /// The playhead (output seconds): added media appears there.
+  final double Function() positionS;
+  final void Function(double outputSeconds)? onSeekTime;
   final EditorState st;
   final EditorController ctl;
   final ScrollController scroll;
@@ -100,6 +108,17 @@ class _ImagesSheetState extends ConsumerState<ImagesSheet> {
             ],
           ),
         ),
+        AddedMediaSection(projectId: widget.projectId, positionS: widget.positionS, onSeek: widget.onSeekTime),
+        if (moments.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(SfSpace.lg),
+            child: Text(
+              st.analysed
+                  ? 'The AI found no moment that needs a picture. Add your own above.'
+                  : 'Picture suggestions appear when the analysis is done.',
+              style: t.bodyMedium,
+            ),
+          ),
         for (final m in moments)
           _MomentCard(
             moment: m,

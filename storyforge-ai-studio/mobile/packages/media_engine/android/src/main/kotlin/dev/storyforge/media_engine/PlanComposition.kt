@@ -32,7 +32,10 @@ internal object PlanComposition {
      * [forExport] burns in the subtitles. The live preview leaves them out because the app
      * draws them over the preview itself, so switching them on or off is instant.
      */
+    private var appContext: Context? = null
+
     fun build(context: Context, plan: Plan, forExport: Boolean = false): Composition {
+        appContext = context.applicationContext
         val video = plan.segments.map { seg ->
             val src = plan.sources.getValue(seg.clipId)
             if (src.isImage) {
@@ -71,7 +74,10 @@ internal object PlanComposition {
                             .setRemoveVideo(true)
                             .setDurationUs(src.durationUs)
                             .setEffects(
-                                Effects(listOf<AudioProcessor>(FadeAudioProcessor(plan.fadeMs, lengthUs)), emptyList<Effect>()),
+                                Effects(
+                                    listOf<AudioProcessor>(FadeAudioProcessor(plan.fadeMs, lengthUs, plan.voiceGain.toFloat())),
+                                    emptyList<Effect>(),
+                                ),
                             )
                             .build(),
                     )
@@ -80,11 +86,17 @@ internal object PlanComposition {
         }.build()
         val sequences = mutableListOf(videoSequence, voiceSequence)
         plan.music?.let { music -> musicSequence(context, music, plan.durationMs / 1000.0)?.let { sequences += it } }
+        // Sound of the videos the user added: one audio-only sequence each, silent until the video
+        // appears. (Their pictures are drawn by VideoOverlay below: a single video layer keeps the
+        // compositor deterministic, see VideoOverlay.)
+        plan.videos.forEach { v -> videoSoundSequence(v)?.let { sequences += it } }
         val builder = Composition.Builder(sequences)
         val overlays = mutableListOf<TextureOverlay>()
         // Pictures first, so subtitles and captions stay readable on top of them. Like subtitles,
         // the live preview leaves them to the app, which draws them so they can be dragged and pinched.
         if (forExport && plan.images.isNotEmpty()) overlays += ImageOverlay(plan.width, plan.height, plan.images)
+        // Added videos play in the preview too: the app cannot draw them itself.
+        if (plan.videos.isNotEmpty()) overlays += VideoOverlay(context, plan.width, plan.height, plan.videos)
         if (forExport && plan.subtitles.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.subtitles)
         if (forExport && plan.captions.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.captions)
         if (overlays.isNotEmpty()) {
@@ -155,6 +167,28 @@ internal object PlanComposition {
         } finally {
             mmr.release()
         }
+    }
+
+    /** [silence until it appears, the video's sound]: null when it is muted or has none. */
+    private fun videoSoundSequence(v: PlanVideoOverlay): EditedMediaItemSequence? {
+        if (!v.hasAudio || v.muted || v.volume <= 0.001) return null
+        val wanted = (v.endUs - v.startUs).coerceAtLeast(100_000)
+        val lengthUs = if (v.srcDurationUs > 0) minOf(wanted, v.srcDurationUs) else wanted
+        val item = EditedMediaItem.Builder(
+            MediaItem.Builder()
+                .setUri(Uris.parse(v.path))
+                .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(lengthUs / 1000).build())
+                .build(),
+        )
+            .setRemoveVideo(true)
+            .apply { if (v.srcDurationUs > 0) setDurationUs(v.srcDurationUs) }
+            .setEffects(Effects(listOf<AudioProcessor>(FadeAudioProcessor(30, lengthUs, v.volume.toFloat())), emptyList<Effect>()))
+            .build()
+        return EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).apply {
+            // A gap cannot start an audio sequence on every device; real silence can.
+            if (v.startUs > 0) silence(appContext!!, v.startUs).forEach { addItem(it) }
+            addItem(item)
+        }.build()
     }
 
     private fun mediaItem(uri: String, seg: PlanSegment): MediaItem =

@@ -144,7 +144,7 @@ def _fetch(query: str) -> list[dict[str, Any]]:
     try:
         r = httpx.get(
             OPENVERSE_URL,
-            params={"q": query, "license": "cc0,pdm", "mature": "false", "page_size": 20},
+            params={"q": query, "license": "cc0,pdm", "mature": "false", "page_size": 30},
             headers={"User-Agent": "StoryForge/0.1"},
             timeout=10,
         )

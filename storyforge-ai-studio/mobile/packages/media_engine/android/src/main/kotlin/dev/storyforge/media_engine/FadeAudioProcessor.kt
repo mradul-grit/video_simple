@@ -14,7 +14,12 @@ import kotlin.math.min
  * One instance per item: it counts frames from the item's start.
  */
 @UnstableApi
-internal class FadeAudioProcessor(private val fadeMs: Int, private val itemDurationUs: Long) : BaseAudioProcessor() {
+internal class FadeAudioProcessor(
+    private val fadeMs: Int,
+    private val itemDurationUs: Long,
+    /** Volume of this item: 1 = unchanged, 0 = silent, above 1 = louder (clipped at full scale). */
+    private val gain: Float = 1f,
+) : BaseAudioProcessor() {
     private var frameIndex = 0L
     private var totalFrames = 0L
     private var fadeFrames = 0L
@@ -29,7 +34,7 @@ internal class FadeAudioProcessor(private val fadeMs: Int, private val itemDurat
         return inputAudioFormat
     }
 
-    override fun isActive(): Boolean = fadeMs > 0 && super.isActive()
+    override fun isActive(): Boolean = (fadeMs > 0 || gain != 1f) && super.isActive()
 
     override fun onFlush() {
         frameIndex = 0
@@ -43,16 +48,17 @@ internal class FadeAudioProcessor(private val fadeMs: Int, private val itemDurat
         val out = replaceOutputBuffer(frames * bytesPerFrame).order(ByteOrder.nativeOrder())
         val input = inputBuffer.order(ByteOrder.nativeOrder())
         repeat(frames) {
-            var gain = 1.0
+            var g = gain.toDouble()
             if (fadeFrames > 0) {
-                gain = min(1.0, (frameIndex + 1).toDouble() / fadeFrames)
-                if (totalFrames > 0) gain = min(gain, ((totalFrames - frameIndex).coerceAtLeast(0)).toDouble() / fadeFrames)
+                var fade = min(1.0, (frameIndex + 1).toDouble() / fadeFrames)
+                if (totalFrames > 0) fade = min(fade, ((totalFrames - frameIndex).coerceAtLeast(0)).toDouble() / fadeFrames)
+                g *= fade
             }
             repeat(channels) {
                 if (float) {
-                    out.putFloat((input.getFloat() * gain).toFloat())
+                    out.putFloat((input.getFloat() * g).toFloat().coerceIn(-1f, 1f))
                 } else {
-                    out.putShort((input.getShort() * gain).toInt().coerceIn(-32768, 32767).toShort())
+                    out.putShort((input.getShort() * g).toInt().coerceIn(-32768, 32767).toShort())
                 }
             }
             frameIndex++

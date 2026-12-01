@@ -16,6 +16,7 @@ import 'clip_stats.dart';
 import 'edit_settings.dart';
 import 'image_library.dart';
 import 'suggestions.dart';
+import 'user_media.dart';
 
 /// Everything the editor screen draws.
 @immutable
@@ -301,7 +302,30 @@ class EditorController extends Notifier<EditorState> {
           ),
       ],
       suggestions: suggestions,
+      media: [
+        for (final m in s.userMedia)
+          PlanMedia(
+            id: m.id,
+            kind: m.kind.name,
+            path: m.path,
+            clipId: m.clipId,
+            srcStart: m.clipStart,
+            duration: m.duration,
+            layout: m.layout,
+            x: m.x,
+            y: m.y,
+            scale: m.scale,
+            srcW: m.srcW,
+            srcH: m.srcH,
+            crop: m.crop,
+            volume: m.volume,
+            muted: m.muted,
+            hasAudio: m.hasAudio,
+            srcDuration: m.srcDuration,
+          ),
+      ],
       settings: PlanSettings(
+        voiceVolume: s.voiceVolume,
         width: size.width,
         height: size.height,
         switches: {'light': s.light != LightPreset.off, 'music': s.music && s.musicTrack != null},
@@ -359,11 +383,52 @@ class EditorController extends Notifier<EditorState> {
       update((s) => s.copyWith(subtitleX: x, subtitleY: y, subtitleScale: scale));
 
   /// The user dragged or pinched a picture on the preview.
-  void placeImage(String momentId, double x, double y, double scale) => update(
+  void placeImage(String momentId, double x, double y, double scale) => momentId.startsWith('um:')
+      ? updateMedia(momentId, (m) => m.copyWith(x: x, y: y, scale: scale))
+      : update(
     (s) => s.copyWith(
       imagePicks: {...s.imagePicks, momentId: (s.imagePicks[momentId] ?? const ImagePick()).placed(x: x, y: y, scale: scale)},
     ),
   );
+
+  // ---- Media the user added (pictures, GIFs, videos) ----
+
+  /// The clip and clip second playing at output time [t]: where an added item is anchored, so it
+  /// keeps its moment when cuts change.
+  ({String clipId, double src})? anchorAt(double t) {
+    final segs = state.plan?.timeline.segments ?? const <PlanSegment>[];
+    if (segs.isEmpty) return null;
+    for (final s in segs) {
+      if (t >= s.outStart && t < s.outEnd) return (clipId: s.clipId, src: s.srcStart + (t - s.outStart));
+    }
+    final last = segs.last;
+    return t < segs.first.outStart ? (clipId: segs.first.clipId, src: segs.first.srcStart) : (clipId: last.clipId, src: last.srcEnd);
+  }
+
+  /// Output second at which [m] appears now (null while its moment is cut out).
+  double? outputStartOf(UserMedia m) => state.plan?.timeline.timeOf(m.clipId, m.clipStart);
+
+  /// Adds [m] so that it appears at output second [at]. Returns its id, or null with no clips.
+  String? addMedia(UserMedia Function(String clipId, double clipStart) make, double at) {
+    final a = anchorAt(at);
+    if (a == null) return null;
+    final m = make(a.clipId, a.src);
+    update((s) => s.copyWith(userMedia: [...s.userMedia, m]));
+    return m.id;
+  }
+
+  void updateMedia(String id, UserMedia Function(UserMedia m) change, {String? coalesce}) => update(
+    (s) => s.copyWith(userMedia: [for (final m in s.userMedia) m.id == id ? change(m) : m]),
+    coalesce: coalesce,
+  );
+
+  void removeMedia(String id) => update((s) => s.copyWith(userMedia: [for (final m in s.userMedia) if (m.id != id) m]));
+
+  /// Moves [id] to output second [t].
+  void moveMediaTo(String id, double t) {
+    final a = anchorAt(t);
+    if (a != null) updateMedia(id, (m) => m.copyWith(clipId: a.clipId, clipStart: a.src), coalesce: 'media-start:$id');
+  }
 
   void undo() {
     if (!_history.canUndo) return;

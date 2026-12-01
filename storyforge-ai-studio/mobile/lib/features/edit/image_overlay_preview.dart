@@ -17,7 +17,15 @@ class PreviewImage {
     required this.x,
     required this.y,
     required this.scale,
+    this.video = false,
+    this.aspect = 1,
   });
+
+  /// A video the user added: the engine draws it, this only gives it a grab handle.
+  final bool video;
+
+  /// Width / height of what is shown (videos).
+  final double aspect;
 
   /// The image moment (suggestion) id.
   final String id;
@@ -30,21 +38,49 @@ class PreviewImage {
   final double scale;
 }
 
-/// The pictures in [plan], in output time.
-List<PreviewImage> previewImages(RenderPlan plan) => [
-  for (final o in ((plan.json['overlays'] as Map?)?['images'] as List?) ?? const [])
-    if ((o as Map)['payload'] case final Map p when p['path'] is String)
+/// The pictures and videos in [plan], in output time.
+List<PreviewImage> previewImages(RenderPlan plan) {
+  final o = (plan.json['overlays'] as Map?) ?? const {};
+  final out = <PreviewImage>[];
+  for (final e in (o['images'] as List?) ?? const []) {
+    final p = (e as Map)['payload'];
+    if (p is! Map || p['path'] is! String) continue;
+    out.add(
       PreviewImage(
-        id: o['suggestion_id'] as String,
-        start: (o['start'] as num).toDouble(),
-        end: (o['end'] as num).toDouble(),
+        id: e['suggestion_id'] as String,
+        start: (e['start'] as num).toDouble(),
+        end: (e['end'] as num).toDouble(),
         path: p['path'] as String,
         card: p['layout'] == 'card',
         x: (p['x'] as num?)?.toDouble() ?? 0.5,
         y: (p['y'] as num?)?.toDouble() ?? (p['layout'] == 'card' ? 0.36 : 0.5),
         scale: (p['scale'] as num?)?.toDouble() ?? 1,
       ),
-];
+    );
+  }
+  for (final e in (o['videos'] as List?) ?? const []) {
+    final p = (e as Map)['payload'];
+    if (p is! Map || p['path'] is! String) continue;
+    final c = p['crop'];
+    final w = ((p['src_w'] as num?) ?? 1) * ((c is Map ? c['w'] as num? : null) ?? 1);
+    final h = ((p['src_h'] as num?) ?? 1) * ((c is Map ? c['h'] as num? : null) ?? 1);
+    out.add(
+      PreviewImage(
+        id: e['suggestion_id'] as String,
+        start: (e['start'] as num).toDouble(),
+        end: (e['end'] as num).toDouble(),
+        path: p['path'] as String,
+        card: p['layout'] == 'card',
+        x: (p['x'] as num?)?.toDouble() ?? 0.5,
+        y: (p['y'] as num?)?.toDouble() ?? 0.5,
+        scale: (p['scale'] as num?)?.toDouble() ?? 1,
+        video: true,
+        aspect: h <= 0 ? 1 : w / h,
+      ),
+    );
+  }
+  return out;
+}
 
 /// Limits for a picture's placement. Full screen must keep covering the frame.
 ({double x, double y, double scale}) clampPlacement({
@@ -152,7 +188,14 @@ class _ImageOverlayPreviewState extends State<ImageOverlayPreview> {
         late final double boxW, boxH, s;
         late final Widget content;
         final dpr = MediaQuery.devicePixelRatioOf(context);
-        if (img.card) {
+        if (img.video) {
+          // The engine draws the video; this is only its handle: same box, same place.
+          final (bw, bh) = overlayBox(img.card ? 'card' : 'full', img.aspect, w, h);
+          boxW = bw;
+          boxH = bh;
+          s = place.scale;
+          content = const SizedBox.expand();
+        } else if (img.card) {
           _resolveAspect(img.path);
           final a = _aspects[img.path] ?? 4 / 3;
           final cw = math.min(w * 0.86, h * 0.40 * a), ch = cw / a;

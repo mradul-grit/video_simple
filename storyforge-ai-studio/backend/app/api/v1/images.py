@@ -40,7 +40,7 @@ class ImageSearchResponse(BaseModel):
 def search_images(
     _user: CurrentUser,
     q: Annotated[str, Query(min_length=1, max_length=100)],
-    limit: Annotated[int, Query(ge=1, le=10)] = 3,
+    limit: Annotated[int, Query(ge=1, le=30)] = 3,
 ) -> ImageSearchResponse:
     try:
         items = image_search.search(q, limit)

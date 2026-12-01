@@ -108,6 +108,7 @@ class PlanSettings {
     this.speechByClip = const {},
     this.minKeepS = 0.15,
     this.fadeMs = 15,
+    this.voiceVolume = 1.0,
   });
 
   final int width;
@@ -143,6 +144,9 @@ class PlanSettings {
   final double minKeepS;
   final int fadeMs;
 
+  /// Volume of the speech and the video's own sound (1 = as recorded).
+  final double voiceVolume;
+
   bool on(String key) => switches[key] ?? false;
 }
 
@@ -153,6 +157,59 @@ bool isEnabled(PlanSuggestion s, Map<String, bool> switches) {
   if (!(switches[s.category] ?? false)) return false;
   // Cut sub-switches (cut.silence, ...) default to on when absent.
   return s.category != 'cuts' || (switches[s.kind] ?? true);
+}
+
+/// A picture, GIF or video added by the user, ready for the plan. [srcStart] is a moment of
+/// [clipId]; the plan places it at that moment on the output timeline.
+class PlanMedia {
+  const PlanMedia({
+    required this.id,
+    required this.kind,
+    required this.path,
+    required this.clipId,
+    required this.srcStart,
+    required this.duration,
+    required this.layout,
+    required this.x,
+    required this.y,
+    required this.scale,
+    required this.srcW,
+    required this.srcH,
+    this.crop,
+    this.volume = 1,
+    this.muted = false,
+    this.hasAudio = false,
+    this.srcDuration = 0,
+  });
+
+  final String id;
+
+  /// image | gif | video
+  final String kind;
+  final String path;
+  final String clipId;
+  final double srcStart;
+  final double duration;
+
+  /// full | card
+  final String layout;
+  final double x, y, scale;
+  final int srcW, srcH;
+  final CropRect? crop;
+  final double volume;
+  final bool muted;
+  final bool hasAudio;
+  final double srcDuration;
+}
+
+/// Size in pixels of an overlay box before the user's pinch scale: full screen covers the frame
+/// (what sticks out is cropped), a tile is at most 60% of the width and 40% of the height.
+/// Mirrors `overlayBox` in PlanComposition's Plan.kt.
+(double, double) overlayBox(String layout, double aspect, double w, double h) {
+  final a = aspect.clamp(0.05, 20.0).toDouble();
+  if (layout == 'full') return a >= w / h ? (h * a, h) : (w, w / a);
+  final bw = math.min(0.6 * w, 0.4 * h * a);
+  return (bw, bw / a);
 }
 
 class CropRect {
@@ -266,6 +323,7 @@ RenderPlan buildRenderPlan({
   required List<PlanClip> clips,
   required List<PlanSuggestion> suggestions,
   PlanSettings settings = const PlanSettings(),
+  List<PlanMedia> media = const [],
 }) {
   final outAspect = settings.width / settings.height;
   final segments = <PlanSegment>[];
@@ -304,7 +362,7 @@ RenderPlan buildRenderPlan({
   }
 
   final timeline = OutputTimeline(segments);
-  final json = _toJson(projectId, clips, suggestions, settings, timeline);
+  final json = _toJson(projectId, clips, suggestions, settings, timeline, media);
   return RenderPlan(projectId: projectId, clips: clips, timeline: timeline, json: json);
 }
 
@@ -338,6 +396,7 @@ Map<String, Object?> _toJson(
   List<PlanSuggestion> suggestions,
   PlanSettings st,
   OutputTimeline tl,
+  List<PlanMedia> media,
 ) {
   List<Map<String, Object?>> overlays(String kind) {
     final items = <Map<String, Object?>>[];
@@ -374,6 +433,51 @@ Map<String, Object?> _toJson(
     items.sort((x, y) => (x['start']! as double).compareTo(y['start']! as double));
     return items;
   }
+
+  // Media added by the user: placed at the output time of the moment they are anchored to, for the
+  // time chosen (never split by a cut: a video must play in one piece).
+  final images = overlays('image');
+  final videos = <Map<String, Object?>>[];
+  for (final m in media) {
+    final start = tl.timeOf(m.clipId, m.srcStart);
+    if (start == null) continue;
+    final end = math.min(start + m.duration, tl.durationS);
+    if (end - start < 0.3) continue;
+    final item = <String, Object?>{'id': m.id, 'suggestion_id': m.id, 'start': _r(start), 'end': _r(end)};
+    if (m.kind == 'video') {
+      videos.add({
+        ...item,
+        'payload': {
+          'path': m.path,
+          'layout': m.layout,
+          'x': _r(m.x),
+          'y': _r(m.y),
+          'scale': _r(m.scale),
+          if (m.crop != null) 'crop': m.crop!.toJson(),
+          'volume': _r(m.volume),
+          'muted': m.muted,
+          'has_audio': m.hasAudio,
+          'src_w': m.srcW,
+          'src_h': m.srcH,
+          'src_duration_s': _r(m.srcDuration),
+        },
+      });
+    } else {
+      images.add({
+        ...item,
+        'payload': {
+          'path': m.path,
+          'layout': m.layout,
+          'x': _r(m.x),
+          'y': _r(m.y),
+          'scale': _r(m.scale),
+          if (m.kind == 'gif') 'gif': true,
+        },
+      });
+    }
+  }
+  images.sort((a, b) => (a['start']! as double).compareTo(b['start']! as double));
+  videos.sort((a, b) => (a['start']! as double).compareTo(b['start']! as double));
 
   final speech = <List<double>>[];
   for (final e in st.speechByClip.entries) {
@@ -427,6 +531,7 @@ Map<String, Object?> _toJson(
     'voice': {
       'mode': st.voiceMode,
       'fade_ms': st.fadeMs,
+      'volume': _r(st.voiceVolume),
       // The cleaned file is aligned with the clip, so it uses the same source ranges as the video.
       'sources': {
         for (final c in clips)
@@ -435,7 +540,12 @@ Map<String, Object?> _toJson(
               : {'kind': 'clip', 'path': null},
       },
     },
-    'overlays': {'subtitles': overlays('subtitle'), 'captions': overlays('caption'), 'images': overlays('image')},
+    'overlays': {
+      'subtitles': overlays('subtitle'),
+      'captions': overlays('caption'),
+      'images': images,
+      'videos': videos,
+    },
     'music': music == null || !st.on('music')
         ? null
         : {
