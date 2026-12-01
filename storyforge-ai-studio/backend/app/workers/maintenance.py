@@ -22,6 +22,7 @@ from app.workers.celery_app import celery_app
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_KEY = "sf:heartbeat"
+FEEDBACK_KEEP_DAYS = 180
 
 
 @celery_app.task(name="app.workers.maintenance.heartbeat")
@@ -95,12 +96,12 @@ def reap_stuck_jobs() -> dict:
 @celery_app.task(name="app.workers.maintenance.purge_expired")
 def purge_expired() -> dict:
     from app.db.base import SessionLocal
-    from app.db.models import DubJob, ProjectAiJob, VoiceProfile
+    from app.db.models import DubJob, Feedback, ProjectAiJob, VoiceProfile
     from app.storage.factory import get_storage
 
     now = datetime.now(UTC)
     storage = get_storage()
-    out = {"project_ai_jobs": 0, "dub_jobs": 0, "voices": 0, "tmp_files": 0}
+    out = {"project_ai_jobs": 0, "dub_jobs": 0, "voices": 0, "feedback": 0, "tmp_files": 0}
     db = SessionLocal()
     try:
         for ai in (
@@ -125,6 +126,12 @@ def purge_expired() -> dict:
             storage.delete_prefix(f"voices/{v.owner_id}/{v.id}")
             db.delete(v)
             out["voices"] += 1
+        # Problem reports are kept 180 days.
+        out["feedback"] = (
+            db.query(Feedback)
+            .filter(Feedback.created_at < now - timedelta(days=FEEDBACK_KEEP_DAYS))
+            .delete(synchronize_session=False)
+        )
         db.commit()
     finally:
         db.close()

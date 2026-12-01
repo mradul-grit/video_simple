@@ -149,6 +149,9 @@ void main() {
       expect(find.text('Signed in as a@b.co.'), findsOneWidget, reason: 'still signed in');
 
       api.deleteAccountError = null;
+      // The error snackbar covers the bottom of the list; dismiss it before trying again.
+      tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('delete-account')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete account'));

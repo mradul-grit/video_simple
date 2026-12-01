@@ -644,3 +644,24 @@ class DubJob(Base):
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
+
+
+class Feedback(Base):
+    """A problem report or idea sent from the app's "Report a problem" screen.
+
+    The app scrubs the attached log (no paths, tokens or transcripts) and the server scrubs it
+    again. Kept 180 days (app.workers.maintenance.purge_expired) and deleted with the account.
+    """
+
+    __tablename__ = "feedback"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    category: Mapped[str] = mapped_column(String(20), nullable=False)  # bug | idea | other
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    app_version: Mapped[str | None] = mapped_column(String(40))
+    device: Mapped[str | None] = mapped_column(String(120))
+    log: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)

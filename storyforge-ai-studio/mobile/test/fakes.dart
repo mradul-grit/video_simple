@@ -121,6 +121,22 @@ class FakeApi implements StoryForgeApi {
   @override
   Future<String> devLogin(String email) async => 'token-for-$email';
   int accountDeletes = 0;
+  final feedback = <Map<String, String?>>[];
+  ApiException? feedbackError;
+
+  @override
+  Future<String> sendFeedback({
+    required String category,
+    required String message,
+    String? appVersion,
+    String? device,
+    String? log,
+  }) async {
+    if (feedbackError != null) throw feedbackError!;
+    feedback.add({'category': category, 'message': message, 'appVersion': appVersion, 'device': device, 'log': log});
+    return 'fb-${feedback.length}';
+  }
+
   ApiException? deleteAccountError;
   @override
   Future<void> deleteAccount() async {

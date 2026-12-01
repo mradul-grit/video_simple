@@ -41,6 +41,15 @@ abstract interface class StoryForgeApi {
   /// Deletes the signed-in user's data on the server and their sign-in account.
   Future<void> deleteAccount();
 
+  /// Sends a problem report or idea; [log] is the app's scrubbed recent error log. Returns its id.
+  Future<String> sendFeedback({
+    required String category,
+    required String message,
+    String? appVersion,
+    String? device,
+    String? log,
+  });
+
   Future<List<Project>> listProjects();
   Future<Project> createProject({required String title, required String language, required String preset});
   Future<Project> getProject(String id);
@@ -167,6 +176,22 @@ class DioStoryForgeApi implements StoryForgeApi {
   @override
   Future<void> deleteAccount() => _guard(() async {
     await _dio.delete('/account', options: _auth);
+  });
+
+  @override
+  Future<String> sendFeedback({
+    required String category,
+    required String message,
+    String? appVersion,
+    String? device,
+    String? log,
+  }) => _guard(() async {
+    final r = await _dio.post(
+      '/feedback',
+      data: {'category': category, 'message': message, 'app_version': appVersion, 'device': device, 'log': log},
+      options: _auth,
+    );
+    return (r.data as Map)['id'] as String;
   });
 
   @override

@@ -36,6 +36,7 @@ LIMITS: dict[str, tuple[int, int]] = {
     "images:search": (30, 60),  # a project has up to 6 image moments
     "voices:create": (5, 3600),
     "dubs:create": (10, 3600),  # each one is minutes of GPU time
+    "feedback:create": (5, 3600),
 }
 
 

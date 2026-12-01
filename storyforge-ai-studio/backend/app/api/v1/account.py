@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from app.api.deps import CurrentUser, DbSession, TokenClaims
 from app.api.ratelimit import per_user
 from app.config import settings
-from app.db.models import ClipJob, DubJob, Project, ProjectAiJob, VoiceProfile
+from app.db.models import ClipJob, DubJob, Feedback, Project, ProjectAiJob, VoiceProfile
 from app.repositories.project_repo import mark_project_deleting
 from app.storage.factory import get_storage
 
@@ -79,6 +79,7 @@ def delete_account(current_user: CurrentUser, token: TokenClaims, db: DbSession)
     db.query(VoiceProfile).filter(VoiceProfile.owner_id == user_id).delete()
     db.query(ProjectAiJob).filter(ProjectAiJob.owner_id == user_id).delete()
     db.query(ClipJob).filter(ClipJob.owner_id == user_id).delete()
+    db.query(Feedback).filter(Feedback.owner_id == user_id).delete()
     db.delete(current_user)
     db.commit()
     logger.info("account deleted: user=%s projects=%d", user_id, len(projects))
