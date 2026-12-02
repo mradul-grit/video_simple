@@ -30,7 +30,7 @@ void main() {
     // 1. Lossless, sound-free cut of the part "used" (2.3..3.0 s).
     final cut = await engine.cutVideoTrack('$_dir/wa.mp4', startMs: 2300, endMs: 3000, outPath: '$_dir/out/cut.mp4');
     // ignore: avoid_print
-    print('CUT start ${cut.startMs} ms, ${cut.durationMs} ms, ${cut.frames} frames, ${cut.bytes} bytes');
+    print('CUT start ${cut.startUs} us, ${cut.durationMs} ms, ${cut.frames} frames, ${cut.bytes} bytes');
     expect(cut.startMs, lessThanOrEqualTo(2300));
     expect(cut.frames, greaterThan(5));
 
@@ -85,7 +85,8 @@ void main() {
           fps: info.fps,
           hasAudio: info.hasAudio,
           videoUri: videoUri,
-          videoOffsetS: cut.startMs / 1000,
+          videoOffsetS: cut.startUs / 1e6,
+          videoDurationS: aiInfo.durationMs / 1000,
         ),
       ],
       suggestions: [

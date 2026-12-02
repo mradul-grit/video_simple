@@ -36,6 +36,25 @@ def _pts(path: Path) -> list[float]:
     return [round(float(x.strip(",")), 4) for x in out.split() if x.strip(", ")]
 
 
+def _edit_list_media_times(data: bytes) -> list[int]:
+    """media_time of every edit list entry in an MP4 (empty when there is no edit list)."""
+    import struct
+
+    i = data.find(b"elst")
+    if i < 0:
+        return []
+    version, count = data[i + 4], struct.unpack(">I", data[i + 8 : i + 12])[0]
+    p, out = i + 12, []
+    for _ in range(count):
+        if version == 1:
+            out.append(struct.unpack(">q", data[p + 8 : p + 16])[0])
+            p += 20
+        else:
+            out.append(struct.unpack(">i", data[p + 4 : p + 8])[0])
+            p += 12
+    return out
+
+
 def _frame(path: Path, w: int, h: int, idx: int) -> np.ndarray:
     raw = subprocess.run(
         ["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"select=eq(n\\,{idx})", "-frames:v", "1",
@@ -84,3 +103,23 @@ def test_refuses_oversized_output(tmp_path: Path) -> None:
     _clip(src, 64, 64, 0.1)
     with pytest.raises(ValueError):
         ENHANCER.run(src, dst, out_w=3840, out_h=2160)
+
+
+def test_no_b_frames_so_the_file_needs_no_edit_list(tmp_path: Path) -> None:
+    """Presentation order = decode order: every packet's pts equals its dts, and the first frame is
+    at 0 without an edit list (Android's own extractor ignores edit lists)."""
+    src, dst = tmp_path / "in.mp4", tmp_path / "out.mp4"
+    _clip(src, 64, 64, 0.5)
+    ENHANCER.run(src, dst, out_w=128, out_h=128)
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts,dts",
+         "-of", "csv=p=0", str(dst)], capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    pairs = [line.strip(",").split(",") for line in out.split() if line.strip(", ")]
+    assert pairs and all(p == d for p, d in pairs)
+    types = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "frame=pict_type",
+         "-of", "csv=p=0", str(dst)], capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    assert "B" not in types
+    assert _edit_list_media_times(dst.read_bytes()) in ([], [0])  # no shift of the start

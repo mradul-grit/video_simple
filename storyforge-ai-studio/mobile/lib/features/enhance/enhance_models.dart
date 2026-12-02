@@ -19,6 +19,7 @@ class EnhancedClip {
     this.retryable = false,
     this.width = 0,
     this.height = 0,
+    this.durationS = 0,
   });
 
   factory EnhancedClip.fromJson(Map<String, dynamic> j) => EnhancedClip(
@@ -33,6 +34,7 @@ class EnhancedClip {
     retryable: j['retryable'] as bool? ?? false,
     width: (j['width'] as num?)?.toInt() ?? 0,
     height: (j['height'] as num?)?.toInt() ?? 0,
+    durationS: (j['duration_s'] as num?)?.toDouble() ?? 0,
   );
 
   final String clipId;
@@ -55,6 +57,9 @@ class EnhancedClip {
   final int width;
   final int height;
 
+  /// Length of the picture file (measured on the phone after the download).
+  final double durationS;
+
   bool get ready => status == 'ready' && path != null;
   bool get busy => const {'preparing', 'uploading', 'queued', 'running', 'downloading'}.contains(status);
 
@@ -73,6 +78,7 @@ class EnhancedClip {
     retryable: retryable ?? this.retryable,
     width: width,
     height: height,
+    durationS: durationS,
   );
 
   Map<String, dynamic> toJson() => {
@@ -87,6 +93,7 @@ class EnhancedClip {
     'retryable': retryable,
     'width': width,
     'height': height,
+    'duration_s': durationS,
   };
 }
 

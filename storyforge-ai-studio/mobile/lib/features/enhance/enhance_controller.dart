@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_engine/media_engine.dart' show ClipInfo;
 
 import '../../core/api_client.dart';
 import '../../core/db/app_database.dart';
@@ -147,8 +148,8 @@ class EnhanceController extends Notifier<ProjectEnhancements> {
         progress: 0.03,
         message: 'Uploading',
         jobId: job.id,
-        offsetS: cut.startMs / 1000,
-        endS: (cut.startMs + cut.durationMs) / 1000,
+        offsetS: cut.startUs / 1e6,
+        endS: cut.startUs / 1e6 + cut.durationMs / 1000,
         width: outW,
         height: outH,
       );
@@ -266,6 +267,14 @@ class EnhanceController extends Notifier<ProjectEnhancements> {
         await _deleteFile(path);
         throw const FileSystemException('The download was incomplete.');
       }
+      // A file the phone can't read is never put in the edit.
+      final ClipInfo info;
+      try {
+        info = await ref.read(mediaEngineProvider).probe(path);
+      } on Object {
+        await _deleteFile(path);
+        throw const FileSystemException('The sharpened video could not be read.');
+      }
       await put(
         EnhancedClip(
           clipId: c.clipId,
@@ -278,6 +287,7 @@ class EnhanceController extends Notifier<ProjectEnhancements> {
           jobId: job.id,
           width: c.width,
           height: c.height,
+          durationS: info.durationMs / 1000,
         ),
       );
       unawaited(_dropServerJob(api, job.id)); // the phone has it: the server copy goes now

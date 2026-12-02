@@ -109,6 +109,7 @@ internal object VideoCut {
                 VideoCutResult(
                     path = out.absolutePath,
                     startMs = first / 1000,
+                    startUs = first,
                     durationMs = (last - first) / 1000,
                     frames = frames,
                     bytes = out.length(),

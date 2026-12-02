@@ -75,6 +75,7 @@ class VideoCutResult {
   VideoCutResult({
     required this.path,
     required this.startMs,
+    required this.startUs,
     required this.durationMs,
     required this.frames,
     required this.bytes,
@@ -82,6 +83,9 @@ class VideoCutResult {
   String path;
   /// Where the copy really starts in the clip (the key frame at or before the asked start).
   int startMs;
+  /// The same, exact to the microsecond: the AI picture is placed with it, so cuts that fall on
+  /// a frame time pick the same frame as the original.
+  int startUs;
   int durationMs;
   int frames;
   int bytes;

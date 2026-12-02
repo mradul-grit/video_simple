@@ -53,13 +53,37 @@ ClipAdvice _advise({
 /// Native side: the lossless cut writes a file and reports where it really starts.
 class _Host extends MediaEngineHostApi {
   int cuts = 0;
+  bool unreadable = false;
   @override
   Future<VideoCutResult> cutVideoTrack(String uri, int startMs, int endMs, String outPath) async {
     cuts++;
     await File(outPath).writeAsBytes(List.filled(4000, 7));
     // The key frame before the asked start.
     final start = (startMs ~/ 1000) * 1000;
-    return VideoCutResult(path: outPath, startMs: start, durationMs: endMs - start, frames: 90, bytes: 4000);
+    // Key frames are rarely on a whole millisecond: 1/3 ms past it here, like a 30 fps clip.
+    return VideoCutResult(
+      path: outPath,
+      startMs: start,
+      startUs: start * 1000 + 333,
+      durationMs: endMs - start,
+      frames: 90,
+      bytes: 4000,
+    );
+  }
+
+  @override
+  Future<ClipInfo> probe(String uri) async {
+    if (unreadable) throw Exception('not a video');
+    return ClipInfo(
+      uri: uri,
+      durationMs: 19567,
+      width: 1080,
+      height: 1920,
+      rotation: 0,
+      fps: 30,
+      hasAudio: false,
+      isHdr: false,
+    );
   }
 
   @override
@@ -231,7 +255,8 @@ void main() {
           width: 478,
           height: 850,
           videoUri: '/ai.mp4',
-          videoOffsetS: 2,
+          videoOffsetS: 2.0333333333,
+          videoDurationS: 0.9666666,
         ),
       ],
       suggestions: const [],
@@ -239,7 +264,8 @@ void main() {
     );
     final src = (plan.json['sources']! as List).single as Map;
     expect(src['uri'], '/orig.mp4');
-    expect(src['video'], {'uri': '/ai.mp4', 'offset_s': 2.0});
+    // To the microsecond (milliseconds would move a frame across a cut that falls on a frame time).
+    expect(src['video'], {'uri': '/ai.mp4', 'offset_s': 2.033333, 'duration_s': 0.966667});
     expect(plan.json['enhance'], {'level': 'natural'});
     expect(usedRanges(plan)['c1'], (start: 0.0, end: 10.0));
     final off = buildRenderPlan(
@@ -318,9 +344,11 @@ void main() {
           .start(clip: clip, usedStartS: 12.3, usedEndS: 30, outW: 1080, outH: 1920, strength: 'strong');
       final e = await waitFor(c, (e) => e?.ready ?? false);
       expect(e!.ready, isTrue);
-      // The cut starts on the key frame before 11.8 s (11 s); the picture covers 11..30.5 s.
-      expect(e.offsetS, 11);
-      expect(e.endS, 30.5);
+      // The cut starts on the key frame before 11.8 s (11.000333 s, kept to the microsecond); the
+      // picture covers 11.000333..30.500333 s and the file, measured after the download, is 19.567 s.
+      expect(e.offsetS, closeTo(11.000333, 1e-9));
+      expect(e.endS, closeTo(30.500333, 1e-9));
+      expect(e.durationS, 19.567);
       expect(File(e.path!).lengthSync(), 1234);
       for (var i = 0; i < 50 && !api.calls.contains('delete'); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
@@ -351,7 +379,7 @@ void main() {
             EnhancedClip(clipId: 'c1', status: 'ready', path: e.path, offsetS: 0, endS: 60, width: 1080, height: 1920),
           );
       src = (c.read(editorProvider('p1')).plan!.json['sources']! as List).single as Map;
-      expect(src['video'], {'uri': e.path, 'offset_s': 0.0});
+      expect(src['video'], {'uri': e.path, 'offset_s': 0.0, 'duration_s': 60.1});
       c.read(editorProvider('p1').notifier).update((s) => s.copyWith(aiEnhance: false));
       src = (c.read(editorProvider('p1')).plan!.json['sources']! as List).single as Map;
       expect(src['video'], isNull);
@@ -423,6 +451,21 @@ void main() {
       expect(e!.ready, isTrue);
       expect(c.read(enhanceProvider('p1'))['c2']!.status, 'failed');
       expect(c.read(enhanceProvider('p1'))['c2']!.retryable, isTrue);
+      sub.close();
+    });
+
+    test('a download the phone cannot read is refused and deleted', () async {
+      final c = container();
+      final clip = await project(c);
+      final sub = c.listen(enhanceProvider('p1'), (_, _) {});
+      host.unreadable = true;
+      await c
+          .read(enhanceProvider('p1').notifier)
+          .start(clip: clip, usedStartS: 0, usedEndS: 5, outW: 1080, outH: 1920, strength: 'natural');
+      final e = await waitFor(c, (e) => e?.status == 'failed' || (e?.ready ?? false));
+      expect(e!.status, 'failed');
+      expect(e.message, contains('could not be read'));
+      expect(root.listSync(recursive: true).whereType<File>().where((f) => f.path.contains('clip_c1_')), isEmpty);
       sub.close();
     });
 

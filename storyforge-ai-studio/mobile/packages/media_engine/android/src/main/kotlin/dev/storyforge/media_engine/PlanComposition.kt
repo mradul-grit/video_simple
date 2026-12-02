@@ -52,10 +52,10 @@ internal object PlanComposition {
                     .build()
             } else {
                 // An AI-enhanced clip shows its enhanced picture; its sound stays the original's.
-                val item = if (src.videoUri != null) mediaItem(src.videoUri, seg, src.videoOffsetMs) else mediaItem(src.uri, seg)
+                val item = if (src.videoUri != null) aiMediaItem(src.videoUri, seg, src.videoOffsetUs) else mediaItem(src.uri, seg)
                 EditedMediaItem.Builder(item)
                     .setRemoveAudio(true)
-                    .apply { if (src.videoUri == null) setDurationUs(src.durationUs) }
+                    .setDurationUs(if (src.videoUri != null && src.videoDurationUs > 0) src.videoDurationUs else src.durationUs)
                     .setEffects(Effects(emptyList<AudioProcessor>(), videoEffects(plan, seg, src)))
                     .build()
             }
@@ -195,13 +195,36 @@ internal object PlanComposition {
         }.build()
     }
 
-    private fun mediaItem(uri: String, seg: PlanSegment, offsetMs: Long = 0): MediaItem =
+    /**
+     * The AI picture of [seg]: the same moments as the original clip, moved by [offsetUs] (the
+     * cut's real start, to the microsecond), so every cut picks the same frames as the original.
+     *
+     * Media3 keeps a clipped item's frames after its start and up to its end (measured on a Z Flip
+     * 4: a frame exactly on the start is left out, one exactly on the end is kept). The AI frames'
+     * times differ from the original's by a few microseconds of rounding (whole microseconds, the
+     * 90 kHz MP4 clock), so the window is moved [AI_SLACK_US] later: a frame exactly on a cut then
+     * falls on the same side as in the original, and frames are at least 16 ms apart, so no other
+     * frame crosses. (A millisecond offset was up to 1 ms early: a frame just after a cut dropped.)
+     */    private fun aiMediaItem(uri: String, seg: PlanSegment, offsetUs: Long): MediaItem =
         MediaItem.Builder()
             .setUri(Uris.parse(uri))
             .setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs((seg.srcStartMs - offsetMs).coerceAtLeast(0))
-                    .setEndPositionMs((seg.srcEndMs - offsetMs).coerceAtLeast(1))
+                    .setStartPositionUs((seg.srcStartMs * 1000 - offsetUs + AI_SLACK_US).coerceAtLeast(0))
+                    .setEndPositionUs((seg.srcEndMs * 1000 - offsetUs + AI_SLACK_US).coerceAtLeast(1000))
+                    .build(),
+            )
+            .build()
+
+    private const val AI_SLACK_US = 10L
+
+    private fun mediaItem(uri: String, seg: PlanSegment): MediaItem =
+        MediaItem.Builder()
+            .setUri(Uris.parse(uri))
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(seg.srcStartMs)
+                    .setEndPositionMs(seg.srcEndMs)
                     .build(),
             )
             .build()

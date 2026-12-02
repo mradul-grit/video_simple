@@ -100,9 +100,21 @@ worker (enhance queue, concurrency 1):
 phone: polls, downloads (size checked), plays it as the clip's picture, deletes the server copy.
 ```
 
-Timing is exact: the join anchors on the sharpened pieces' first frame and keeps every source
-timestamp, and the result is rejected if any frame is more than 2 ms off. The phone's offset is
-the cut's real start (the key frame before the asked start).
+Timing is exact, and was checked frame by frame on the phone (see Verified):
+
+- The server keeps every source timestamp; the join anchors on the sharpened pieces' first
+  frame, and the result is rejected if any frame is more than 2 ms off.
+- The output has no B-frames, so presentation order is decode order and the file needs no edit
+  list (Android's own extractor ignores edit lists; with B-frames the encoder shifts the start
+  by the reorder delay). Set on the codec context: the `bf` option alone was not applied.
+- The phone places the AI picture with the cut's real start to the microsecond (`startUs`; the
+  plan carries 6 decimals). A millisecond offset was up to 1 ms early and dropped the frame
+  just after a cut; the device test reproduces that and the checker catches it.
+- Media3 keeps a clipped item's frames after its start and up to its end (measured: a frame
+  exactly on the start is left out, one exactly on the end kept). The AI frames' times differ
+  from the original's by a few microseconds of rounding, so the AI window is moved 10 us later:
+  a frame exactly on a cut falls on the same side as in the original.
+- Every download is probed on the phone before it is used, and its length goes into the plan.
 
 Limits and safety: consent is recorded per job; 5 minutes per clip, 20 minutes a day per user, 2
 at a time, 20 jobs an hour; inputs above 1080p are refused (nothing to gain); HDR clips are kept
@@ -117,7 +129,8 @@ say why and offer a retry when it can help.
 
 ## Cost
 
-Measured: on the development CPU (Ryzen 5 3500U, shared with a build) 41.6 s per 478x850 frame.
+Measured on the development CPU (Ryzen 5 3500U): 27-42 s per 478x850 frame (27 s with nothing
+else running).
 Production needs a GPU; these are **estimates, not measurements** (no GPU account yet):
 
 - Compute: 1.2M MAC per input pixel; an L4 (about 120 dense fp16 TFLOPS) at 25-40% utilisation
@@ -149,6 +162,19 @@ Verified:
   stop requests, size limits (`gpu/test_enhance.py`, real model).
 - Server pipeline with the real model on CPU: 29 frames 478x850 -> 1080x1920, identical
   timestamps (`scripts/smoke_enhance_job.py`).
+- **Lip sync, end to end on the Z Flip 4** (3 Dec 2026; `scripts/run-enhance-e2e.ps1`, then
+  `scripts/run-enhance-timing.ps1`): the phone cut a real WhatsApp clip's picture (30 frames,
+  starting on the key frame at 2.033333 s), the server sharpened it with the real model (815 s on
+  this CPU, 27 s a frame), the phone downloaded it and exported the same edit with the original
+  and with the AI picture, for four cut positions: between frames, exactly on frames (twice) and
+  a third of a millisecond before a frame. `scripts/check_enhance_sync.py` found the moment each
+  frame shows by matching fine structure, and paired frames by timestamp: every pair showed the
+  same moment, timestamps within 0.01 ms, and the sound was sample-identical in all four. The
+  live preview with the AI picture played and seeked without errors. A control export with the
+  old millisecond offset dropped one frame after the cut, and the checker reported it.
+  (A first checker that re-timed frames to a fixed 30 fps reported a one-frame lag that was not
+  there: it duplicated a frame where timestamps fall between slots. It decodes frames as they
+  are now.)
 - Backend tests (`tests/test_enhance.py`): consent, limits, single-use upload, ownership,
   unreadable and oversized inputs, rotated clips, cancel and delete, exact joins, GPU retries,
   reaper, purge, account deletion. App tests (`test/enhance_test.dart`): advice, export sizes,

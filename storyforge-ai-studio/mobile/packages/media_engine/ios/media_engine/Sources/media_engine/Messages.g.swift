@@ -361,6 +361,9 @@ struct VideoCutResult: Hashable, CustomStringConvertible {
   var path: String
   /// Where the copy really starts in the clip (the key frame at or before the asked start).
   var startMs: Int64
+  /// The same, exact to the microsecond: the AI picture is placed with it, so cuts that fall on
+  /// a frame time pick the same frame as the original.
+  var startUs: Int64
   var durationMs: Int64
   var frames: Int64
   var bytes: Int64
@@ -370,13 +373,15 @@ struct VideoCutResult: Hashable, CustomStringConvertible {
   static func fromList(_ pigeonVar_list: [Any?]) -> VideoCutResult? {
     let path = pigeonVar_list[0] as! String
     let startMs = pigeonVar_list[1] as! Int64
-    let durationMs = pigeonVar_list[2] as! Int64
-    let frames = pigeonVar_list[3] as! Int64
-    let bytes = pigeonVar_list[4] as! Int64
+    let startUs = pigeonVar_list[2] as! Int64
+    let durationMs = pigeonVar_list[3] as! Int64
+    let frames = pigeonVar_list[4] as! Int64
+    let bytes = pigeonVar_list[5] as! Int64
 
     return VideoCutResult(
       path: path,
       startMs: startMs,
+      startUs: startUs,
       durationMs: durationMs,
       frames: frames,
       bytes: bytes
@@ -386,6 +391,7 @@ struct VideoCutResult: Hashable, CustomStringConvertible {
     return [
       path,
       startMs,
+      startUs,
       durationMs,
       frames,
       bytes,
@@ -395,20 +401,21 @@ struct VideoCutResult: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MessagesPigeonInternal.deepEquals(lhs.path, rhs.path) && MessagesPigeonInternal.deepEquals(lhs.startMs, rhs.startMs) && MessagesPigeonInternal.deepEquals(lhs.durationMs, rhs.durationMs) && MessagesPigeonInternal.deepEquals(lhs.frames, rhs.frames) && MessagesPigeonInternal.deepEquals(lhs.bytes, rhs.bytes)
+    return MessagesPigeonInternal.deepEquals(lhs.path, rhs.path) && MessagesPigeonInternal.deepEquals(lhs.startMs, rhs.startMs) && MessagesPigeonInternal.deepEquals(lhs.startUs, rhs.startUs) && MessagesPigeonInternal.deepEquals(lhs.durationMs, rhs.durationMs) && MessagesPigeonInternal.deepEquals(lhs.frames, rhs.frames) && MessagesPigeonInternal.deepEquals(lhs.bytes, rhs.bytes)
   }
 
   func hash(into hasher: inout Hasher) {
     hasher.combine("VideoCutResult")
     MessagesPigeonInternal.deepHash(value: path, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: startMs, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: startUs, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: durationMs, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: frames, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: bytes, hasher: &hasher)
   }
 
   public var description: String {
-    return "VideoCutResult(path: \(String(describing: path)), startMs: \(String(describing: startMs)), durationMs: \(String(describing: durationMs)), frames: \(String(describing: frames)), bytes: \(String(describing: bytes)))"
+    return "VideoCutResult(path: \(String(describing: path)), startMs: \(String(describing: startMs)), startUs: \(String(describing: startUs)), durationMs: \(String(describing: durationMs)), frames: \(String(describing: frames)), bytes: \(String(describing: bytes)))"
   }
 }
 

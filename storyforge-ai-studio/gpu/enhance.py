@@ -8,7 +8,11 @@ each output is blended with the previous one where the *input* did not change (s
 which cut flicker by about 10% at no visible cost in detail.
 
 Video in, video out (no sound): frames keep their original timestamps, so the phone can play
-the result in place of the clip's picture while the original sound stays in sync.
+the result in place of the clip's picture while the original sound stays in sync. The output has
+no B-frames, so presentation order is decode order: the file needs no edit list, starts at its
+first frame's time in every player, and pieces can be joined by timestamp. (With B-frames, MP4
+writers shift the start by the reorder delay with an edit list, and Android's extractor ignores
+edit lists: the picture would play late by that many frames.)
 """
 
 from __future__ import annotations
@@ -150,6 +154,7 @@ class Enhancer:
             net = self._net(denoise)
             dev = next(net.parameters()).device
             dtype = next(net.parameters()).dtype
+            weights = torch.tensor([0.299, 0.587, 0.114], device=dev).view(1, 3, 1, 1)
             started = time.time()
             with av.open(str(src)) as inp, av.open(str(dst), "w", format="mp4", options={"movflags": "+faststart"}) as out:
                 vs = inp.streams.video[0]
@@ -160,7 +165,9 @@ class Enhancer:
                 # Frames are stamped in the source time base, in the codec and the stream alike.
                 enc.time_base = vs.time_base
                 enc.codec_context.time_base = vs.time_base
-                # No B-frames: presentation order = decode order, so the pieces join exactly and players need no edit lists.
+                # No B-frames (see the module docstring): set on the codec context itself, which
+                # libx264 reads; the "bf" option alone is not applied by every PyAV/FFmpeg build.
+                enc.codec_context.max_b_frames = 0
                 enc.options = {"crf": str(crf), "preset": "medium", "profile": "high", "bf": "0"}
                 prev_out = prev_in = None
                 frames = 0
@@ -181,15 +188,15 @@ class Enhancer:
                         y = _tiled(net, x) if in_w * in_h > TILE * TILE else net(x)
                         y = F.interpolate(y.float(), size=(out_h, out_w), mode="bicubic", antialias=True, align_corners=False)
                         y = y.clamp(0, 1)
+                        luma = (x.float() * weights).sum(1, keepdim=True)
                         if stabilize > 0 and prev_out is not None:
                             # Where the input did not change, lean on the previous output (no shimmer).
-                            luma = (x.float() * torch.tensor([0.299, 0.587, 0.114], device=dev).view(1, 3, 1, 1)).sum(1, keepdim=True)
                             d = F.avg_pool2d((luma - prev_in).abs(), 5, stride=1, padding=2)
                             d = F.interpolate(d, size=(out_h, out_w), mode="bilinear", align_corners=False)
                             a = stabilize * (1 - d / 0.05).clamp(0, 1)
                             y = y * (1 - a) + prev_out * a
                         prev_out = y
-                        prev_in = (x.float() * torch.tensor([0.299, 0.587, 0.114], device=dev).view(1, 3, 1, 1)).sum(1, keepdim=True)
+                        prev_in = luma
                         rgb = (y[0].permute(1, 2, 0) * 255 + 0.5).byte().cpu().numpy()
                     of = av.VideoFrame.from_ndarray(rgb, format="rgb24")
                     # Keep the source timestamps (sync with the original sound); invent one only if missing.

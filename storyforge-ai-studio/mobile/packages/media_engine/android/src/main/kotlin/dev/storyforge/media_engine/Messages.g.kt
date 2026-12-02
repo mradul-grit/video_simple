@@ -367,6 +367,11 @@ data class VideoCutResult (
   val path: String,
   /** Where the copy really starts in the clip (the key frame at or before the asked start). */
   val startMs: Long,
+  /**
+   * The same, exact to the microsecond: the AI picture is placed with it, so cuts that fall on
+   * a frame time pick the same frame as the original.
+   */
+  val startUs: Long,
   val durationMs: Long,
   val frames: Long,
   val bytes: Long
@@ -376,16 +381,18 @@ data class VideoCutResult (
     fun fromList(pigeonVar_list: List<Any?>): VideoCutResult {
       val path = pigeonVar_list[0] as String
       val startMs = pigeonVar_list[1] as Long
-      val durationMs = pigeonVar_list[2] as Long
-      val frames = pigeonVar_list[3] as Long
-      val bytes = pigeonVar_list[4] as Long
-      return VideoCutResult(path, startMs, durationMs, frames, bytes)
+      val startUs = pigeonVar_list[2] as Long
+      val durationMs = pigeonVar_list[3] as Long
+      val frames = pigeonVar_list[4] as Long
+      val bytes = pigeonVar_list[5] as Long
+      return VideoCutResult(path, startMs, startUs, durationMs, frames, bytes)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       path,
       startMs,
+      startUs,
       durationMs,
       frames,
       bytes,
@@ -399,20 +406,21 @@ data class VideoCutResult (
       return true
     }
     val other = other as VideoCutResult
-    return MessagesPigeonUtils.deepEquals(this.path, other.path) && MessagesPigeonUtils.deepEquals(this.startMs, other.startMs) && MessagesPigeonUtils.deepEquals(this.durationMs, other.durationMs) && MessagesPigeonUtils.deepEquals(this.frames, other.frames) && MessagesPigeonUtils.deepEquals(this.bytes, other.bytes)
+    return MessagesPigeonUtils.deepEquals(this.path, other.path) && MessagesPigeonUtils.deepEquals(this.startMs, other.startMs) && MessagesPigeonUtils.deepEquals(this.startUs, other.startUs) && MessagesPigeonUtils.deepEquals(this.durationMs, other.durationMs) && MessagesPigeonUtils.deepEquals(this.frames, other.frames) && MessagesPigeonUtils.deepEquals(this.bytes, other.bytes)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + MessagesPigeonUtils.deepHash(this.path)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.startMs)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.startUs)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.durationMs)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.frames)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.bytes)
     return result
   }
   override fun toString(): String {
-    return "VideoCutResult(path=$path, startMs=$startMs, durationMs=$durationMs, frames=$frames, bytes=$bytes)"
+    return "VideoCutResult(path=$path, startMs=$startMs, startUs=$startUs, durationMs=$durationMs, frames=$frames, bytes=$bytes)"
   }
 }
 

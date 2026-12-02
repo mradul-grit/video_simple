@@ -20,11 +20,13 @@ internal data class PlanSource(
     /** A still photo shown for [durationUs]. */
     val isImage: Boolean = false,
     /**
-     * The AI-enhanced picture of this clip (video only, the sound stays the original's), and where
-     * it starts in the clip: source time t is at t - [videoOffsetMs] in that file.
+     * The AI-enhanced picture of this clip (video only, the sound stays the original's), where it
+     * starts in the clip (source time t is at t - [videoOffsetUs] in that file, to the microsecond)
+     * and the file's own length.
      */
     val videoUri: String? = null,
-    val videoOffsetMs: Long = 0,
+    val videoOffsetUs: Long = 0,
+    val videoDurationUs: Long = 0,
 ) {
     val displayWidth get() = if (rotation % 180 == 90) height else width
     val displayHeight get() = if (rotation % 180 == 90) width else height
@@ -140,7 +142,8 @@ internal object PlanParser {
                         face = s.optJSONObject("face")?.let { it.getDouble("x") to it.getDouble("y") },
                         isImage = s.optBoolean("is_image", false),
                         videoUri = s.optJSONObject("video")?.optString("uri")?.takeIf { it.isNotEmpty() },
-                        videoOffsetMs = ((s.optJSONObject("video")?.optDouble("offset_s", 0.0) ?: 0.0) * 1000).roundToLong(),
+                        videoOffsetUs = ((s.optJSONObject("video")?.optDouble("offset_s", 0.0) ?: 0.0) * 1_000_000).roundToLong(),
+                        videoDurationUs = ((s.optJSONObject("video")?.optDouble("duration_s", 0.0) ?: 0.0) * 1_000_000).roundToLong(),
                     )
                 }
             }

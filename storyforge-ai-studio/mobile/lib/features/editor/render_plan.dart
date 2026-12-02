@@ -20,6 +20,7 @@ class PlanClip {
     this.isImage = false,
     this.videoUri,
     this.videoOffsetS = 0,
+    this.videoDurationS = 0,
   });
 
   final String id;
@@ -29,6 +30,9 @@ class PlanClip {
   /// [videoOffsetS] in the clip.
   final String? videoUri;
   final double videoOffsetS;
+
+  /// Length of the [videoUri] file.
+  final double videoDurationS;
 
   /// Mean brightness and colour (0..1) for auto light; null when not measured yet.
   final ({double luma, double r, double g, double b})? stats;
@@ -393,9 +397,10 @@ RenderPlan buildRenderPlan({
 /// The ranges of [0, duration] that are not cut, in order, without fragments shorter than [minKeep].
 List<OutRange> _keptRanges(double duration, List<OutRange> cuts, double minKeep) {
   final merged = <OutRange>[];
-  final sorted = [for (final (a, b) in cuts) (a.clamp(0, duration).toDouble(), b.clamp(0, duration).toDouble())]
-    ..removeWhere((c) => c.$2 <= c.$1)
-    ..sort((x, y) => x.$1.compareTo(y.$1));
+  final sorted =
+      [for (final (a, b) in cuts) (a.clamp(0, duration).toDouble(), b.clamp(0, duration).toDouble())]
+        ..removeWhere((c) => c.$2 <= c.$1)
+        ..sort((x, y) => x.$1.compareTo(y.$1));
   for (final c in sorted) {
     if (merged.isNotEmpty && c.$1 <= merged.last.$2) {
       merged[merged.length - 1] = (merged.last.$1, math.max(merged.last.$2, c.$2));
@@ -413,6 +418,7 @@ List<OutRange> _keptRanges(double duration, List<OutRange> cuts, double minKeep)
 }
 
 double _r(double v) => (v * 1000).roundToDouble() / 1000;
+double _us(double v) => (v * 1e6).roundToDouble() / 1e6;
 
 Map<String, Object?> _toJson(
   String projectId,
@@ -429,20 +435,21 @@ Map<String, Object?> _toJson(
       var piece = 0;
       // Word timings in output time, for the word-by-word highlight.
       final words = s.payload['words'];
-      final payload = words is! List
-          ? s.payload
-          : {
-              ...s.payload,
-              'out_words': [
-                for (final w in words)
-                  if (w is Map && tl.timeOf(s.clipId!, (w['s']! as num).toDouble()) != null)
-                    {
-                      't': w['t'],
-                      's': _r(tl.timeOf(s.clipId!, (w['s']! as num).toDouble())!),
-                      'e': _r(tl.timeOf(s.clipId!, (w['e']! as num).toDouble()) ?? tl.durationS),
-                    },
-              ],
-            };
+      final payload =
+          words is! List
+              ? s.payload
+              : {
+                ...s.payload,
+                'out_words': [
+                  for (final w in words)
+                    if (w is Map && tl.timeOf(s.clipId!, (w['s']! as num).toDouble()) != null)
+                      {
+                        't': w['t'],
+                        's': _r(tl.timeOf(s.clipId!, (w['s']! as num).toDouble())!),
+                        'e': _r(tl.timeOf(s.clipId!, (w['e']! as num).toDouble()) ?? tl.durationS),
+                      },
+                ],
+              };
       for (final (a, b) in tl.mapRange(s.clipId!, s.start, s.end)) {
         items.add({
           'id': piece == 0 ? s.id : '${s.id}_$piece',
@@ -534,7 +541,9 @@ Map<String, Object?> _toJson(
           'has_audio': c.hasAudio,
           'is_hdr': c.isHdr,
           if (c.isImage) 'is_image': true,
-          if (c.videoUri != null) 'video': {'uri': c.videoUri, 'offset_s': _r(c.videoOffsetS)},
+          // Microseconds: the AI picture must pick the same frame as the original at every cut.
+          if (c.videoUri != null)
+            'video': {'uri': c.videoUri, 'offset_s': _us(c.videoOffsetS), 'duration_s': _us(c.videoDurationS)},
           if (c.stats != null)
             'stats': {'luma': _r(c.stats!.luma), 'r': _r(c.stats!.r), 'g': _r(c.stats!.g), 'b': _r(c.stats!.b)},
           if (st.faces[c.id] != null) 'face': {'x': _r(st.faces[c.id]!.x), 'y': _r(st.faces[c.id]!.y)},
@@ -560,9 +569,10 @@ Map<String, Object?> _toJson(
       // The cleaned file is aligned with the clip, so it uses the same source ranges as the video.
       'sources': {
         for (final c in clips)
-          c.id: useCleaned && st.voiceFiles[c.id] != null
-              ? {'kind': 'file', 'path': st.voiceFiles[c.id]}
-              : {'kind': 'clip', 'path': null},
+          c.id:
+              useCleaned && st.voiceFiles[c.id] != null
+                  ? {'kind': 'file', 'path': st.voiceFiles[c.id]}
+                  : {'kind': 'clip', 'path': null},
       },
     },
     'overlays': {
@@ -571,15 +581,16 @@ Map<String, Object?> _toJson(
       'images': images,
       'videos': videos,
     },
-    'music': music == null || !st.on('music')
-        ? null
-        : {
-            'path': music.path,
-            'volume': music.volume,
-            'fade_out_s': music.fadeOutS,
-            'duck_db': music.duckDb,
-            'speech': speech,
-          },
+    'music':
+        music == null || !st.on('music')
+            ? null
+            : {
+              'path': music.path,
+              'volume': music.volume,
+              'fade_out_s': music.fadeOutS,
+              'duck_db': music.duckDb,
+              'speech': speech,
+            },
     'light': light ? {'preset': st.lightPreset, 'strength': st.lightStrength} : null,
     'enhance': st.enhance == 'off' ? null : {'level': st.enhance},
   };

@@ -233,7 +233,10 @@ class EditorController extends Notifier<EditorState> {
       for (final e in dub.segments.entries) e.key: [for (final g in e.value) (g.start, g.end)],
     };
     return [
-      ...cutsForDub([for (final i in items) if (i.kind != 'subtitle') i], speech),
+      ...cutsForDub([
+        for (final i in items)
+          if (i.kind != 'subtitle') i,
+      ], speech),
       for (final c in _clips)
         if (dub.segments[c.id] case final segs?)
           ...dubSubtitleChunks(dub.language, c.id, [for (final g in segs) (start: g.start, end: g.end, text: g.text)]),
@@ -269,6 +272,9 @@ class EditorController extends Notifier<EditorState> {
     };
     return ai.isEmpty ? base : _planWith(s, items, ai);
   }
+
+  /// The AI picture's length; older records (before it was measured) use the part it covers.
+  static double _aiDuration(EnhancedClip c) => c.durationS > 0 ? c.durationS : c.endS - c.offsetS + 0.1;
 
   RenderPlan _planWith(EditSettings s, List<EditItem> items, Map<String, EnhancedClip> ai) {
     final subtitleStyle = {'style': s.subtitleStyle.name, 'x': s.subtitleX, 'y': s.subtitleY, 'scale': s.subtitleScale};
@@ -332,6 +338,7 @@ class EditorController extends Notifier<EditorState> {
             isImage: c.isImage,
             videoUri: ai[c.id]?.path,
             videoOffsetS: ai[c.id]?.offsetS ?? 0,
+            videoDurationS: ai[c.id] == null ? 0 : _aiDuration(ai[c.id]!),
           ),
       ],
       suggestions: suggestions,
@@ -363,13 +370,14 @@ class EditorController extends Notifier<EditorState> {
         height: size.height,
         switches: {'light': s.light != LightPreset.off, 'music': s.music && s.musicTrack != null},
         voiceMode: _activeDub(s) != null ? 'dub' : s.voice.name,
-        voiceFiles: _activeDub(s) != null
-            ? {..._analysis.cleanVoice, ..._activeDub(s)!.files} // photos and silent clips keep theirs
-            : switch (s.voice) {
-          VoiceMode.off => const {},
-          VoiceMode.clean => _analysis.cleanVoice,
-          VoiceMode.studio => _analysis.studioVoice.isEmpty ? _analysis.cleanVoice : _analysis.studioVoice,
-        },
+        voiceFiles:
+            _activeDub(s) != null
+                ? {..._analysis.cleanVoice, ..._activeDub(s)!.files} // photos and silent clips keep theirs
+                : switch (s.voice) {
+                  VoiceMode.off => const {},
+                  VoiceMode.clean => _analysis.cleanVoice,
+                  VoiceMode.studio => _analysis.studioVoice.isEmpty ? _analysis.cleanVoice : _analysis.studioVoice,
+                },
         // The "Video" format never crops: whole frames, fitted, no punch-in zoom.
         reframe: s.reframe && !original,
         faces: _faces,
@@ -378,9 +386,12 @@ class EditorController extends Notifier<EditorState> {
         enhance: s.enhance.name,
         lightStrength: s.lightStrength,
         music: s.musicTrack == null ? null : MusicChoice(path: s.musicTrack!, volume: s.musicVolume),
-        speechByClip: _activeDub(s) != null
-            ? {for (final e in _activeDub(s)!.segments.entries) e.key: [for (final g in e.value) (g.start, g.end)]}
-            : {for (final e in _analysis.results.entries) e.key: e.value.speech},
+        speechByClip:
+            _activeDub(s) != null
+                ? {
+                  for (final e in _activeDub(s)!.segments.entries) e.key: [for (final g in e.value) (g.start, g.end)],
+                }
+                : {for (final e in _analysis.results.entries) e.key: e.value.speech},
       ),
     );
   }
@@ -429,13 +440,17 @@ class EditorController extends Notifier<EditorState> {
       update((s) => s.copyWith(subtitleX: x, subtitleY: y, subtitleScale: scale));
 
   /// The user dragged or pinched a picture on the preview.
-  void placeImage(String momentId, double x, double y, double scale) => momentId.startsWith('um:')
-      ? updateMedia(momentId, (m) => m.copyWith(x: x, y: y, scale: scale))
-      : update(
-    (s) => s.copyWith(
-      imagePicks: {...s.imagePicks, momentId: (s.imagePicks[momentId] ?? const ImagePick()).placed(x: x, y: y, scale: scale)},
-    ),
-  );
+  void placeImage(String momentId, double x, double y, double scale) =>
+      momentId.startsWith('um:')
+          ? updateMedia(momentId, (m) => m.copyWith(x: x, y: y, scale: scale))
+          : update(
+            (s) => s.copyWith(
+              imagePicks: {
+                ...s.imagePicks,
+                momentId: (s.imagePicks[momentId] ?? const ImagePick()).placed(x: x, y: y, scale: scale),
+              },
+            ),
+          );
 
   // ---- Media the user added (pictures, GIFs, videos) ----
 
@@ -448,7 +463,9 @@ class EditorController extends Notifier<EditorState> {
       if (t >= s.outStart && t < s.outEnd) return (clipId: s.clipId, src: s.srcStart + (t - s.outStart));
     }
     final last = segs.last;
-    return t < segs.first.outStart ? (clipId: segs.first.clipId, src: segs.first.srcStart) : (clipId: last.clipId, src: last.srcEnd);
+    return t < segs.first.outStart
+        ? (clipId: segs.first.clipId, src: segs.first.srcStart)
+        : (clipId: last.clipId, src: last.srcEnd);
   }
 
   /// Output second at which [m] appears now (null while its moment is cut out).
@@ -468,7 +485,14 @@ class EditorController extends Notifier<EditorState> {
     coalesce: coalesce,
   );
 
-  void removeMedia(String id) => update((s) => s.copyWith(userMedia: [for (final m in s.userMedia) if (m.id != id) m]));
+  void removeMedia(String id) => update(
+    (s) => s.copyWith(
+      userMedia: [
+        for (final m in s.userMedia)
+          if (m.id != id) m,
+      ],
+    ),
+  );
 
   /// Moves [id] to output second [t].
   void moveMediaTo(String id, double t) {

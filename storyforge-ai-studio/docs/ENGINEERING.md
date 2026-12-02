@@ -167,8 +167,9 @@ AI sharpening adds an `enhance-worker` and GPU time (estimated $0.04-0.05 per mi
 4. Batch status endpoint so many waiting phones poll less.
 5. List screens: build tiles lazily and check files outside `build`.
 6. Device check of the "export ready" notification (the dialog and progress were seen on 2 Dec).
-7. Move Docker Desktop's disk image to D: (C: had 0.6 GB free on 2 Dec and Docker stopped).
+7. Done 3 Dec: Docker Desktop's disk image is on D: (`D:\DockerDesktopWSL`); C: has 27 GB free.
 8. Enhancement on a low-end phone and on a real cloud GPU (see docs/ENHANCEMENT.md, Not verified).
+   Lip sync of AI-sharpened clips was verified end to end on the Z Flip 4 on 3 Dec.
 
 ## Added media (pictures, GIFs, videos over the edit)
 
