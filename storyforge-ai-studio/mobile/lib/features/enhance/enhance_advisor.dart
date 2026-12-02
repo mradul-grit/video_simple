@@ -51,6 +51,7 @@ ClipAdvice adviseAi({
   required EnhanceLimits? limits,
   required String network,
   required bool isImage,
+  bool isHdr = false,
   required int displayW,
   required int displayH,
   required double fps,
@@ -64,6 +65,8 @@ ClipAdvice adviseAi({
     return const ClipAdvice(advice: AiAdvice.unavailable, reason: 'AI sharpening is not offered on this server.');
   }
   if (isImage) return const ClipAdvice(advice: AiAdvice.notNeeded, reason: 'Photos are sharpened on your phone.');
+  // The cloud model works in 8-bit SDR; the phone tone-maps HDR properly, so HDR stays local.
+  if (isHdr) return const ClipAdvice(advice: AiAdvice.notNeeded, reason: 'HDR clips are enhanced on your phone.');
   final short = math.min(displayW, displayH);
   if (short > 1080) {
     return const ClipAdvice(advice: AiAdvice.notNeeded, reason: 'Already above 1080p: no AI needed.');

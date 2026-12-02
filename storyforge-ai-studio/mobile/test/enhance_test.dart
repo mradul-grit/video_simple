@@ -185,6 +185,24 @@ void main() {
       expect(a.outH, greaterThan(720));
     });
 
+    test('HDR clips stay on the phone (the cloud model is 8-bit SDR)', () {
+      final a = adviseAi(
+        limits: _limits,
+        network: 'wifi',
+        isImage: false,
+        isHdr: true,
+        displayW: 720,
+        displayH: 1280,
+        fps: 30,
+        clipDurationS: 10,
+        sizeBytes: 1000,
+        usedS: 5,
+        planW: 1080,
+        planH: 1920,
+      );
+      expect(a.advice, AiAdvice.notNeeded);
+    });
+
     test('unavailable: no server support, offline, too long', () {
       expect(_advise(limits: null).advice, AiAdvice.unavailable);
       expect(_advise(network: 'none').advice, AiAdvice.unavailable);

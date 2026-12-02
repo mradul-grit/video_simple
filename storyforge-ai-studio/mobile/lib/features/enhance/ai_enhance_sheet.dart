@@ -45,6 +45,7 @@ ClipAdvice adviceFor({
     limits: limits,
     network: network,
     isImage: c.isImage,
+    isHdr: c.isHdr,
     displayW: rotated ? c.height : c.width,
     displayH: rotated ? c.width : c.height,
     fps: c.fps,

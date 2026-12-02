@@ -157,12 +157,18 @@ temporary files, and sign-out can remove this phone's projects for a shared phon
 (migration 0007, 5 an hour, kept 180 days, deleted with the account) (`0e9986b`). Read reports
 with `select created_at, category, message from feedback order by created_at desc;`.
 
+Video enhancement (2 Dec 2026, docs/ENHANCEMENT.md): on-phone Enhance picture (shaders, live,
+free) and AI sharpen (Real-ESRGAN compact on the GPU service, exact frame timing), 2K/4K export.
+AI sharpening adds an `enhance-worker` and GPU time (estimated $0.04-0.05 per minute of 720p).
+
 1. Drift migration tests (schema dumps for v1 to v3).
 2. HDR detection below Android 11 and an encoder-capability cap for 4K output.
 3. S3/R2 storage adapter; a remote crash reporter in the app.
 4. Batch status endpoint so many waiting phones poll less.
 5. List screens: build tiles lazily and check files outside `build`.
-6. Device check of the permission dialogs and notifications (the phone was locked on 1 Dec).
+6. Device check of the "export ready" notification (the dialog and progress were seen on 2 Dec).
+7. Move Docker Desktop's disk image to D: (C: had 0.6 GB free on 2 Dec and Docker stopped).
+8. Enhancement on a low-end phone and on a real cloud GPU (see docs/ENHANCEMENT.md, Not verified).
 
 ## Added media (pictures, GIFs, videos over the edit)
 
