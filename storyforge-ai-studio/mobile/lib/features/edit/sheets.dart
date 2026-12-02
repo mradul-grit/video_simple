@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
 import '../dub/dub_section.dart';
+import '../enhance/ai_enhance_sheet.dart';
+import '../enhance/enhance_models.dart';
 import '../projects/clip_importer.dart';
 import 'edit_controller.dart';
 import 'edit_settings.dart';
@@ -18,6 +20,8 @@ Future<void> showCategorySheet(
   required String projectId,
   required String category,
   required void Function(EditItem item) onSeek,
+  double Function()? positionS,
+  void Function(double outputSeconds)? onSeekTime,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
@@ -38,8 +42,15 @@ Future<void> showCategorySheet(
           'look' => _LookSheet(st: st, ctl: ctl, scroll: scroll),
           'music' => _MusicSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
           'captions' when st.ofKind('caption').isNotEmpty => _CaptionsSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
-          'images' when st.ofKind('image').isNotEmpty =>
-            ImagesSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek, projectId: projectId),
+          'images' => ImagesSheet(
+            st: st,
+            ctl: ctl,
+            scroll: scroll,
+            onSeek: onSeek,
+            projectId: projectId,
+            positionS: positionS ?? () => 0,
+            onSeekTime: onSeekTime,
+          ),
           _ => _ComingSheet(category: category, scroll: scroll),
         };
       },
@@ -415,7 +426,7 @@ class _VoiceSheet extends StatelessWidget {
 
 // ---------------------------------------------------------------- Look (light, zoom, framing)
 
-class _LookSheet extends StatelessWidget {
+class _LookSheet extends ConsumerWidget {
   const _LookSheet({required this.st, required this.ctl, required this.scroll});
 
   final EditorState st;
@@ -423,12 +434,57 @@ class _LookSheet extends StatelessWidget {
   final ScrollController scroll;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final s = st.settings;
+    final maxShort = maxShortSide(ref.watch(deviceProfileProvider).value);
     return ListView(
       controller: scroll,
       children: [
-        const _Header(title: 'Look', subtitle: 'Light, zoom and framing'),
+        const _Header(title: 'Look', subtitle: 'Picture, light, zoom and framing'),
+        ListTile(
+          title: const Text('Enhance picture'),
+          subtitle: const Text('Less grain, more detail. Done on your phone, free, in the preview too.'),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+          child: Wrap(
+            spacing: SfSpace.sm,
+            children: [
+              for (final e in EnhanceLevel.values)
+                ChoiceChip(
+                  key: Key('enhance-${e.name}'),
+                  label: Text(e.label),
+                  selected: s.enhance == e,
+                  onSelected: (_) => ctl.update((s) => s.copyWith(enhance: e)),
+                ),
+            ],
+          ),
+        ),
+        AiEnhanceTile(projectId: ctl.projectId, st: st, ctl: ctl),
+        ListTile(
+          title: const Text('Export size'),
+          subtitle: Text(
+            maxShort < 2160
+                ? 'This phone exports up to ${maxShort == 1440 ? '2K' : '1080p'}.'
+                : 'Bigger files; worth it for clips that are sharp (or AI-sharpened).',
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+          child: Wrap(
+            spacing: SfSpace.sm,
+            children: [
+              for (final q in OutputQuality.values)
+                ChoiceChip(
+                  key: Key('quality-${q.name}'),
+                  label: Text(q.label),
+                  selected: s.outputQuality == q,
+                  onSelected: q.shortSide > maxShort ? null : (_) => ctl.update((s) => s.copyWith(outputQuality: q)),
+                ),
+            ],
+          ),
+        ),
+        const Divider(),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
           child: Wrap(
@@ -505,7 +561,7 @@ class _MusicSheet extends ConsumerWidget {
       children: [
         _Header(
           title: 'Music',
-          subtitle: name == null ? 'Quiet background music that dips while you talk' : name,
+          subtitle: name == null ? 'Background music that dips while you talk. Set the volumes below.' : name,
           value: name == null ? null : s.music,
           onChanged: (v) => ctl.update((s) => s.copyWith(music: v)),
         ),
@@ -515,17 +571,70 @@ class _MusicSheet extends ConsumerWidget {
           subtitle: const Text('Use music you have the rights to publish'),
           onTap: () => _pick(ref),
         ),
+        const Divider(),
+        _VolumeTile(
+          key: const Key('video-volume'),
+          icon: Icons.videocam_outlined,
+          title: 'Video sound',
+          subtitle: 'The sound of your clips and your voice',
+          value: s.voiceVolume,
+          max: 2,
+          onChanged: (v) => ctl.update((s) => s.copyWith(voiceVolume: v), coalesce: 'voiceVolume'),
+        ),
         if (name != null)
-          ListTile(
-            title: const Text('Music volume'),
-            subtitle: Slider(
-              value: s.musicVolume,
-              min: 0.05,
-              max: 0.6,
-              onChanged: (v) => ctl.update((s) => s.copyWith(musicVolume: v), coalesce: 'musicVolume'),
-            ),
+          _VolumeTile(
+            key: const Key('music-volume'),
+            icon: Icons.music_note_outlined,
+            title: 'Music volume',
+            subtitle: 'Quieter while you talk',
+            value: s.musicVolume.clamp(0.0, 1.0).toDouble(),
+            max: 1,
+            onChanged: (v) => ctl.update((s) => s.copyWith(musicVolume: v), coalesce: 'musicVolume'),
           ),
       ],
+    );
+  }
+}
+
+/// A simple volume slider: 0% is silent, 100% is as recorded (the video sound goes up to 200%).
+class _VolumeTile extends StatelessWidget {
+  const _VolumeTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.max,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final double value;
+  final double max;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(SfSpace.lg, SfSpace.sm, SfSpace.lg, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 20, color: SfColors.textSecondary),
+              const SizedBox(width: SfSpace.sm),
+              Expanded(child: Text(title, style: t.bodyLarge)),
+              Text('${(value * 100).round()}%', style: t.bodyLarge),
+            ],
+          ),
+          Slider(value: value.clamp(0.0, max).toDouble(), max: max, onChanged: onChanged),
+          Text(subtitle, style: t.bodySmall),
+        ],
+      ),
     );
   }
 }

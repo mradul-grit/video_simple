@@ -32,7 +32,12 @@ internal object PlanComposition {
      * [forExport] burns in the subtitles. The live preview leaves them out because the app
      * draws them over the preview itself, so switching them on or off is instant.
      */
-    fun build(context: Context, plan: Plan, forExport: Boolean = false): Composition {
+    private var appContext: Context? = null
+
+    fun build(context: Context, fullPlan: Plan, forExport: Boolean = false): Composition {
+        appContext = context.applicationContext
+        // The preview never renders above 1080p-class: a 2K/4K export would only slow it down.
+        val plan = if (forExport) fullPlan else previewSized(fullPlan)
         val video = plan.segments.map { seg ->
             val src = plan.sources.getValue(seg.clipId)
             if (src.isImage) {
@@ -46,9 +51,11 @@ internal object PlanComposition {
                     .setEffects(Effects(emptyList<AudioProcessor>(), videoEffects(plan, seg, src)))
                     .build()
             } else {
-                EditedMediaItem.Builder(mediaItem(src.uri, seg))
+                // An AI-enhanced clip shows its enhanced picture; its sound stays the original's.
+                val item = if (src.videoUri != null) aiMediaItem(src.videoUri, seg, src.videoOffsetUs) else mediaItem(src.uri, seg)
+                EditedMediaItem.Builder(item)
                     .setRemoveAudio(true)
-                    .setDurationUs(src.durationUs)
+                    .setDurationUs(if (src.videoUri != null && src.videoDurationUs > 0) src.videoDurationUs else src.durationUs)
                     .setEffects(Effects(emptyList<AudioProcessor>(), videoEffects(plan, seg, src)))
                     .build()
             }
@@ -71,7 +78,10 @@ internal object PlanComposition {
                             .setRemoveVideo(true)
                             .setDurationUs(src.durationUs)
                             .setEffects(
-                                Effects(listOf<AudioProcessor>(FadeAudioProcessor(plan.fadeMs, lengthUs)), emptyList<Effect>()),
+                                Effects(
+                                    listOf<AudioProcessor>(FadeAudioProcessor(plan.fadeMs, lengthUs, plan.voiceGain.toFloat())),
+                                    emptyList<Effect>(),
+                                ),
                             )
                             .build(),
                     )
@@ -80,11 +90,17 @@ internal object PlanComposition {
         }.build()
         val sequences = mutableListOf(videoSequence, voiceSequence)
         plan.music?.let { music -> musicSequence(context, music, plan.durationMs / 1000.0)?.let { sequences += it } }
+        // Sound of the videos the user added: one audio-only sequence each, silent until the video
+        // appears. (Their pictures are drawn by VideoOverlay below: a single video layer keeps the
+        // compositor deterministic, see VideoOverlay.)
+        plan.videos.forEach { v -> videoSoundSequence(v)?.let { sequences += it } }
         val builder = Composition.Builder(sequences)
         val overlays = mutableListOf<TextureOverlay>()
         // Pictures first, so subtitles and captions stay readable on top of them. Like subtitles,
         // the live preview leaves them to the app, which draws them so they can be dragged and pinched.
         if (forExport && plan.images.isNotEmpty()) overlays += ImageOverlay(plan.width, plan.height, plan.images)
+        // Added videos play in the preview too: the app cannot draw them itself.
+        if (plan.videos.isNotEmpty()) overlays += VideoOverlay(context, plan.width, plan.height, plan.videos)
         if (forExport && plan.subtitles.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.subtitles)
         if (forExport && plan.captions.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.captions)
         if (overlays.isNotEmpty()) {
@@ -157,6 +173,51 @@ internal object PlanComposition {
         }
     }
 
+    /** [silence until it appears, the video's sound]: null when it is muted or has none. */
+    private fun videoSoundSequence(v: PlanVideoOverlay): EditedMediaItemSequence? {
+        if (!v.hasAudio || v.muted || v.volume <= 0.001) return null
+        val wanted = (v.endUs - v.startUs).coerceAtLeast(100_000)
+        val lengthUs = if (v.srcDurationUs > 0) minOf(wanted, v.srcDurationUs) else wanted
+        val item = EditedMediaItem.Builder(
+            MediaItem.Builder()
+                .setUri(Uris.parse(v.path))
+                .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(lengthUs / 1000).build())
+                .build(),
+        )
+            .setRemoveVideo(true)
+            .apply { if (v.srcDurationUs > 0) setDurationUs(v.srcDurationUs) }
+            .setEffects(Effects(listOf<AudioProcessor>(FadeAudioProcessor(30, lengthUs, v.volume.toFloat())), emptyList<Effect>()))
+            .build()
+        return EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).apply {
+            // A gap cannot start an audio sequence on every device; real silence can.
+            if (v.startUs > 0) silence(appContext!!, v.startUs).forEach { addItem(it) }
+            addItem(item)
+        }.build()
+    }
+
+    /**
+     * The AI picture of [seg]: the same moments as the original clip, moved by [offsetUs] (the
+     * cut's real start, to the microsecond), so every cut picks the same frames as the original.
+     *
+     * Media3 keeps a clipped item's frames after its start and up to its end (measured on a Z Flip
+     * 4: a frame exactly on the start is left out, one exactly on the end is kept). The AI frames'
+     * times differ from the original's by a few microseconds of rounding (whole microseconds, the
+     * 90 kHz MP4 clock), so the window is moved [AI_SLACK_US] later: a frame exactly on a cut then
+     * falls on the same side as in the original, and frames are at least 16 ms apart, so no other
+     * frame crosses. (A millisecond offset was up to 1 ms early: a frame just after a cut dropped.)
+     */    private fun aiMediaItem(uri: String, seg: PlanSegment, offsetUs: Long): MediaItem =
+        MediaItem.Builder()
+            .setUri(Uris.parse(uri))
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionUs((seg.srcStartMs * 1000 - offsetUs + AI_SLACK_US).coerceAtLeast(0))
+                    .setEndPositionUs((seg.srcEndMs * 1000 - offsetUs + AI_SLACK_US).coerceAtLeast(1000))
+                    .build(),
+            )
+            .build()
+
+    private const val AI_SLACK_US = 10L
+
     private fun mediaItem(uri: String, seg: PlanSegment): MediaItem =
         MediaItem.Builder()
             .setUri(Uris.parse(uri))
@@ -168,8 +229,23 @@ internal object PlanComposition {
             )
             .build()
 
+    /** [plan] scaled to fit 1920 px on its long side (same shape), for the live preview. */
+    private fun previewSized(plan: Plan): Plan {
+        val long = maxOf(plan.width, plan.height)
+        if (long <= PREVIEW_MAX_LONG) return plan
+        val k = PREVIEW_MAX_LONG.toDouble() / long
+        fun even(v: Int) = maxOf(2, ((v * k) / 2).toInt() * 2)
+        return plan.copy(width = even(plan.width), height = even(plan.height))
+    }
+
+    private const val PREVIEW_MAX_LONG = 1920
+
     private fun videoEffects(plan: Plan, seg: PlanSegment, src: PlanSource): List<Effect> {
         val effects = mutableListOf<Effect>()
+        // On-phone enhancement works on the clip's own pixels, before framing and scaling. Clips
+        // with an AI picture are already clean and sharp, and photos do not need it.
+        val enhance = plan.enhance?.takeIf { src.videoUri == null && !src.isImage }
+        if (enhance != null) effects += EnhanceEffect(enhance)
         val c = seg.crop
         if (!c.isFull) {
             // Plan crop is fractions from the top-left; Media3 wants -1..1 with y up.
@@ -189,6 +265,7 @@ internal object PlanComposition {
             Presentation.LAYOUT_SCALE_TO_FIT
         }
         effects += Presentation.createForWidthAndHeight(plan.width, plan.height, layout)
+        if (enhance != null) effects += SharpenEffect(enhance.sharpen)
         plan.light?.let { (preset, strength) ->
             // The face position inside the output frame: crop and zoom move it.
             val (fx, fy) = src.face ?: (0.5 to 0.38)

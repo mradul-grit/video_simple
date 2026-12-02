@@ -19,6 +19,14 @@ internal data class PlanSource(
     val face: Pair<Double, Double>? = null,
     /** A still photo shown for [durationUs]. */
     val isImage: Boolean = false,
+    /**
+     * The AI-enhanced picture of this clip (video only, the sound stays the original's), where it
+     * starts in the clip (source time t is at t - [videoOffsetUs] in that file, to the microsecond)
+     * and the file's own length.
+     */
+    val videoUri: String? = null,
+    val videoOffsetUs: Long = 0,
+    val videoDurationUs: Long = 0,
 ) {
     val displayWidth get() = if (rotation % 180 == 90) height else width
     val displayHeight get() = if (rotation % 180 == 90) width else height
@@ -36,6 +44,44 @@ internal data class PlanSegment(
     val crop: PlanCrop,
 )
 
+/** A video added by the user (plan overlays.videos). Times are on the output timeline. */
+internal data class PlanVideoOverlay(
+    val startUs: Long,
+    val endUs: Long,
+    val path: String,
+    /** "full" fills the frame; "card" is a tile. */
+    val layout: String,
+    /** Centre as fractions of the frame, and the user's size (1 = as laid out). */
+    val x: Double,
+    val y: Double,
+    val scale: Double,
+    val crop: PlanCrop,
+    val volume: Double,
+    val muted: Boolean,
+    /** Size of the whole source as the viewer sees it (before the crop). */
+    val srcW: Int,
+    val srcH: Int,
+    val hasAudio: Boolean,
+    val srcDurationUs: Long,
+) {
+    val cropAspect: Double get() = (crop.w * srcW) / (crop.h * srcH).coerceAtLeast(1e-6)
+}
+
+/**
+ * Size in pixels of an overlay box before the user's pinch scale. Full screen covers the frame
+ * (cropping what sticks out); a tile is at most 60% of the width and 40% of the height.
+ * Mirrors `overlayBox` in lib/features/editor/render_plan.dart.
+ */
+internal fun overlayBox(layout: String, aspect: Double, w: Int, h: Int): Pair<Double, Double> {
+    val a = aspect.coerceIn(0.05, 20.0)
+    return if (layout == "full") {
+        if (a >= w.toDouble() / h) (h * a) to h.toDouble() else w.toDouble() to (w / a)
+    } else {
+        val bw = minOf(0.6 * w, 0.4 * h * a)
+        bw to (bw / a)
+    }
+}
+
 /** Where a clip's voice comes from: its own audio or a cleaned file aligned with the clip. */
 internal data class VoiceSource(val path: String?)
 
@@ -51,11 +97,17 @@ internal data class Plan(
     val subtitles: List<PlanSubtitle> = emptyList(),
     val captions: List<PlanSubtitle> = emptyList(),
     val images: List<PlanImage> = emptyList(),
+    /** Videos added by the user, composited over the edit as extra video layers. */
+    val videos: List<PlanVideoOverlay> = emptyList(),
+    /** Volume of the speech and the video's own sound: 1 = as recorded. */
+    val voiceGain: Double = 1.0,
     /** (preset, strength) or null when the light is off. */
     val light: Pair<String, Double>? = null,
     val music: PlanMusic? = null,
+    /** On-phone enhancement for clips without an AI picture: "natural" or "strong". */
+    val enhance: EnhanceLevel? = null,
 ) {
-    val hasHdr get() = sources.values.any { it.isHdr }
+    val hasHdr get() = sources.values.any { it.isHdr && it.videoUri == null }
 }
 
 internal object PlanParser {
@@ -89,6 +141,9 @@ internal object PlanParser {
                         },
                         face = s.optJSONObject("face")?.let { it.getDouble("x") to it.getDouble("y") },
                         isImage = s.optBoolean("is_image", false),
+                        videoUri = s.optJSONObject("video")?.optString("uri")?.takeIf { it.isNotEmpty() },
+                        videoOffsetUs = ((s.optJSONObject("video")?.optDouble("offset_s", 0.0) ?: 0.0) * 1_000_000).roundToLong(),
+                        videoDurationUs = ((s.optJSONObject("video")?.optDouble("duration_s", 0.0) ?: 0.0) * 1_000_000).roundToLong(),
                     )
                 }
             }
@@ -138,6 +193,31 @@ internal object PlanParser {
                     )
                 }
             } ?: emptyList()
+            val videos = root.optJSONObject("overlays")?.optJSONArray("videos")?.let { arr ->
+                (0 until arr.length()).map { arr.getJSONObject(it) }.mapNotNull { o ->
+                    val p = o.getJSONObject("payload")
+                    val path = p.optString("path", "")
+                    val c = p.optJSONObject("crop")
+                    val srcW = p.optInt("src_w", 0)
+                    val srcH = p.optInt("src_h", 0)
+                    if (path.isEmpty() || srcW <= 0 || srcH <= 0) null else PlanVideoOverlay(
+                        startUs = us(o.getDouble("start")),
+                        endUs = us(o.getDouble("end")),
+                        path = path,
+                        layout = if (p.optString("layout") == "card") "card" else "full",
+                        x = p.optDouble("x", 0.5),
+                        y = p.optDouble("y", 0.5),
+                        scale = p.optDouble("scale", 1.0),
+                        crop = if (c == null) PlanCrop(0.0, 0.0, 1.0, 1.0) else PlanCrop(c.getDouble("x"), c.getDouble("y"), c.getDouble("w"), c.getDouble("h")),
+                        volume = p.optDouble("volume", 1.0),
+                        muted = p.optBoolean("muted", false),
+                        srcW = srcW,
+                        srcH = srcH,
+                        hasAudio = p.optBoolean("has_audio", true),
+                        srcDurationUs = us(p.optDouble("src_duration_s", 0.0)),
+                    )
+                }
+            } ?: emptyList()
             val subtitles = overlays("subtitles")
             val captions = overlays("captions")
             val images = root.optJSONObject("overlays")?.optJSONArray("images")?.let { arr ->
@@ -149,6 +229,7 @@ internal object PlanParser {
                         endUs = us(o.getDouble("end")),
                         path = path,
                         layout = if (p.optString("layout") == "card") "card" else "full",
+                        gif = p.optBoolean("gif", false),
                         x = p.optDouble("x", 0.5),
                         y = p.optDouble("y", if (p.optString("layout") == "card") 0.36 else 0.5),
                         scale = p.optDouble("scale", 1.0),
@@ -167,7 +248,10 @@ internal object PlanParser {
                 subtitles = subtitles,
                 captions = captions,
                 images = images,
+                videos = videos,
+                voiceGain = voice.optDouble("volume", 1.0),
                 light = root.optJSONObject("light")?.let { it.getString("preset") to it.getDouble("strength") },
+                enhance = root.optJSONObject("enhance")?.let { EnhanceLevel.of(it.optString("level")) },
                 music = root.optJSONObject("music")?.let { m ->
                     val sp = m.getJSONArray("speech")
                     PlanMusic(

@@ -9,6 +9,8 @@ import '../../core/db/db_providers.dart';
 import '../analysis/analysis_runner.dart';
 import '../analysis/clip_result.dart';
 import '../dub/dub_controller.dart';
+import '../enhance/enhance_controller.dart';
+import '../enhance/enhance_models.dart';
 import '../projects/clip_importer.dart';
 import '../projects/output_format.dart';
 import '../editor/render_plan.dart';
@@ -16,6 +18,7 @@ import 'clip_stats.dart';
 import 'edit_settings.dart';
 import 'image_library.dart';
 import 'suggestions.dart';
+import 'user_media.dart';
 
 /// Everything the editor screen draws.
 @immutable
@@ -79,6 +82,9 @@ class EditorController extends Notifier<EditorState> {
   ImageLibraryState _images = const ImageLibraryState();
   String _preset = 'reels';
   ProjectDubs _dubs = const ProjectDubs();
+  ProjectEnhancements _ai = const ProjectEnhancements();
+  int _maxShort = 1080;
+  bool _compare = false;
   Timer? _save;
   late AppDatabase _db;
 
@@ -121,6 +127,17 @@ class EditorController extends Notifier<EditorState> {
       _images = next;
       _rebuild();
     });
+    ref.listen(enhanceProvider(projectId), (_, next) {
+      _ai = next;
+      _rebuild();
+    });
+    ref.listen(deviceProfileProvider, (_, next) {
+      final m = maxShortSide(next.value);
+      if (m != _maxShort) {
+        _maxShort = m;
+        _rebuild();
+      }
+    }, fireImmediately: true);
     unawaited(_load());
     return EditorState.empty;
   }
@@ -183,7 +200,9 @@ class EditorController extends Notifier<EditorState> {
     final s = _history.current;
     final order = [for (final c in _clips) c.id];
     final items = _withDub(allItems(_analysis.results, order, s, ai: _analysis.ai), s);
-    final plan = _clips.isEmpty ? null : _plan(s, items);
+    // Comparing: the same edit with the original pictures (no enhancement, no AI pictures).
+    final shown = _compare ? s.copyWith(enhance: EnhanceLevel.off, aiEnhance: false) : s;
+    final plan = _clips.isEmpty ? null : _plan(shown, items);
     state = EditorState(
       loaded: loaded ?? state.loaded,
       clips: _clips,
@@ -214,7 +233,10 @@ class EditorController extends Notifier<EditorState> {
       for (final e in dub.segments.entries) e.key: [for (final g in e.value) (g.start, g.end)],
     };
     return [
-      ...cutsForDub([for (final i in items) if (i.kind != 'subtitle') i], speech),
+      ...cutsForDub([
+        for (final i in items)
+          if (i.kind != 'subtitle') i,
+      ], speech),
       for (final c in _clips)
         if (dub.segments[c.id] case final segs?)
           ...dubSubtitleChunks(dub.language, c.id, [for (final g in segs) (start: g.start, end: g.end, text: g.text)]),
@@ -239,17 +261,33 @@ class EditorController extends Notifier<EditorState> {
     }
   }
 
+  /// The plan, with AI pictures for the clips whose picture covers every part the edit uses.
   RenderPlan _plan(EditSettings s, List<EditItem> items) {
+    final base = _planWith(s, items, const {});
+    if (!s.aiEnhance || !_ai.clips.values.any((c) => c.ready)) return base;
+    final used = usedRanges(base);
+    final ai = <String, EnhancedClip>{
+      for (final c in _ai.clips.values)
+        if (used[c.clipId] case final r? when c.covers(r.start, r.end)) c.clipId: c,
+    };
+    return ai.isEmpty ? base : _planWith(s, items, ai);
+  }
+
+  /// The AI picture's length; older records (before it was measured) use the part it covers.
+  static double _aiDuration(EnhancedClip c) => c.durationS > 0 ? c.durationS : c.endS - c.offsetS + 0.1;
+
+  RenderPlan _planWith(EditSettings s, List<EditItem> items, Map<String, EnhancedClip> ai) {
     final subtitleStyle = {'style': s.subtitleStyle.name, 'x': s.subtitleX, 'y': s.subtitleY, 'scale': s.subtitleScale};
     ImageLayout layoutOf(EditItem i) => s.imagePicks[i.id]?.layout ?? ImageLayout.full;
     final original = keepsOriginalFrame(_preset);
-    final size = outputSize(_preset, [
+    final formatSize = outputSize(_preset, [
       for (final c in _clips)
         (
           size: c.rotation % 180 == 90 ? (width: c.height, height: c.width) : (width: c.width, height: c.height),
           isImage: c.isImage,
         ),
     ]);
+    final size = scaledOutput(formatSize, s.outputQuality.shortSide, maxShort: _maxShort);
     final suggestions = [
       for (final i in items)
         PlanSuggestion(
@@ -298,33 +336,76 @@ class EditorController extends Notifier<EditorState> {
             isHdr: c.isHdr,
             stats: _stats[c.id],
             isImage: c.isImage,
+            videoUri: ai[c.id]?.path,
+            videoOffsetS: ai[c.id]?.offsetS ?? 0,
+            videoDurationS: ai[c.id] == null ? 0 : _aiDuration(ai[c.id]!),
           ),
       ],
       suggestions: suggestions,
+      media: [
+        for (final m in s.userMedia)
+          PlanMedia(
+            id: m.id,
+            kind: m.kind.name,
+            path: m.path,
+            clipId: m.clipId,
+            srcStart: m.clipStart,
+            duration: m.duration,
+            layout: m.layout,
+            x: m.x,
+            y: m.y,
+            scale: m.scale,
+            srcW: m.srcW,
+            srcH: m.srcH,
+            crop: m.crop,
+            volume: m.volume,
+            muted: m.muted,
+            hasAudio: m.hasAudio,
+            srcDuration: m.srcDuration,
+          ),
+      ],
       settings: PlanSettings(
+        voiceVolume: s.voiceVolume,
         width: size.width,
         height: size.height,
         switches: {'light': s.light != LightPreset.off, 'music': s.music && s.musicTrack != null},
         voiceMode: _activeDub(s) != null ? 'dub' : s.voice.name,
-        voiceFiles: _activeDub(s) != null
-            ? {..._analysis.cleanVoice, ..._activeDub(s)!.files} // photos and silent clips keep theirs
-            : switch (s.voice) {
-          VoiceMode.off => const {},
-          VoiceMode.clean => _analysis.cleanVoice,
-          VoiceMode.studio => _analysis.studioVoice.isEmpty ? _analysis.cleanVoice : _analysis.studioVoice,
-        },
+        voiceFiles:
+            _activeDub(s) != null
+                ? {..._analysis.cleanVoice, ..._activeDub(s)!.files} // photos and silent clips keep theirs
+                : switch (s.voice) {
+                  VoiceMode.off => const {},
+                  VoiceMode.clean => _analysis.cleanVoice,
+                  VoiceMode.studio => _analysis.studioVoice.isEmpty ? _analysis.cleanVoice : _analysis.studioVoice,
+                },
         // The "Video" format never crops: whole frames, fitted, no punch-in zoom.
         reframe: s.reframe && !original,
         faces: _faces,
         autoZoom: !original && s.autoZoom && items.any((i) => i.kind.startsWith('cut.') && itemOn(i, s)),
         lightPreset: s.light.planName,
+        enhance: s.enhance.name,
         lightStrength: s.lightStrength,
         music: s.musicTrack == null ? null : MusicChoice(path: s.musicTrack!, volume: s.musicVolume),
-        speechByClip: _activeDub(s) != null
-            ? {for (final e in _activeDub(s)!.segments.entries) e.key: [for (final g in e.value) (g.start, g.end)]}
-            : {for (final e in _analysis.results.entries) e.key: e.value.speech},
+        speechByClip:
+            _activeDub(s) != null
+                ? {
+                  for (final e in _activeDub(s)!.segments.entries) e.key: [for (final g in e.value) (g.start, g.end)],
+                }
+                : {for (final e in _analysis.results.entries) e.key: e.value.speech},
       ),
     );
+  }
+
+  /// Whether the picture is enhanced at all (on-phone or an AI picture in use).
+  bool get hasEnhancement =>
+      _history.current.enhance != EnhanceLevel.off ||
+      (_history.current.aiEnhance && _ai.clips.values.any((c) => c.ready));
+
+  /// While true the preview shows the original pictures (not part of undo).
+  void setCompare(bool on) {
+    if (on == _compare) return;
+    _compare = on;
+    _rebuild();
   }
 
   // ---- Changes ----
@@ -359,11 +440,65 @@ class EditorController extends Notifier<EditorState> {
       update((s) => s.copyWith(subtitleX: x, subtitleY: y, subtitleScale: scale));
 
   /// The user dragged or pinched a picture on the preview.
-  void placeImage(String momentId, double x, double y, double scale) => update(
+  void placeImage(String momentId, double x, double y, double scale) =>
+      momentId.startsWith('um:')
+          ? updateMedia(momentId, (m) => m.copyWith(x: x, y: y, scale: scale))
+          : update(
+            (s) => s.copyWith(
+              imagePicks: {
+                ...s.imagePicks,
+                momentId: (s.imagePicks[momentId] ?? const ImagePick()).placed(x: x, y: y, scale: scale),
+              },
+            ),
+          );
+
+  // ---- Media the user added (pictures, GIFs, videos) ----
+
+  /// The clip and clip second playing at output time [t]: where an added item is anchored, so it
+  /// keeps its moment when cuts change.
+  ({String clipId, double src})? anchorAt(double t) {
+    final segs = state.plan?.timeline.segments ?? const <PlanSegment>[];
+    if (segs.isEmpty) return null;
+    for (final s in segs) {
+      if (t >= s.outStart && t < s.outEnd) return (clipId: s.clipId, src: s.srcStart + (t - s.outStart));
+    }
+    final last = segs.last;
+    return t < segs.first.outStart
+        ? (clipId: segs.first.clipId, src: segs.first.srcStart)
+        : (clipId: last.clipId, src: last.srcEnd);
+  }
+
+  /// Output second at which [m] appears now (null while its moment is cut out).
+  double? outputStartOf(UserMedia m) => state.plan?.timeline.timeOf(m.clipId, m.clipStart);
+
+  /// Adds [m] so that it appears at output second [at]. Returns its id, or null with no clips.
+  String? addMedia(UserMedia Function(String clipId, double clipStart) make, double at) {
+    final a = anchorAt(at);
+    if (a == null) return null;
+    final m = make(a.clipId, a.src);
+    update((s) => s.copyWith(userMedia: [...s.userMedia, m]));
+    return m.id;
+  }
+
+  void updateMedia(String id, UserMedia Function(UserMedia m) change, {String? coalesce}) => update(
+    (s) => s.copyWith(userMedia: [for (final m in s.userMedia) m.id == id ? change(m) : m]),
+    coalesce: coalesce,
+  );
+
+  void removeMedia(String id) => update(
     (s) => s.copyWith(
-      imagePicks: {...s.imagePicks, momentId: (s.imagePicks[momentId] ?? const ImagePick()).placed(x: x, y: y, scale: scale)},
+      userMedia: [
+        for (final m in s.userMedia)
+          if (m.id != id) m,
+      ],
     ),
   );
+
+  /// Moves [id] to output second [t].
+  void moveMediaTo(String id, double t) {
+    final a = anchorAt(t);
+    if (a != null) updateMedia(id, (m) => m.copyWith(clipId: a.clipId, clipStart: a.src), coalesce: 'media-start:$id');
+  }
 
   void undo() {
     if (!_history.canUndo) return;

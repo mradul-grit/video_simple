@@ -95,6 +95,18 @@ class Settings(BaseSettings):
     max_project_ai_per_day: int = 60
     max_active_dubs: int = 2
     max_dubs_per_day: int = 20
+    # AI video sharpening (docs/ENHANCEMENT.md). "gpu" = the GPU service, "demo" = a labelled
+    # stand-in (classical scaling) for development, "off" = not offered.
+    enhance_provider: str = "off"
+    enhance_gpu_url: str = ""  # empty: the dubbing GPU service
+    enhance_gpu_token: str = ""  # empty: the dubbing GPU token
+    enhance_gpu_timeout_seconds: int = 900
+    enhance_piece_seconds: float = 6.0
+    max_enhance_seconds: int = 300  # per clip
+    max_enhance_minutes_per_day: int = 20  # per user
+    max_active_enhances: int = 2
+    enhance_result_hours: int = 24  # the phone downloads it; then it is deleted
+    stuck_enhance_minutes: int = 120
     # A job still queued/running after this long is failed by the reaper.
     stuck_clip_job_minutes: int = 45
     stuck_project_ai_minutes: int = 30

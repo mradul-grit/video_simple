@@ -47,6 +47,50 @@ class ClipInfo {
   bool? isImage;
 }
 
+/// What this phone can do (for choosing how to enhance and how big to export).
+class DeviceProfile {
+  DeviceProfile({
+    required this.ramMb,
+    required this.lowRam,
+    required this.sdk,
+    required this.model,
+    required this.encodes2k,
+    required this.encodes4k,
+    required this.network,
+  });
+  int ramMb;
+  /// Android's own low-RAM flag (Go edition phones).
+  bool lowRam;
+  int sdk;
+  String model;
+  /// A hardware H.264 encoder takes 1440x2560 / 2160x3840 at 30 fps.
+  bool encodes2k;
+  bool encodes4k;
+  /// "wifi" (unmetered), "cellular" (metered) or "none".
+  String network;
+}
+
+/// A lossless copy of a clip's video track (see [MediaEngineHostApi.cutVideoTrack]).
+class VideoCutResult {
+  VideoCutResult({
+    required this.path,
+    required this.startMs,
+    required this.startUs,
+    required this.durationMs,
+    required this.frames,
+    required this.bytes,
+  });
+  String path;
+  /// Where the copy really starts in the clip (the key frame at or before the asked start).
+  int startMs;
+  /// The same, exact to the microsecond: the AI picture is placed with it, so cuts that fall on
+  /// a frame time pick the same frame as the original.
+  int startUs;
+  int durationMs;
+  int frames;
+  int bytes;
+}
+
 /// Median face position in a clip, as fractions of the displayed frame.
 class FaceInfo {
   FaceInfo({
@@ -96,7 +140,12 @@ abstract class MediaEngineHostApi {
 
   /// Free bytes on the volume that holds [path].
   int freeBytes(String path);
-
+  /// RAM, encoder limits and network of this phone.
+  DeviceProfile deviceProfile();
+  /// Copies the video track of [uri] between [startMs] and [endMs] to an MP4 at [outPath] without
+  /// re-encoding and without sound (for cloud enhancement: the sound never leaves the phone).
+  @async
+  VideoCutResult cutVideoTrack(String uri, int startMs, int endMs, String outPath);
   /// Copies the video or file behind a content:// URI into app storage at [outPath] (for picks
   /// whose access ends with the picker). Fails with NO_SPACE when the phone has no room.
   @async

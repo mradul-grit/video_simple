@@ -116,20 +116,20 @@ typedef ImageDownload = Future<void> Function(String url, String path);
 /// Picks a photo from the gallery; returns its path or null when cancelled.
 typedef PhotoPicker = Future<String?> Function();
 
-final imageSearchProvider = Provider<ImageSearch>((ref) {
+final _imageSearchRunner = Provider<Future<List<ImageCandidate>> Function(String, int)>((ref) {
   final dio = Dio(
     BaseOptions(connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 20)),
   );
   dio.interceptors.add(
     AuthRetryInterceptor(dio, ({bool force = false}) => ref.read(sessionProvider.notifier).freshToken(force: force)),
   );
-  return (query) async {
+  return (query, limit) async {
     final base = ref.read(apiBaseUrlProvider);
     final token = ref.read(sessionProvider.notifier).currentToken;
     try {
       final r = await dio.get(
         '$base${AppConfig.apiPrefix}/images/search',
-        queryParameters: {'q': query, 'limit': 3},
+        queryParameters: {'q': query, 'limit': limit},
         options: Options(headers: {if (token != null) 'Authorization': 'Bearer $token'}),
       );
       return [for (final i in ((r.data as Map)['items'] as List)) ImageCandidate.fromJson((i as Map).cast())];
@@ -139,6 +139,18 @@ final imageSearchProvider = Provider<ImageSearch>((ref) {
       throw ApiException(detail?.toString() ?? 'Image search failed (${e.response?.statusCode}).');
     }
   };
+});
+
+/// Three pictures for an AI image moment.
+final imageSearchProvider = Provider<ImageSearch>((ref) {
+  final run = ref.watch(_imageSearchRunner);
+  return (query) => run(query, 3);
+});
+
+/// A grid of pictures to browse when the user adds one by hand.
+final imageBrowseProvider = Provider<ImageSearch>((ref) {
+  final run = ref.watch(_imageSearchRunner);
+  return (query) => run(query, 24);
 });
 
 final imageDownloadProvider = Provider<ImageDownload>((ref) {

@@ -50,24 +50,25 @@ internal class Exporter(private val context: Context) {
                 if (finished) return
                 if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
                     onProgress(holder.progress / 100.0)
+                    ExportService.progress(context, holder.progress / 100.0)
                 }
                 handler.postDelayed(this, 250)
             }
         }
-        fun finish() {
+        fun finish(ok: Boolean?) {
             finished = true
             handler.removeCallbacks(poll)
             tasks.remove(taskId)
-            ExportService.stop(context)
+            ExportService.stop(context, ok)
         }
 
         val encoders = DefaultEncoderFactory.Builder(context)
             .setRequestedVideoEncoderSettings(
                 VideoEncoderSettings.Builder()
-                    .setBitrate(VIDEO_BITRATE)
+                    .setBitrate(videoBitrate(plan.width, plan.height))
                     .setEncodingProfileLevel(
                         MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,
-                        MediaCodecInfo.CodecProfileLevel.AVCLevel42,
+                        if (plan.width.toLong() * plan.height > 2_228_224) MediaCodecInfo.CodecProfileLevel.AVCLevel51 else MediaCodecInfo.CodecProfileLevel.AVCLevel42,
                     )
                     .setiFrameIntervalSeconds(1f)
                     .build(),
@@ -81,13 +82,13 @@ internal class Exporter(private val context: Context) {
             .setEncoderFactory(encoders)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    finish()
+                    finish(true)
                     onProgress(1.0)
                     if (cont.isActive) cont.resume(out.absolutePath)
                 }
 
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                    finish()
+                    finish(false)
                     out.delete()
                     if (cont.isActive) {
                         cont.resumeWithException(
@@ -104,7 +105,7 @@ internal class Exporter(private val context: Context) {
 
         val cancel = {
             if (!finished) {
-                finish()
+                finish(null)
                 transformer.cancel()
                 out.delete()
                 if (cont.isActive) cont.resumeWithException(FlutterError("CANCELLED", "Cancelled.", null))
@@ -118,6 +119,10 @@ internal class Exporter(private val context: Context) {
 
     private companion object {
         const val VIDEO_BITRATE = 12_000_000
+
+        /** 12 Mbit/s at 1080x1920, scaled with the pixel count: about 21 at 2K and 40 at 4K. */
+        fun videoBitrate(width: Int, height: Int): Int =
+            (VIDEO_BITRATE * (width.toDouble() * height / (1080.0 * 1920))).toInt().coerceIn(VIDEO_BITRATE, 40_000_000)
         const val AUDIO_BITRATE = 192_000
     }
 }

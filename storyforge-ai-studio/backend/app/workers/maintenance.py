@@ -22,6 +22,7 @@ from app.workers.celery_app import celery_app
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_KEY = "sf:heartbeat"
+FEEDBACK_KEEP_DAYS = 180
 
 
 @celery_app.task(name="app.workers.maintenance.heartbeat")
@@ -48,12 +49,13 @@ def reap_stuck_jobs() -> dict:
         ClipJob,
         ClipJobStatus,
         DubJob,
+        EnhanceJob,
         ProjectAiJob,
         VoiceProfile,
     )
 
     now = datetime.now(UTC)
-    reaped = {"clip_jobs": 0, "project_ai_jobs": 0, "dub_jobs": 0, "voices": 0}
+    reaped = {"clip_jobs": 0, "project_ai_jobs": 0, "dub_jobs": 0, "voices": 0, "enhance_jobs": 0}
     db = SessionLocal()
     try:
         cutoff = now - timedelta(minutes=settings.stuck_clip_job_minutes)
@@ -77,6 +79,13 @@ def reap_stuck_jobs() -> dict:
             dub.status, dub.error_code = "failed", "DUB_FAILED"
             dub.message = "Dubbing took too long and was stopped. Try again."
             reaped["dub_jobs"] += 1
+        cutoff = now - timedelta(minutes=settings.stuck_enhance_minutes)
+        for e in db.query(EnhanceJob).filter(
+            EnhanceJob.status.in_(("queued", "running")), EnhanceJob.updated_at < cutoff
+        ):
+            e.status, e.error_code = "failed", "ENHANCE_TIMEOUT"
+            e.message = "Sharpening took too long and was stopped. Try again."
+            reaped["enhance_jobs"] += 1
         cutoff = now - timedelta(minutes=settings.stuck_voice_minutes)
         for v in db.query(VoiceProfile).filter(
             VoiceProfile.status == "verifying", VoiceProfile.updated_at < cutoff
@@ -95,12 +104,19 @@ def reap_stuck_jobs() -> dict:
 @celery_app.task(name="app.workers.maintenance.purge_expired")
 def purge_expired() -> dict:
     from app.db.base import SessionLocal
-    from app.db.models import DubJob, ProjectAiJob, VoiceProfile
+    from app.db.models import DubJob, EnhanceJob, Feedback, ProjectAiJob, VoiceProfile
     from app.storage.factory import get_storage
 
     now = datetime.now(UTC)
     storage = get_storage()
-    out = {"project_ai_jobs": 0, "dub_jobs": 0, "voices": 0, "tmp_files": 0}
+    out = {
+        "project_ai_jobs": 0,
+        "dub_jobs": 0,
+        "voices": 0,
+        "feedback": 0,
+        "enhance": 0,
+        "tmp_files": 0,
+    }
     db = SessionLocal()
     try:
         for ai in (
@@ -125,6 +141,29 @@ def purge_expired() -> dict:
             storage.delete_prefix(f"voices/{v.owner_id}/{v.id}")
             db.delete(v)
             out["voices"] += 1
+        # AI-sharpened pictures: the files go after a day (the phone has downloaded them), so
+        # do uploads nobody finished within an hour; the rows go at their expiry.
+        stale_upload = now - timedelta(hours=1)
+        for e in (
+            db.query(EnhanceJob)
+            .filter(
+                (EnhanceJob.expires_at <= now)
+                | (
+                    (EnhanceJob.status == "awaiting_upload")
+                    & (EnhanceJob.created_at < stale_upload)
+                )
+            )
+            .limit(500)
+        ):
+            storage.delete_prefix(f"enhance/{e.owner_id}/{e.id}")
+            db.delete(e)
+            out["enhance"] += 1
+        # Problem reports are kept 180 days.
+        out["feedback"] = (
+            db.query(Feedback)
+            .filter(Feedback.created_at < now - timedelta(days=FEEDBACK_KEEP_DAYS))
+            .delete(synchronize_session=False)
+        )
         db.commit()
     finally:
         db.close()

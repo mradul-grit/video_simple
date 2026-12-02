@@ -10,6 +10,7 @@ celery_app = Celery(
         "app.workers.tasks",
         "app.workers.clip_tasks",
         "app.workers.dub_tasks",
+        "app.workers.enhance_tasks",
         "app.workers.maintenance",
     ],
 )
@@ -37,6 +38,7 @@ celery_app.conf.update(
         "app.workers.clip_tasks.run_project_ai": {"queue": "clips"},
         "app.workers.dub_tasks.verify_voice": {"queue": "voice"},
         "app.workers.dub_tasks.run_dub": {"queue": "dub"},
+        "app.workers.enhance_tasks.run_enhance": {"queue": "enhance"},
         "app.workers.clip_tasks.purge_expired_clip_jobs": {"queue": "celery"},
         "app.workers.maintenance.reap_stuck_jobs": {"queue": "celery"},
         "app.workers.maintenance.purge_expired": {"queue": "celery"},

@@ -1,17 +1,24 @@
 package dev.storyforge.media_engine
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.media3.common.util.UnstableApi
 import android.app.Activity
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.plugin.common.PluginRegistry
 import io.flutter.view.TextureRegistry
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /** Flutter entry point. Media work lives in Probe, AudioExtractor, Thumbnails, PreviewController and Exporter. */
 @UnstableApi
@@ -24,10 +31,48 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
     private var preview: PreviewController? = null
     private var activity: Activity? = null
 
-    override fun onAttachedToActivity(binding: ActivityPluginBinding) { activity = binding.activity }
-    override fun onDetachedFromActivityForConfigChanges() { activity = null }
-    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) { activity = binding.activity }
-    override fun onDetachedFromActivity() { activity = null }
+    private var activityBinding: ActivityPluginBinding? = null
+    private val pendingPermissions = mutableMapOf<Int, CancellableContinuation<Boolean>>()
+    private var nextPermissionCode = 7300
+    private val permissionResults = PluginRegistry.RequestPermissionsResultListener { code, _, results ->
+        val cont = pendingPermissions.remove(code) ?: return@RequestPermissionsResultListener false
+        if (cont.isActive) cont.resume(results.isNotEmpty() && results[0] == PackageManager.PERMISSION_GRANTED)
+        true
+    }
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) = attach(binding)
+    override fun onDetachedFromActivityForConfigChanges() = detach()
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) = attach(binding)
+    override fun onDetachedFromActivity() = detach()
+
+    private fun attach(binding: ActivityPluginBinding) {
+        activity = binding.activity
+        activityBinding = binding
+        binding.addRequestPermissionsResultListener(permissionResults)
+    }
+
+    private fun detach() {
+        activityBinding?.removeRequestPermissionsResultListener(permissionResults)
+        activityBinding = null
+        activity = null
+        pendingPermissions.values.forEach { if (it.isActive) it.resume(false) }
+        pendingPermissions.clear()
+    }
+
+    /**
+     * True when [permission] is granted, asking the user first if needed. Without a visible
+     * Activity (or after "don't ask again") it answers false without a dialog.
+     */
+    private suspend fun ensurePermission(permission: String): Boolean {
+        if (context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) return true
+        val act = activity ?: return false
+        return suspendCancellableCoroutine { cont ->
+            val code = nextPermissionCode++
+            pendingPermissions[code] = cont
+            cont.invokeOnCancellation { pendingPermissions.remove(code) }
+            act.requestPermissions(arrayOf(permission), code)
+        }
+    }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
@@ -47,6 +92,11 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
     override suspend fun probe(uri: String): ClipInfo = Probe.run(context, Uris.parse(uri), uri)
 
     override fun freeBytes(path: String): Long = FileCopy.freeBytes(path)
+
+    override fun deviceProfile(): DeviceProfile = DeviceInfo.profile(context)
+
+    override suspend fun cutVideoTrack(uri: String, startMs: Long, endMs: Long, outPath: String): VideoCutResult =
+        VideoCut.run(context, Uris.parse(uri), startMs, endMs, outPath)
 
     override suspend fun copyToApp(uri: String, outPath: String): String =
         FileCopy.run(context, Uris.parse(uri), outPath)
@@ -97,11 +147,23 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
         preview = null
     }
 
-    override suspend fun exportPlan(planJson: String, outPath: String, taskId: String): String =
-        Exporter(context).run(PlanParser.parse(planJson), outPath, taskId, tasks) { p -> progress(taskId, p) }
+    override suspend fun exportPlan(planJson: String, outPath: String, taskId: String): String {
+        // Android 13+: the progress and "ready" notifications need permission. Exporting works without it.
+        if (Build.VERSION.SDK_INT >= 33) ensurePermission(Manifest.permission.POST_NOTIFICATIONS)
+        return Exporter(context).run(PlanParser.parse(planJson), outPath, taskId, tasks) { p -> progress(taskId, p) }
+    }
 
-    override suspend fun saveToGallery(path: String, displayName: String): String =
-        Sharing.saveToGallery(context, path, displayName)
+    override suspend fun saveToGallery(path: String, displayName: String): String {
+        // Android 9 and older write to the shared gallery only with storage permission.
+        if (Build.VERSION.SDK_INT < 29 && !ensurePermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+            throw FlutterError(
+                "SAVE_NO_PERMISSION",
+                "Allow storage access in Settings > Apps > StoryForge to save videos to the gallery.",
+                null,
+            )
+        }
+        return Sharing.saveToGallery(context, path, displayName)
+    }
 
     override fun shareVideo(uri: String, title: String) = Sharing.shareVideo(context, activity, uri, title)
 

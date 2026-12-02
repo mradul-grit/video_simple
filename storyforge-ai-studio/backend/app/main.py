@@ -12,6 +12,8 @@ from app.api.v1.analysis import router as analysis_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.clip_jobs import router as clip_jobs_router
 from app.api.v1.dubbing import router as dubbing_router
+from app.api.v1.enhance import router as enhance_router
+from app.api.v1.feedback import router as feedback_router
 from app.api.v1.images import router as images_router
 from app.api.v1.jobs import router as jobs_router
 from app.api.v1.manifest import router as manifest_router
@@ -95,6 +97,8 @@ app.include_router(project_ai_router, prefix=_V1)
 app.include_router(account_router, prefix=_V1)
 app.include_router(images_router, prefix=_V1)
 app.include_router(dubbing_router, prefix=_V1)
+app.include_router(enhance_router, prefix=_V1)
+app.include_router(feedback_router, prefix=_V1)
 
 if settings.storage_backend == "local":
     app.include_router(storage_router, prefix=_V1)

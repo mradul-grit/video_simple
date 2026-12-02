@@ -1,4 +1,4 @@
-# StoryForge GPU service (voice-cloned speech).
+# StoryForge GPU service (voice-cloned speech and AI video sharpening).
 #   CPU (development):  docker build -t storyforge-gpu ./gpu
 #   NVIDIA GPU:         docker build -t storyforge-gpu --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu124 ./gpu
 # Model weights download from Hugging Face on first use into /models (mount a volume there).
@@ -17,7 +17,7 @@ COPY requirements.txt .
 RUN pip install torch==2.6.0 torchaudio==2.6.0 --index-url ${TORCH_INDEX} \
     && pip install -r requirements.txt
 
-COPY app.py .
+COPY app.py enhance.py .
 RUN useradd --create-home gpu && mkdir -p /models && chown gpu /models
 USER gpu
 EXPOSE 8100

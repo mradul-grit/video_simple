@@ -52,6 +52,8 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:3b}
       COMFYUI_BASE_URL: http://host.docker.internal:8188
+      # AI video sharpening (docs/ENHANCEMENT.md): gpu | demo | off.
+      ENHANCE_PROVIDER: ${ENHANCE_PROVIDER:-gpu}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -167,15 +169,44 @@ services:
         condition: service_healthy
     command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=1", "-Q", "dub", "-n", "dub@%h"]
     restart: unless-stopped
+  # AI video sharpening: one clip at a time (the GPU is the bottleneck), its own queue.
+  enhance-worker:
+    profiles: ["enhance"]
+    user: "0:0"
+    build:
+      context: ./backend
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql+psycopg://storyforge:storyforge_dev_only@postgres:5432/storyforge
+      REDIS_URL: redis://redis:6379/0
+      LOCAL_STORAGE_ROOT: /app/media_data
+      ENHANCE_PROVIDER: ${ENHANCE_PROVIDER:-gpu}
+      ENHANCE_GPU_URL: ${ENHANCE_GPU_URL:-http://gpu:8100}
+      ENHANCE_GPU_TOKEN: ${ENHANCE_GPU_TOKEN:-${DUB_GPU_TOKEN:-}}
+      # A CPU-only dev machine needs about a second per small frame: short pieces, long waits.
+      ENHANCE_PIECE_SECONDS: ${ENHANCE_PIECE_SECONDS:-2}
+      ENHANCE_GPU_TIMEOUT_SECONDS: ${ENHANCE_GPU_TIMEOUT_SECONDS:-3600}
+      STUCK_ENHANCE_MINUTES: ${STUCK_ENHANCE_MINUTES:-600}
+    volumes:
+      - ./backend:/app
+      - media_data:/app/media_data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=1", "-Q", "enhance", "-n", "enhance@%h"]
+    restart: unless-stopped
   # Voice model service (Chatterbox Multilingual, MIT). CPU build for development; production
   # runs the same image on a GPU (see gpu/Dockerfile). Not published on the host.
   gpu:
-    profiles: ["dub"]
+    profiles: ["dub", "enhance"]
     image: storyforge-gpu
     build:
       context: ./gpu
     environment:
       DUB_GPU_TOKEN: ${DUB_GPU_TOKEN:-}
+      ENHANCE_MODEL_DIR: /models/realesrgan
     volumes:
       - ${STORYFORGE_MODELS_DIR:-D:/storyforge/models}:/models
 volumes:

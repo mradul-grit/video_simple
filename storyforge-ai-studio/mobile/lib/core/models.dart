@@ -390,6 +390,7 @@ class SystemInfo {
     required this.languageModelProvider,
     required this.demoMode,
     this.cloudAuth,
+    this.enhance,
   });
 
   factory SystemInfo.fromJson(Map<String, dynamic> j) {
@@ -405,6 +406,7 @@ class SystemInfo {
       languageModelProvider: p['language_model'] as String,
       demoMode: p['demo_mode'] as bool,
       cloudAuth: CloudAuthConfig.fromJson({'url': a['supabase_url'], 'key': a['supabase_publishable_key']}),
+      enhance: j['enhance'] is Map ? EnhanceLimits.fromJson((j['enhance'] as Map).cast()) : null,
     );
   }
 
@@ -419,4 +421,26 @@ class SystemInfo {
 
   /// Real accounts (email sign-in link), or null when this server has none configured.
   final CloudAuthConfig? cloudAuth;
+
+  /// AI sharpening on this server; null on servers that predate it.
+  final EnhanceLimits? enhance;
+}
+
+/// What the server offers for AI sharpening (GET /system/info).
+class EnhanceLimits {
+  const EnhanceLimits({required this.available, required this.demo, required this.maxSeconds, required this.maxMinutesPerDay});
+
+  factory EnhanceLimits.fromJson(Map<String, dynamic> j) => EnhanceLimits(
+    available: j['available'] as bool? ?? false,
+    demo: j['demo'] as bool? ?? false,
+    maxSeconds: (j['max_seconds'] as num?)?.toInt() ?? 0,
+    maxMinutesPerDay: (j['max_minutes_per_day'] as num?)?.toInt() ?? 0,
+  );
+
+  final bool available;
+
+  /// A labelled stand-in, not real AI (development servers).
+  final bool demo;
+  final int maxSeconds;
+  final int maxMinutesPerDay;
 }

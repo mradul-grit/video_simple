@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Movie
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -30,6 +31,8 @@ internal data class PlanImage(
     val x: Double = 0.5,
     val y: Double = 0.5,
     val scale: Double = 1.0,
+    /** An animated GIF: its frames play from the moment the picture appears, looping. */
+    val gif: Boolean = false,
 )
 
 /**
@@ -57,8 +60,57 @@ internal class ImageOverlay(
         if (items.isNotEmpty()) prefetch(0)
     }
 
+    private val movies = ConcurrentHashMap<Int, Movie>()
+    private val gifSrc = HashMap<Int, Bitmap>()
+    private val gifOut = HashMap<Int, Bitmap>()
+    private val gifFrame = HashMap<Int, Int>()
+    private val notGif = ConcurrentHashMap.newKeySet<Int>()
+
+    private fun movieOf(i: Int): Movie? {
+        if (!items[i].gif || i in notGif) return null
+        movies[i]?.let { return it }
+        val m = try {
+            Movie.decodeFile(items[i].path.removePrefix("file://"))
+        } catch (e: Throwable) {
+            null
+        }
+        if (m == null || m.width() <= 0 || m.height() <= 0) {
+            notGif += i // a still image with a .gif name: the normal path draws it
+            return null
+        }
+        movies[i] = m
+        return m
+    }
+
+    /** The GIF frame for [t], drawn in place at 15 frames a second. */
+    private fun gifBitmap(i: Int, t: Long, movie: Movie): Bitmap {
+        val img = items[i]
+        val duration = movie.duration().let { if (it <= 0) 1000 else it }
+        val ms = (((t - img.startUs) / 1000).coerceAtLeast(0) % duration).toInt()
+        val frame = ms / 66
+        val cached = gifOut[i]
+        if (cached != null && gifFrame[i] == frame) return cached
+        val src = gifSrc.getOrPut(i) { Bitmap.createBitmap(movie.width(), movie.height(), Bitmap.Config.ARGB_8888) }
+        src.eraseColor(Color.TRANSPARENT)
+        movie.setTime(ms)
+        movie.draw(Canvas(src), 0f, 0f)
+        val out = gifOut.getOrPut(i) {
+            if (img.layout == "card") {
+                val (w, h, _) = cardSize(src.width, src.height)
+                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            } else {
+                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            }
+        }
+        out.eraseColor(Color.TRANSPARENT)
+        if (img.layout == "card") drawCard(Canvas(out), src, out.width, out.height) else drawCover(Canvas(out), src)
+        gifFrame[i] = frame
+        return out
+    }
+
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
         val i = find(presentationTimeUs) ?: return blank
+        movieOf(i)?.let { return gifBitmap(i, presentationTimeUs, it) }
         val bmp = ready[i] ?: load(i) ?: return blank
         // Keep only this picture and the next one in memory.
         ready.keys.filter { it != i && it != i + 1 }.forEach { ready.remove(it) }
@@ -68,7 +120,7 @@ internal class ImageOverlay(
 
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
         val i = find(presentationTimeUs)
-        if (i == null || ready[i] == null) return HIDDEN
+        if (i == null || (ready[i] == null && movies[i] == null)) return HIDDEN
         val img = items[i]
         val t = presentationTimeUs - img.startUs
         val length = (img.endUs - img.startUs).coerceAtLeast(1)
@@ -94,6 +146,11 @@ internal class ImageOverlay(
     override fun release() {
         loader.shutdownNow()
         ready.clear()
+        gifSrc.values.forEach { it.recycle() }
+        gifOut.values.forEach { it.recycle() }
+        gifSrc.clear()
+        gifOut.clear()
+        movies.clear()
         super.release()
     }
 
@@ -165,28 +222,43 @@ internal class ImageOverlay(
     /** Cropped to fill the whole frame, centred. */
     private fun cover(src: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        drawCover(Canvas(out), src)
+        src.recycle()
+        return out
+    }
+
+    private fun drawCover(canvas: Canvas, src: Bitmap) {
         val scale = max(width.toFloat() / src.width, height.toFloat() / src.height)
         val m = Matrix().apply {
             postScale(scale, scale)
             postTranslate((width - src.width * scale) / 2f, (height - src.height * scale) / 2f)
         }
-        Canvas(out).drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-        src.recycle()
-        return out
+        canvas.drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+    }
+
+    /** Width, height and padding of the card bitmap for a [srcW] x [srcH] picture. */
+    private fun cardSize(srcW: Int, srcH: Int): Triple<Int, Int, Float> {
+        val k = minOf(width, height) / 1080f
+        val scale = min(min(width * CARD_W / srcW, height * CARD_H / srcH), 2f)
+        val pad = 36 * k
+        return Triple((srcW * scale + 2 * pad).toInt(), (srcH * scale + 2 * pad).toInt(), pad)
     }
 
     /** Whole picture with rounded corners, a thin white edge and a soft shadow. */
     private fun card(src: Bitmap): Bitmap {
+        val (w, h, _) = cardSize(src.width, src.height)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        drawCard(Canvas(out), src, w, h)
+        src.recycle()
+        return out
+    }
+
+    private fun drawCard(canvas: Canvas, src: Bitmap, outW: Int, outH: Int) {
         val k = minOf(width, height) / 1080f
-        val scale = min(min(width * CARD_W / src.width, height * CARD_H / src.height), 2f)
-        val w = src.width * scale
-        val h = src.height * scale
         val pad = 36 * k
         val edge = 6 * k
         val radius = 32 * k
-        val out = Bitmap.createBitmap((w + 2 * pad).toInt(), (h + 2 * pad).toInt(), Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val rect = RectF(pad, pad, pad + w, pad + h)
+        val rect = RectF(pad, pad, outW - pad, outH - pad)
         val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             setShadowLayer(pad * 0.8f, 0f, pad * 0.3f, Color.argb(120, 0, 0, 0))
@@ -197,8 +269,6 @@ internal class ImageOverlay(
         canvas.clipPath(Path().apply { addRoundRect(inner, radius - edge, radius - edge, Path.Direction.CW) })
         canvas.drawBitmap(src, null, inner, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
         canvas.restore()
-        src.recycle()
-        return out
     }
 
     private fun easeOut(x: Float) = 1f - (1f - x) * (1f - x)

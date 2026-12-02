@@ -48,8 +48,11 @@ Future<ExportRow?> runExport(BuildContext context, WidgetRef ref, {required Stri
       await engine.pause();
       await engine.disposePreview(); // frees its decoders for the export's own
       final base = await getApplicationSupportDirectory();
-      // 12 Mbit/s video + audio, about 1.6 MB per output second; the gallery copy needs the same again.
-      final need = (plan.durationS * 1.6e6).round();
+      // 12 Mbit/s at 1080x1920 (up to 40 at 4K) + audio; the gallery copy needs the same again.
+      final out0 = plan.json['output']! as Map;
+      final px = (out0['width']! as int) * (out0['height']! as int);
+      final mbps = (12 * px / (1080 * 1920)).clamp(12, 40);
+      final need = (plan.durationS * (mbps * 1e6 / 8 + 40e3)).round();
       final free = await engine.freeBytes(base.path);
       if (free < need * 2 + 100 * 1024 * 1024) {
         final mb = ((need * 2 + 100 * 1024 * 1024) / 1e6).ceil();
@@ -61,7 +64,6 @@ Future<ExportRow?> runExport(BuildContext context, WidgetRef ref, {required Stri
       final thumbs = await engine
           .thumbnails(path, outDir: '${base.path}/exports/thumbs/$stamp', count: 1, maxSize: 360)
           .catchError((_) => <String>[]);
-      final out0 = plan.json['output']! as Map;
       result.complete(
         await exportsRepo
             .add(

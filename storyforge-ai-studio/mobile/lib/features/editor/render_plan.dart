@@ -18,10 +18,21 @@ class PlanClip {
     this.isHdr = false,
     this.stats,
     this.isImage = false,
+    this.videoUri,
+    this.videoOffsetS = 0,
+    this.videoDurationS = 0,
   });
 
   final String id;
   final String uri;
+
+  /// The AI-sharpened picture of this clip (video only; the sound stays [uri]'s). It starts at
+  /// [videoOffsetS] in the clip.
+  final String? videoUri;
+  final double videoOffsetS;
+
+  /// Length of the [videoUri] file.
+  final double videoDurationS;
 
   /// Mean brightness and colour (0..1) for auto light; null when not measured yet.
   final ({double luma, double r, double g, double b})? stats;
@@ -108,7 +119,12 @@ class PlanSettings {
     this.speechByClip = const {},
     this.minKeepS = 0.15,
     this.fadeMs = 15,
+    this.voiceVolume = 1.0,
+    this.enhance = 'off',
   });
+
+  /// On-phone enhancement: off | natural | strong.
+  final String enhance;
 
   final int width;
   final int height;
@@ -143,7 +159,23 @@ class PlanSettings {
   final double minKeepS;
   final int fadeMs;
 
+  /// Volume of the speech and the video's own sound (1 = as recorded).
+  final double voiceVolume;
+
   bool on(String key) => switches[key] ?? false;
+}
+
+/// The part of each clip the edit uses (first and last source second of its segments).
+Map<String, ({double start, double end})> usedRanges(RenderPlan plan) {
+  final out = <String, ({double start, double end})>{};
+  for (final v in (plan.json['video'] as List? ?? const [])) {
+    final m = (v as Map).cast<String, dynamic>();
+    final id = m['clip_id'] as String;
+    final a = (m['src_start'] as num).toDouble(), b = (m['src_end'] as num).toDouble();
+    final r = out[id];
+    out[id] = r == null ? (start: a, end: b) : (start: math.min(r.start, a), end: math.max(r.end, b));
+  }
+  return out;
 }
 
 /// Whether a suggestion is part of the edit right now.
@@ -153,6 +185,59 @@ bool isEnabled(PlanSuggestion s, Map<String, bool> switches) {
   if (!(switches[s.category] ?? false)) return false;
   // Cut sub-switches (cut.silence, ...) default to on when absent.
   return s.category != 'cuts' || (switches[s.kind] ?? true);
+}
+
+/// A picture, GIF or video added by the user, ready for the plan. [srcStart] is a moment of
+/// [clipId]; the plan places it at that moment on the output timeline.
+class PlanMedia {
+  const PlanMedia({
+    required this.id,
+    required this.kind,
+    required this.path,
+    required this.clipId,
+    required this.srcStart,
+    required this.duration,
+    required this.layout,
+    required this.x,
+    required this.y,
+    required this.scale,
+    required this.srcW,
+    required this.srcH,
+    this.crop,
+    this.volume = 1,
+    this.muted = false,
+    this.hasAudio = false,
+    this.srcDuration = 0,
+  });
+
+  final String id;
+
+  /// image | gif | video
+  final String kind;
+  final String path;
+  final String clipId;
+  final double srcStart;
+  final double duration;
+
+  /// full | card
+  final String layout;
+  final double x, y, scale;
+  final int srcW, srcH;
+  final CropRect? crop;
+  final double volume;
+  final bool muted;
+  final bool hasAudio;
+  final double srcDuration;
+}
+
+/// Size in pixels of an overlay box before the user's pinch scale: full screen covers the frame
+/// (what sticks out is cropped), a tile is at most 60% of the width and 40% of the height.
+/// Mirrors `overlayBox` in PlanComposition's Plan.kt.
+(double, double) overlayBox(String layout, double aspect, double w, double h) {
+  final a = aspect.clamp(0.05, 20.0).toDouble();
+  if (layout == 'full') return a >= w / h ? (h * a, h) : (w, w / a);
+  final bw = math.min(0.6 * w, 0.4 * h * a);
+  return (bw, bw / a);
 }
 
 class CropRect {
@@ -266,6 +351,7 @@ RenderPlan buildRenderPlan({
   required List<PlanClip> clips,
   required List<PlanSuggestion> suggestions,
   PlanSettings settings = const PlanSettings(),
+  List<PlanMedia> media = const [],
 }) {
   final outAspect = settings.width / settings.height;
   final segments = <PlanSegment>[];
@@ -304,16 +390,17 @@ RenderPlan buildRenderPlan({
   }
 
   final timeline = OutputTimeline(segments);
-  final json = _toJson(projectId, clips, suggestions, settings, timeline);
+  final json = _toJson(projectId, clips, suggestions, settings, timeline, media);
   return RenderPlan(projectId: projectId, clips: clips, timeline: timeline, json: json);
 }
 
 /// The ranges of [0, duration] that are not cut, in order, without fragments shorter than [minKeep].
 List<OutRange> _keptRanges(double duration, List<OutRange> cuts, double minKeep) {
   final merged = <OutRange>[];
-  final sorted = [for (final (a, b) in cuts) (a.clamp(0, duration).toDouble(), b.clamp(0, duration).toDouble())]
-    ..removeWhere((c) => c.$2 <= c.$1)
-    ..sort((x, y) => x.$1.compareTo(y.$1));
+  final sorted =
+      [for (final (a, b) in cuts) (a.clamp(0, duration).toDouble(), b.clamp(0, duration).toDouble())]
+        ..removeWhere((c) => c.$2 <= c.$1)
+        ..sort((x, y) => x.$1.compareTo(y.$1));
   for (final c in sorted) {
     if (merged.isNotEmpty && c.$1 <= merged.last.$2) {
       merged[merged.length - 1] = (merged.last.$1, math.max(merged.last.$2, c.$2));
@@ -331,6 +418,7 @@ List<OutRange> _keptRanges(double duration, List<OutRange> cuts, double minKeep)
 }
 
 double _r(double v) => (v * 1000).roundToDouble() / 1000;
+double _us(double v) => (v * 1e6).roundToDouble() / 1e6;
 
 Map<String, Object?> _toJson(
   String projectId,
@@ -338,6 +426,7 @@ Map<String, Object?> _toJson(
   List<PlanSuggestion> suggestions,
   PlanSettings st,
   OutputTimeline tl,
+  List<PlanMedia> media,
 ) {
   List<Map<String, Object?>> overlays(String kind) {
     final items = <Map<String, Object?>>[];
@@ -346,20 +435,21 @@ Map<String, Object?> _toJson(
       var piece = 0;
       // Word timings in output time, for the word-by-word highlight.
       final words = s.payload['words'];
-      final payload = words is! List
-          ? s.payload
-          : {
-              ...s.payload,
-              'out_words': [
-                for (final w in words)
-                  if (w is Map && tl.timeOf(s.clipId!, (w['s']! as num).toDouble()) != null)
-                    {
-                      't': w['t'],
-                      's': _r(tl.timeOf(s.clipId!, (w['s']! as num).toDouble())!),
-                      'e': _r(tl.timeOf(s.clipId!, (w['e']! as num).toDouble()) ?? tl.durationS),
-                    },
-              ],
-            };
+      final payload =
+          words is! List
+              ? s.payload
+              : {
+                ...s.payload,
+                'out_words': [
+                  for (final w in words)
+                    if (w is Map && tl.timeOf(s.clipId!, (w['s']! as num).toDouble()) != null)
+                      {
+                        't': w['t'],
+                        's': _r(tl.timeOf(s.clipId!, (w['s']! as num).toDouble())!),
+                        'e': _r(tl.timeOf(s.clipId!, (w['e']! as num).toDouble()) ?? tl.durationS),
+                      },
+                ],
+              };
       for (final (a, b) in tl.mapRange(s.clipId!, s.start, s.end)) {
         items.add({
           'id': piece == 0 ? s.id : '${s.id}_$piece',
@@ -374,6 +464,51 @@ Map<String, Object?> _toJson(
     items.sort((x, y) => (x['start']! as double).compareTo(y['start']! as double));
     return items;
   }
+
+  // Media added by the user: placed at the output time of the moment they are anchored to, for the
+  // time chosen (never split by a cut: a video must play in one piece).
+  final images = overlays('image');
+  final videos = <Map<String, Object?>>[];
+  for (final m in media) {
+    final start = tl.timeOf(m.clipId, m.srcStart);
+    if (start == null) continue;
+    final end = math.min(start + m.duration, tl.durationS);
+    if (end - start < 0.3) continue;
+    final item = <String, Object?>{'id': m.id, 'suggestion_id': m.id, 'start': _r(start), 'end': _r(end)};
+    if (m.kind == 'video') {
+      videos.add({
+        ...item,
+        'payload': {
+          'path': m.path,
+          'layout': m.layout,
+          'x': _r(m.x),
+          'y': _r(m.y),
+          'scale': _r(m.scale),
+          if (m.crop != null) 'crop': m.crop!.toJson(),
+          'volume': _r(m.volume),
+          'muted': m.muted,
+          'has_audio': m.hasAudio,
+          'src_w': m.srcW,
+          'src_h': m.srcH,
+          'src_duration_s': _r(m.srcDuration),
+        },
+      });
+    } else {
+      images.add({
+        ...item,
+        'payload': {
+          'path': m.path,
+          'layout': m.layout,
+          'x': _r(m.x),
+          'y': _r(m.y),
+          'scale': _r(m.scale),
+          if (m.kind == 'gif') 'gif': true,
+        },
+      });
+    }
+  }
+  images.sort((a, b) => (a['start']! as double).compareTo(b['start']! as double));
+  videos.sort((a, b) => (a['start']! as double).compareTo(b['start']! as double));
 
   final speech = <List<double>>[];
   for (final e in st.speechByClip.entries) {
@@ -406,6 +541,9 @@ Map<String, Object?> _toJson(
           'has_audio': c.hasAudio,
           'is_hdr': c.isHdr,
           if (c.isImage) 'is_image': true,
+          // Microseconds: the AI picture must pick the same frame as the original at every cut.
+          if (c.videoUri != null)
+            'video': {'uri': c.videoUri, 'offset_s': _us(c.videoOffsetS), 'duration_s': _us(c.videoDurationS)},
           if (c.stats != null)
             'stats': {'luma': _r(c.stats!.luma), 'r': _r(c.stats!.r), 'g': _r(c.stats!.g), 'b': _r(c.stats!.b)},
           if (st.faces[c.id] != null) 'face': {'x': _r(st.faces[c.id]!.x), 'y': _r(st.faces[c.id]!.y)},
@@ -427,24 +565,33 @@ Map<String, Object?> _toJson(
     'voice': {
       'mode': st.voiceMode,
       'fade_ms': st.fadeMs,
+      'volume': _r(st.voiceVolume),
       // The cleaned file is aligned with the clip, so it uses the same source ranges as the video.
       'sources': {
         for (final c in clips)
-          c.id: useCleaned && st.voiceFiles[c.id] != null
-              ? {'kind': 'file', 'path': st.voiceFiles[c.id]}
-              : {'kind': 'clip', 'path': null},
+          c.id:
+              useCleaned && st.voiceFiles[c.id] != null
+                  ? {'kind': 'file', 'path': st.voiceFiles[c.id]}
+                  : {'kind': 'clip', 'path': null},
       },
     },
-    'overlays': {'subtitles': overlays('subtitle'), 'captions': overlays('caption'), 'images': overlays('image')},
-    'music': music == null || !st.on('music')
-        ? null
-        : {
-            'path': music.path,
-            'volume': music.volume,
-            'fade_out_s': music.fadeOutS,
-            'duck_db': music.duckDb,
-            'speech': speech,
-          },
+    'overlays': {
+      'subtitles': overlays('subtitle'),
+      'captions': overlays('caption'),
+      'images': images,
+      'videos': videos,
+    },
+    'music':
+        music == null || !st.on('music')
+            ? null
+            : {
+              'path': music.path,
+              'volume': music.volume,
+              'fade_out_s': music.fadeOutS,
+              'duck_db': music.duckDb,
+              'speech': speech,
+            },
     'light': light ? {'preset': st.lightPreset, 'strength': st.lightStrength} : null,
+    'enhance': st.enhance == 'off' ? null : {'level': st.enhance},
   };
 }
