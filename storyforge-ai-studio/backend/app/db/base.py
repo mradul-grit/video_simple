@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any, cast
 
 from sqlalchemy import create_engine
+from sqlalchemy.engine import CursorResult, Result
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
@@ -34,3 +36,8 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+def rows_changed(result: Result[Any]) -> int:
+    """Rows an UPDATE changed (Session.execute() is typed as Result, which hides rowcount)."""
+    return cast(CursorResult[Any], result).rowcount

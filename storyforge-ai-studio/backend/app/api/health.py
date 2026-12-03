@@ -59,7 +59,7 @@ def ready(response: Response) -> dict[str, object]:
     except Exception:
         checks["queue"] = "unavailable"
     is_ready = all(value == "ok" for value in checks.values())
-    body = {
+    body: dict[str, object] = {
         "status": "ready" if is_ready else "degraded",
         "service": settings.app_name,
         "checks": checks,

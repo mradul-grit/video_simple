@@ -63,6 +63,11 @@ no_implicit_optional = true
 check_untyped_defs = true
 
 [[tool.mypy.overrides]]
+# Optional: installed only where SENTRY_DSN is set (see app/logging_setup.py).
+module = ["sentry_sdk", "sentry_sdk.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 module = ["celery", "celery.*"]  # no type stubs published
 ignore_missing_imports = true
 

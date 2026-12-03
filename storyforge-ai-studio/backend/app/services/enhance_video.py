@@ -115,7 +115,9 @@ def join(pieces: list[Path], dst: Path, *, shift_s: float) -> int:
         for piece in pieces:
             with av.open(str(piece)) as inp:
                 s = inp.streams.video[0]
-                if ostream is None:
+                if s.time_base is None:
+                    raise EnhanceInputError("The sharpened video has no timing.")
+                if ostream is None or tb is None:
                     ostream = out.add_stream_from_template(s)
                     tb = s.time_base
                 shift = round(shift_s / tb)
@@ -141,6 +143,8 @@ def frame_times(path: Path) -> list[float]:
 
     with av.open(str(path)) as c:
         s = c.streams.video[0]
-        return sorted(
-            float(p.pts * s.time_base) for p in c.demux(s) if p.pts is not None and p.size
-        )
+        tb = s.time_base
+        if tb is None:
+            raise EnhanceInputError("This video has no timing.")
+        times = sorted(float(p.pts * tb) for p in c.demux(s) if p.pts is not None and p.size)
+    return times

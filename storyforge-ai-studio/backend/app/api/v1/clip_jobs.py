@@ -22,6 +22,7 @@ from sqlalchemy import update
 from app.api.deps import CurrentUser, DbSession
 from app.api.ratelimit import per_user
 from app.config import settings
+from app.db.base import rows_changed
 from app.db.models import CLIP_JOB_ACTIVE, ClipJob, ClipJobStatus
 from app.services.quota import enforce
 
@@ -153,11 +154,13 @@ def start_clip_job(job_id: str, current_user: CurrentUser, db: DbSession) -> Cli
         raise HTTPException(409, "This analysis failed. Start a new one for the clip.")
     if job.status != ClipJobStatus.uploaded:
         raise HTTPException(409, "Upload the audio first.")
-    claimed = db.execute(
-        update(ClipJob)
-        .where(ClipJob.id == job.id, ClipJob.status == ClipJobStatus.uploaded)
-        .values(status=ClipJobStatus.queued, stage="queued", progress=0)
-    ).rowcount
+    claimed = rows_changed(
+        db.execute(
+            update(ClipJob)
+            .where(ClipJob.id == job.id, ClipJob.status == ClipJobStatus.uploaded)
+            .values(status=ClipJobStatus.queued, stage="queued", progress=0)
+        )
+    )
     db.commit()
     if claimed != 1:  # a second tap or retry started it first: do not queue it twice
         db.refresh(job)
