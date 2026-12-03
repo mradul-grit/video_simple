@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
+import '../dub/dub_api.dart';
 import '../dub/dub_section.dart';
 import '../enhance/ai_enhance_sheet.dart';
 import '../enhance/enhance_models.dart';
@@ -14,6 +15,7 @@ import 'edit_settings.dart';
 import 'images_sheet.dart';
 import 'subtitle_look.dart';
 import 'subtitle_style_picker.dart';
+import 'subtitle_translation.dart';
 import 'suggestions.dart';
 
 /// Opens the sheet for one editor category.
@@ -286,6 +288,7 @@ class _SubtitlesSheet extends StatelessWidget {
           child: SubtitleColorControls(settings: s, onChanged: (next) => ctl.update((_) => next)),
         ),
         if (presetLook(s.subtitleStyle).speaker) _SpeakerNames(st: st, ctl: ctl),
+        if (presetLook(s.subtitleStyle).bilingual) _SecondLanguage(st: st, ctl: ctl),
         ListTile(
           title: const Text('Size'),
           subtitle: Slider(
@@ -736,6 +739,55 @@ class _SpeakerNames extends StatelessWidget {
                     }, coalesce: 'speaker-${c.id}'),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bilingual style: the language of the translated second line, and how the translation is going.
+class _SecondLanguage extends ConsumerWidget {
+  const _SecondLanguage({required this.st, required this.ctl});
+
+  final EditorState st;
+  final EditorController ctl;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lang = st.settings.subtitleSecondLanguage;
+    final tr = ref.watch(subtitleTranslationProvider(ctl.projectId));
+    final error = lang == null ? null : tr.errors[lang];
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(SfSpace.lg, SfSpace.md, SfSpace.lg, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DropdownButtonFormField<String>(
+            key: const Key('subtitle-second-language'),
+            initialValue: lang,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Second line language', border: OutlineInputBorder()),
+            hint: const Text('Pick a language'),
+            items: [for (final (code, name) in dubLanguages) DropdownMenuItem(value: code, child: Text(name))],
+            onChanged: (v) => ctl.update((s) => s.withSecondLanguage(v)),
+          ),
+          const SizedBox(height: SfSpace.sm),
+          if (lang == null)
+            Text('The subtitles get a translated line under them.', style: t.bodySmall)
+          else if (tr.loading.contains(lang)) ...[
+            const LinearProgressIndicator(),
+            const SizedBox(height: SfSpace.xs),
+            Text('Translating into ${dubLanguageName(lang)}...', style: t.bodySmall),
+          ] else if (error != null)
+            Row(
+              children: [
+                Expanded(child: Text(error, style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error))),
+                TextButton(onPressed: ctl.retrySecondLines, child: const Text('Try again')),
+              ],
+            )
+          else
+            Text('Translated once with AI, then kept with this project.', style: t.bodySmall),
         ],
       ),
     );
