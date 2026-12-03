@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// StoryForge design tokens. Dark-first neutral canvas with one warm accent.
 abstract final class SfColors {

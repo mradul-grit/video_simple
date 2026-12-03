@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
@@ -137,9 +137,10 @@ class _ImagesSheetState extends ConsumerState<ImagesSheet> {
             onLayout: (l) => _setPick(m, (s.imagePicks[m.id] ?? const ImagePick()).copyWith(layout: l)),
             onRetrySearch: () => unawaited(libCtl.ensureCandidates([m], retry: true)),
             onRetryDownload: (c) => unawaited(libCtl.download(c, retry: true)),
-            onResetPlace: () => widget.ctl.update(
-              (s) => s.copyWith(imagePicks: {...s.imagePicks, m.id: s.imagePicks[m.id]!.resetPlacement()}),
-            ),
+            onResetPlace:
+                () => widget.ctl.update(
+                  (s) => s.copyWith(imagePicks: {...s.imagePicks, m.id: s.imagePicks[m.id]!.resetPlacement()}),
+                ),
           ),
         const SizedBox(height: SfSpace.lg),
       ],
@@ -236,8 +237,18 @@ class _MomentCard extends StatelessWidget {
                       problem: failed(c.id) ? 'Tap to retry' : null,
                       child:
                           lib.files[c.id] != null
-                              ? Image.file(File(lib.files[c.id]!), fit: BoxFit.cover, cacheWidth: 320, errorBuilder: _broken)
-                              : Image.network(c.thumbnailUrl, fit: BoxFit.cover, cacheWidth: 320, errorBuilder: _broken),
+                              ? Image.file(
+                                File(lib.files[c.id]!),
+                                fit: BoxFit.cover,
+                                cacheWidth: 320,
+                                errorBuilder: _broken,
+                              )
+                              : Image.network(
+                                c.thumbnailUrl,
+                                fit: BoxFit.cover,
+                                cacheWidth: 320,
+                                errorBuilder: _broken,
+                              ),
                     ),
                 if (images?.error != null && candidates.isEmpty)
                   Expanded(

@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// Catches errors nobody handled (Flutter framework, async code, the platform) so a failure on
@@ -48,8 +46,12 @@ class CrashReporter {
     } on Object {
       // A broken reporter must never cause another crash.
     }
-    unawaited(_append('${DateTime.now().toUtc().toIso8601String()} [$where] ${error.runtimeType}: ${_scrub('$error')}\n'
-        '${_scrub('${stack ?? ''}').split('\n').take(12).join('\n')}\n'));
+    unawaited(
+      _append(
+        '${DateTime.now().toUtc().toIso8601String()} [$where] ${error.runtimeType}: ${_scrub('$error')}\n'
+        '${_scrub('${stack ?? ''}').split('\n').take(12).join('\n')}\n',
+      ),
+    );
   }
 
   @visibleForTesting

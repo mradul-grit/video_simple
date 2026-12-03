@@ -30,7 +30,13 @@ enum ClipPhase {
 
 @immutable
 class ClipAnalysisState {
-  const ClipAnalysisState({this.phase = ClipPhase.waiting, this.progress = 0, this.detail, this.error, this.retryable = true});
+  const ClipAnalysisState({
+    this.phase = ClipPhase.waiting,
+    this.progress = 0,
+    this.detail,
+    this.error,
+    this.retryable = true,
+  });
 
   final ClipPhase phase;
 
@@ -155,8 +161,7 @@ class AnalysisStore {
   Future<void> _put(String projectId, String clipId, String kind, Map<String, dynamic> json, {Object? provenance}) =>
       db.transaction(() async {
         await (db.delete(db.analysisResults)
-              ..where((r) => r.projectId.equals(projectId) & r.clipId.equals(clipId) & r.kind.equals(kind)))
-            .go();
+          ..where((r) => r.projectId.equals(projectId) & r.clipId.equals(clipId) & r.kind.equals(kind))).go();
         await db
             .into(db.analysisResults)
             .insert(
@@ -185,12 +190,12 @@ class AnalysisStore {
   Future<void> saveJob(String projectId, String clipId, String jobId) =>
       _put(projectId, clipId, _kindJob, {'job_id': jobId});
 
-  Future<String?> jobId(String projectId, String clipId) async => (await _get(projectId, clipId, _kindJob))?['job_id'] as String?;
+  Future<String?> jobId(String projectId, String clipId) async =>
+      (await _get(projectId, clipId, _kindJob))?['job_id'] as String?;
 
   Future<void> clearJob(String projectId, String clipId) =>
       (db.delete(db.analysisResults)
-            ..where((r) => r.projectId.equals(projectId) & r.clipId.equals(clipId) & r.kind.equals(_kindJob)))
-          .go();
+        ..where((r) => r.projectId.equals(projectId) & r.clipId.equals(clipId) & r.kind.equals(_kindJob))).go();
 
   Future<void> saveResult(String projectId, String clipId, Map<String, dynamic> result) =>
       _put(projectId, clipId, _kindResult, result, provenance: result['provenance']);
@@ -214,24 +219,27 @@ class AnalysisStore {
       (await _get(projectId, clipId, _kindDoneJob))?['job_id'] as String?;
 
   /// Project-wide AI suggestions (no clip). [clipJobIds] records what they were made from.
-  Future<void> saveProjectAi(String projectId, Map<String, dynamic> result, List<String> clipJobIds, Object? provenance) =>
-      db.transaction(() async {
-        await (db.delete(db.analysisResults)
-              ..where((r) => r.projectId.equals(projectId) & r.clipId.isNull() & r.kind.equals(_kindProjectAi)))
-            .go();
-        await db
-            .into(db.analysisResults)
-            .insert(
-              AnalysisResultsCompanion.insert(
-                id: const Uuid().v4(),
-                projectId: projectId,
-                kind: _kindProjectAi,
-                json: jsonEncode({...result, 'clip_job_ids': clipJobIds}),
-                provenance: Value(provenance == null ? null : jsonEncode(provenance)),
-                createdAt: DateTime.now(),
-              ),
-            );
-      });
+  Future<void> saveProjectAi(
+    String projectId,
+    Map<String, dynamic> result,
+    List<String> clipJobIds,
+    Object? provenance,
+  ) => db.transaction(() async {
+    await (db.delete(db.analysisResults)
+      ..where((r) => r.projectId.equals(projectId) & r.clipId.isNull() & r.kind.equals(_kindProjectAi))).go();
+    await db
+        .into(db.analysisResults)
+        .insert(
+          AnalysisResultsCompanion.insert(
+            id: const Uuid().v4(),
+            projectId: projectId,
+            kind: _kindProjectAi,
+            json: jsonEncode({...result, 'clip_job_ids': clipJobIds}),
+            provenance: Value(provenance == null ? null : jsonEncode(provenance)),
+            createdAt: DateTime.now(),
+          ),
+        );
+  });
 
   Future<Map<String, dynamic>?> projectAi(String projectId) async {
     final row =
@@ -244,11 +252,9 @@ class AnalysisStore {
 
   /// Fires when a clip result or the project AI result is stored.
   Stream<String> watchResultCount(String projectId) =>
-      (db.select(db.analysisResults)
-            ..where((r) => r.projectId.equals(projectId) & r.kind.isIn([_kindResult, _kindProjectAi])))
-          .watch()
-          .map((rows) => (rows.map((r) => r.id).toList()..sort()).join(','))
-          .distinct();
+      (db.select(db.analysisResults)..where(
+        (r) => r.projectId.equals(projectId) & r.kind.isIn([_kindResult, _kindProjectAi]),
+      )).watch().map((rows) => (rows.map((r) => r.id).toList()..sort()).join(',')).distinct();
 }
 
 final analysisStoreProvider = Provider<AnalysisStore>((ref) => AnalysisStore(ref.watch(databaseProvider)));
@@ -290,7 +296,10 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
       final repo = ref.read(localProjectsRepoProvider);
       final project = await repo.project(projectId);
       // Photos have no voice: nothing to analyse.
-      final clips = [for (final c in await repo.clips(projectId)) if (!c.isImage) c];
+      final clips = [
+        for (final c in await repo.clips(projectId))
+          if (!c.isImage) c,
+      ];
       if (project == null) return;
       final dir = '${(await ref.read(projectsDirProvider)()).path}/$projectId';
       final store = ref.read(analysisStoreProvider);
@@ -372,7 +381,10 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
     if (state.running) return;
     state = state.copyWith(running: true);
     try {
-      final clips = [for (final c in await ref.read(localProjectsRepoProvider).clips(projectId)) if (!c.isImage) c];
+      final clips = [
+        for (final c in await ref.read(localProjectsRepoProvider).clips(projectId))
+          if (!c.isImage) c,
+      ];
       await _runAi(clips);
     } finally {
       if (!_disposed) state = state.copyWith(running: false, aiError: state.aiError);
@@ -400,7 +412,10 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
         await store.clearJob(projectId, clip.id); // failed or expired: start over
       }
       if (!clip.hasAudio) {
-        _set(clip.id, const ClipAnalysisState(phase: ClipPhase.failed, error: 'This clip has no sound.', retryable: false));
+        _set(
+          clip.id,
+          const ClipAnalysisState(phase: ClipPhase.failed, error: 'This clip has no sound.', retryable: false),
+        );
         return null;
       }
 
@@ -423,7 +438,11 @@ class ProjectAnalysisController extends Notifier<ProjectAnalysisState> {
         language: language,
       );
       await store.saveJob(projectId, clip.id, job.id);
-      await api.upload(job.uploadUrl!, files.audio, onProgress: (p) => _set(clip.id, _of(clip.id).copyWith(progress: p)));
+      await api.upload(
+        job.uploadUrl!,
+        files.audio,
+        onProgress: (p) => _set(clip.id, _of(clip.id).copyWith(progress: p)),
+      );
       await api.start(job.id);
       queued = true;
       _set(clip.id, const ClipAnalysisState(phase: ClipPhase.analysing));
@@ -556,4 +575,3 @@ final projectAnalysisDataProvider = StreamProvider.autoDispose.family<ProjectAna
     );
   }
 });
-

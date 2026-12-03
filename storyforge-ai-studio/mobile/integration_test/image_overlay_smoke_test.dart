@@ -1,13 +1,12 @@
 // B12 check on a real device: pictures over the video, full screen and as a card, in the live
 // preview and burned into the export. Run with:
 //   scripts\run-device-test.ps1 -Test integration_test/image_overlay_smoke_test.dart -Shot IMG_FULL,IMG_CARD,EXPORT_FRAMES
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_engine/media_engine.dart';
@@ -163,8 +162,10 @@ void main() {
     final subtitle = await _sample(thumbs[9], 0.72, 0.16 - 0.035); // the boxed subtitle's dark box
     final subtitleDefault = await _sample(thumbs[9], 0.5, 0.72);
     // ignore: avoid_print
-    print('EXPORT ${sw.elapsedMilliseconds} ms; before $before full $full card $cardCentre default $cardBelow '
-        'subtitle $subtitle default $subtitleDefault');
+    print(
+      'EXPORT ${sw.elapsedMilliseconds} ms; before $before full $full card $cardCentre default $cardBelow '
+      'subtitle $subtitle default $subtitleDefault',
+    );
     bool red((int, int, int) c) => c.$1 > 170 && c.$2 < 90 && c.$3 < 90;
     bool blue((int, int, int) c) => c.$3 > 170 && c.$1 < 90;
     expect(red(before), isFalse);
@@ -178,7 +179,8 @@ void main() {
           backgroundColor: Colors.black,
           body: Row(
             children: [
-              for (final i in [3, 9]) Expanded(child: Image.memory(Uint8List.fromList(File(thumbs[i]).readAsBytesSync()))),
+              for (final i in [3, 9])
+                Expanded(child: Image.memory(Uint8List.fromList(File(thumbs[i]).readAsBytesSync()))),
             ],
           ),
         ),

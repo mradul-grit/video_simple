@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_engine/media_engine.dart';
 import 'package:path_provider/path_provider.dart';
@@ -61,7 +61,11 @@ class _PlanPreviewScreenState extends ConsumerState<PlanPreviewScreen> with Widg
     try {
       final clips = await ref.read(localProjectsRepoProvider).clips(widget.projectId);
       if (clips.isEmpty) throw StateError('This project has no clips.');
-      _plan = buildRenderPlan(projectId: widget.projectId, clips: [for (final c in clips) planClipFromRow(c)], suggestions: const []);
+      _plan = buildRenderPlan(
+        projectId: widget.projectId,
+        clips: [for (final c in clips) planClipFromRow(c)],
+        suggestions: const [],
+      );
       _stateSub = _engine.previewState.listen((s) {
         if (mounted && !_scrubbing) setState(() => _state = s);
       });
@@ -103,9 +107,13 @@ class _PlanPreviewScreenState extends ConsumerState<PlanPreviewScreen> with Widg
       _error = null;
     });
     try {
-      final path = await _engine.exportPlan(jsonEncode(plan.json), out, onProgress: (p) {
-        if (mounted) setState(() => _exportProgress = p);
-      });
+      final path = await _engine.exportPlan(
+        jsonEncode(plan.json),
+        out,
+        onProgress: (p) {
+          if (mounted) setState(() => _exportProgress = p);
+        },
+      );
       final thumbs = await _engine
           .thumbnails(path, outDir: '${base.path}/exports/thumbs/$stamp', count: 1, maxSize: 360)
           .catchError((_) => <String>[]);
@@ -149,21 +157,22 @@ class _PlanPreviewScreenState extends ConsumerState<PlanPreviewScreen> with Widg
                     borderRadius: BorderRadius.circular(SfRadius.md),
                     child: ColoredBox(
                       color: Colors.black,
-                      child: _texture == null
-                          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
-                          : GestureDetector(
-                              onTap: () => _state.playing ? _engine.pause() : _engine.play(),
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  Texture(textureId: _texture!),
-                                  if (!_state.playing)
-                                    const Center(
-                                      child: Icon(Icons.play_circle_fill_rounded, size: 72, color: Colors.white70),
-                                    ),
-                                ],
+                      child:
+                          _texture == null
+                              ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+                              : GestureDetector(
+                                onTap: () => _state.playing ? _engine.pause() : _engine.play(),
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Texture(textureId: _texture!),
+                                    if (!_state.playing)
+                                      const Center(
+                                        child: Icon(Icons.play_circle_fill_rounded, size: 72, color: Colors.white70),
+                                      ),
+                                  ],
+                                ),
                               ),
-                            ),
                     ),
                   ),
                 ),
@@ -179,7 +188,15 @@ class _PlanPreviewScreenState extends ConsumerState<PlanPreviewScreen> with Widg
                     max: (duration == 0 ? 1 : duration).toDouble(),
                     onChangeStart: (_) => _scrubbing = true,
                     onChanged: (v) {
-                      setState(() => _state = PreviewState(positionMs: v.round(), durationMs: duration, playing: _state.playing, ended: false));
+                      setState(
+                        () =>
+                            _state = PreviewState(
+                              positionMs: v.round(),
+                              durationMs: duration,
+                              playing: _state.playing,
+                              ended: false,
+                            ),
+                      );
                       unawaited(_engine.seekTo(v.round()));
                     },
                     onChangeEnd: (_) => _scrubbing = false,

@@ -241,7 +241,9 @@ def run_project_ai(self: Task, job_id: str) -> dict:
         lines: list[Line] = []
         for jid in job.clip_job_ids:
             clip = db.get(ClipJob, jid)
-            for seg in (clip.result or {}).get("segments", []) if clip else []:
+            if clip is None:
+                continue
+            for seg in (clip.result or {}).get("segments", []):
                 text = " ".join(str(seg.get("text", "")).split())
                 if text:
                     lines.append(

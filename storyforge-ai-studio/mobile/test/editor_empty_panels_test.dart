@@ -3,7 +3,7 @@
 // 200 dp panel budget, or 145 dp while the selected-cut bar is shown. On the Android E2E run
 // (2026-11-25) the non-scrollable "No captions" state overflowed there by 52 px (Column
 // constraints h<=81 at offset 32,32) while story analysis was still running.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storyforge_mobile/core/models.dart';
 

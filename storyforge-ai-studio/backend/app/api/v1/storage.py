@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import update
 
 from app.api.deps import DbSession
+from app.db.base import rows_changed
 from app.db.models import (
     ClipJob,
     ClipJobStatus,
@@ -106,32 +107,40 @@ async def upload(
         Path(tmp).unlink(missing_ok=True)
 
     if kind == "clip":
-        claimed = db.execute(
-            update(ClipJob)
-            .where(ClipJob.id == row_id, ClipJob.status == ClipJobStatus.awaiting_upload)
-            .values(status=ClipJobStatus.uploaded, audio_bytes=total)
-        ).rowcount
-    elif kind == "enhance":
-        claimed = db.execute(
-            update(EnhanceJob)
-            .where(EnhanceJob.id == row_id, EnhanceJob.status == "awaiting_upload")
-            .values(status="uploaded", upload_bytes=total)
-        ).rowcount
-    elif kind == "voice":
-        claimed = db.execute(
-            update(VoiceProfile)
-            .where(VoiceProfile.id == row_id, VoiceProfile.status == "awaiting_upload")
-            .values(message="Recording received")
-        ).rowcount
-    else:
-        claimed = db.execute(
-            update(MediaAsset)
-            .where(
-                MediaAsset.id == row_id,
-                MediaAsset.status.in_((MediaStatus.pending, MediaStatus.uploading)),
+        claimed = rows_changed(
+            db.execute(
+                update(ClipJob)
+                .where(ClipJob.id == row_id, ClipJob.status == ClipJobStatus.awaiting_upload)
+                .values(status=ClipJobStatus.uploaded, audio_bytes=total)
             )
-            .values(status=MediaStatus.uploaded, file_size_bytes=total)
-        ).rowcount
+        )
+    elif kind == "enhance":
+        claimed = rows_changed(
+            db.execute(
+                update(EnhanceJob)
+                .where(EnhanceJob.id == row_id, EnhanceJob.status == "awaiting_upload")
+                .values(status="uploaded", upload_bytes=total)
+            )
+        )
+    elif kind == "voice":
+        claimed = rows_changed(
+            db.execute(
+                update(VoiceProfile)
+                .where(VoiceProfile.id == row_id, VoiceProfile.status == "awaiting_upload")
+                .values(message="Recording received")
+            )
+        )
+    else:
+        claimed = rows_changed(
+            db.execute(
+                update(MediaAsset)
+                .where(
+                    MediaAsset.id == row_id,
+                    MediaAsset.status.in_((MediaStatus.pending, MediaStatus.uploading)),
+                )
+                .values(status=MediaStatus.uploaded, file_size_bytes=total)
+            )
+        )
     db.commit()
     if claimed != 1:
         raise HTTPException(409, _USED)

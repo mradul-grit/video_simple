@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 
@@ -83,16 +83,18 @@ class ClipList extends StatelessWidget {
         onReorder(ids);
       },
       proxyDecorator: (child, _, _) => Material(color: Colors.transparent, child: child),
-      itemBuilder: (context, i) => Padding(
-        key: ValueKey(clips[i].id),
-        padding: const EdgeInsets.only(bottom: SfSpace.sm),
-        child: _ClipTile(
-          index: i,
-          clip: clips[i],
-          onRemove: onRemove == null ? null : () => onRemove!(clips[i].id),
-          onDuration: onPhotoDuration == null || !clips[i].isImage ? null : (ms) => onPhotoDuration!(clips[i].id, ms),
-        ),
-      ),
+      itemBuilder:
+          (context, i) => Padding(
+            key: ValueKey(clips[i].id),
+            padding: const EdgeInsets.only(bottom: SfSpace.sm),
+            child: _ClipTile(
+              index: i,
+              clip: clips[i],
+              onRemove: onRemove == null ? null : () => onRemove!(clips[i].id),
+              onDuration:
+                  onPhotoDuration == null || !clips[i].isImage ? null : (ms) => onPhotoDuration!(clips[i].id, ms),
+            ),
+          ),
     );
   }
 }
@@ -149,13 +151,13 @@ class _ClipTile extends StatelessWidget {
                       ],
                     )
                   else
-                  Text(
-                    '${clip.isImage ? 'Photo \u00b7 ${(clip.durationMs / 1000).toStringAsFixed(0)} s' : formatClipDuration(clip.durationMs)} \u00b7 ${clip.displaySize}'
-                    '${clip.recordedAtMs == null ? '' : ' \u00b7 ${formatRecorded(clip.recordedAtMs!)}'}',
-                    style: t.bodySmall,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                    Text(
+                      '${clip.isImage ? 'Photo \u00b7 ${(clip.durationMs / 1000).toStringAsFixed(0)} s' : formatClipDuration(clip.durationMs)} \u00b7 ${clip.displaySize}'
+                      '${clip.recordedAtMs == null ? '' : ' \u00b7 ${formatRecorded(clip.recordedAtMs!)}'}',
+                      style: t.bodySmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   if (notes.isNotEmpty)
                     Text(notes.join(' \u00b7 '), style: t.bodySmall?.copyWith(color: SfColors.warning)),
                 ],
@@ -204,7 +206,10 @@ class _Thumb extends StatelessWidget {
               top: 4,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(color: Colors.black.withValues(alpha: .65), borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: .65),
+                  borderRadius: BorderRadius.circular(8),
+                ),
                 child: Text('$number', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
               ),
             ),

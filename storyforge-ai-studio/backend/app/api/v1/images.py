@@ -46,4 +46,7 @@ def search_images(
         items = image_search.search(q, limit)
     except image_search.ImageSearchUnavailable as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
-    return ImageSearchResponse(query=image_search.normalise_query(q), items=items)
+    return ImageSearchResponse(
+        query=image_search.normalise_query(q),
+        items=[ImageCandidate.model_validate(i) for i in items],
+    )

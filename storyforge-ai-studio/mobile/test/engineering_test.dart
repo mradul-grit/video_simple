@@ -18,9 +18,13 @@ class _Server implements HttpClientAdapter {
     final auth = o.headers['Authorization'] as String?;
     seen.add(auth);
     final ok = auth == 'Bearer $good';
-    return ResponseBody.fromString(ok ? '{"ok":true}' : '{}', ok ? 200 : 401, headers: {
-      Headers.contentTypeHeader: ['application/json'],
-    });
+    return ResponseBody.fromString(
+      ok ? '{"ok":true}' : '{}',
+      ok ? 200 : 401,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
+    );
   }
 
   @override
@@ -142,14 +146,18 @@ void main() {
     final reported = <String>[];
     c.forward = (e, s) => reported.add('$e');
     c.report(
-      Exception('failed GET /storage/serve?key=a&expires=1&token=SECRET123 with Bearer eyJabc.def-ghi at /data/user/0/dev.x/files/a.mp4'),
+      Exception(
+        'failed GET /storage/serve?key=a&expires=1&token=SECRET123 with Bearer eyJabc.def-ghi at /data/user/0/dev.x/files/a.mp4',
+      ),
       StackTrace.current,
       where: 'test',
     );
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(reported, hasLength(1), reason: 'a remote reporter still gets the error');
     // The scrubber is what writes to disk; check it directly.
-    final scrubbed = CrashReporter.scrubForTest('token=SECRET123 Bearer eyJabc.def-ghi /data/user/0/dev.x/files/a.mp4 content://media/x/1');
+    final scrubbed = CrashReporter.scrubForTest(
+      'token=SECRET123 Bearer eyJabc.def-ghi /data/user/0/dev.x/files/a.mp4 content://media/x/1',
+    );
     expect(scrubbed, isNot(contains('SECRET123')));
     expect(scrubbed, isNot(contains('eyJabc')));
     expect(scrubbed, isNot(contains('/data/user')));

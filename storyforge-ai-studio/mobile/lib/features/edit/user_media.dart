@@ -44,14 +44,15 @@ class UserMedia {
     x: (j['x'] as num?)?.toDouble() ?? 0.5,
     y: (j['y'] as num?)?.toDouble() ?? 0.5,
     scale: (j['scale'] as num?)?.toDouble() ?? 1,
-    crop: j['crop'] is Map
-        ? CropRect(
-            (j['crop']['x'] as num).toDouble(),
-            (j['crop']['y'] as num).toDouble(),
-            (j['crop']['w'] as num).toDouble(),
-            (j['crop']['h'] as num).toDouble(),
-          )
-        : null,
+    crop:
+        j['crop'] is Map
+            ? CropRect(
+              (j['crop']['x'] as num).toDouble(),
+              (j['crop']['y'] as num).toDouble(),
+              (j['crop']['w'] as num).toDouble(),
+              (j['crop']['h'] as num).toDouble(),
+            )
+            : null,
     hasAudio: j['has_audio'] as bool? ?? false,
     muted: j['muted'] as bool? ?? false,
     volume: (j['volume'] as num?)?.toDouble() ?? 1,
@@ -172,7 +173,11 @@ class UserMedia {
   required double scale,
 }) {
   if (!full) {
-    return (x: x.clamp(0.05, 0.95).toDouble(), y: y.clamp(0.05, 0.95).toDouble(), scale: scale.clamp(0.3, 1.8).toDouble());
+    return (
+      x: x.clamp(0.05, 0.95).toDouble(),
+      y: y.clamp(0.05, 0.95).toDouble(),
+      scale: scale.clamp(0.3, 1.8).toDouble(),
+    );
   }
   final s = scale.clamp(1.0, 3.0).toDouble();
   final room = (s - 1) / 2;

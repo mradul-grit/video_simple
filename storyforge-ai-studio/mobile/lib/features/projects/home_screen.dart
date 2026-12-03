@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -172,9 +172,10 @@ class _ProjectTile extends StatelessWidget {
                     border: Border.all(color: SfColors.outline),
                     borderRadius: BorderRadius.circular(SfRadius.sm),
                   ),
-                  child: thumb != null && thumb.existsSync()
-                      ? Image.file(thumb, fit: BoxFit.cover, cacheWidth: 132)
-                      : const Icon(Icons.play_arrow_rounded, color: SfColors.textSecondary),
+                  child:
+                      thumb != null && thumb.existsSync()
+                          ? Image.file(thumb, fit: BoxFit.cover, cacheWidth: 132)
+                          : const Icon(Icons.play_arrow_rounded, color: SfColors.textSecondary),
                 ),
               ),
               const SizedBox(width: SfSpace.md),

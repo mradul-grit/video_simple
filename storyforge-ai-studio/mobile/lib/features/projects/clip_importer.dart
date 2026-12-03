@@ -31,7 +31,20 @@ final clipPickerProvider = Provider<Future<List<PickedVideo>> Function()>(
     final files = await FilePicker.pickFiles(
       // The document picker (not the gallery shortcut) so access can be kept across restarts.
       type: FileType.custom,
-      allowedExtensions: const ['mp4', 'mov', 'm4v', 'mkv', 'webm', '3gp', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'],
+      allowedExtensions: const [
+        'mp4',
+        'mov',
+        'm4v',
+        'mkv',
+        'webm',
+        '3gp',
+        'jpg',
+        'jpeg',
+        'png',
+        'webp',
+        'heic',
+        'heif',
+      ],
       androidOptions: const FilePickerAndroidOptions(
         safOptions: AndroidSAFOptions(grant: AndroidSAFGrant.lifetime, copyToCache: false),
       ),
@@ -51,7 +64,12 @@ final projectsDirProvider = Provider<Future<Directory> Function()>(
 );
 
 class ImportResult {
-  const ImportResult({required this.clips, required this.failed, required this.skippedDuplicates, required this.overLimit});
+  const ImportResult({
+    required this.clips,
+    required this.failed,
+    required this.skippedDuplicates,
+    required this.overLimit,
+  });
 
   final List<ClipDraft> clips;
 
@@ -124,7 +142,9 @@ class ClipImporter {
             if (e.code == 'NO_SPACE') rethrow; // say so: this video cannot be kept
           }
         }
-        final thumbs = await engine.thumbnails(uri, outDir: '$base/thumbs/$id', count: 1, maxSize: 360).catchError((_) => <String>[]);
+        final thumbs = await engine
+            .thumbnails(uri, outDir: '$base/thumbs/$id', count: 1, maxSize: 360)
+            .catchError((_) => <String>[]);
         out.add(
           ClipDraft(
             id: id,

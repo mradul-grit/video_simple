@@ -23,6 +23,7 @@ from sqlalchemy import func, update
 from app.api.deps import CurrentUser, DbSession
 from app.api.ratelimit import per_user
 from app.config import settings
+from app.db.base import rows_changed
 from app.db.models import EnhanceJob
 
 router = APIRouter(prefix="/enhance-jobs", tags=["enhance"])
@@ -84,7 +85,8 @@ def _out(job: EnhanceJob, *, upload_url: str | None = None) -> EnhanceOut:
     from app.storage.factory import get_storage
 
     storage = get_storage()
-    done = job.status == "completed" and job.result_key and storage.exists(job.result_key)
+    key = job.result_key if job.status == "completed" else None
+    done = key is not None and storage.exists(key)
     return EnhanceOut(
         id=job.id,
         client_project_id=job.client_project_id,
@@ -96,7 +98,7 @@ def _out(job: EnhanceJob, *, upload_url: str | None = None) -> EnhanceOut:
         error_code=job.error_code,
         retryable=job.status == "failed" and job.error_code in RETRYABLE_CODES,
         upload_url=upload_url,
-        result_url=storage.signed_url(job.result_key, RESULT_LINK_TTL) if done else None,
+        result_url=storage.signed_url(key, RESULT_LINK_TTL) if key is not None and done else None,
         result_bytes=job.result_bytes if done else None,
         frames=job.frames if done else None,
         is_demo=bool((job.provenance or {}).get("is_demo")),
@@ -194,11 +196,13 @@ def start_enhance_job(job_id: str, current_user: CurrentUser, db: DbSession) -> 
             409,
             "Upload the video first." if job.status == "awaiting_upload" else "Start a new one.",
         )
-    claimed = db.execute(
-        update(EnhanceJob)
-        .where(EnhanceJob.id == job.id, EnhanceJob.status == "uploaded")
-        .values(status="queued", stage="queued", progress=1, message="Waiting for a GPU")
-    ).rowcount
+    claimed = rows_changed(
+        db.execute(
+            update(EnhanceJob)
+            .where(EnhanceJob.id == job.id, EnhanceJob.status == "uploaded")
+            .values(status="queued", stage="queued", progress=1, message="Waiting for a GPU")
+        )
+    )
     db.commit()
     if claimed != 1:
         db.refresh(job)

@@ -131,7 +131,15 @@ def run_dub(self: Task, job_id: str) -> dict:
     from app.config import settings
     from app.db.base import SessionLocal
     from app.db.models import ClipJob, DubJob, VoiceProfile
-    from app.services.dubbing import DubMixError, fit, mix, natural_limit, sentences, slots
+    from app.services.dubbing import (
+        DubMixError,
+        Sentence,
+        fit,
+        mix,
+        natural_limit,
+        sentences,
+        slots,
+    )
     from app.storage.factory import get_storage
 
     db = SessionLocal()
@@ -172,7 +180,7 @@ def run_dub(self: Task, job_id: str) -> dict:
         reference = storage.get_path(voice.sample_key)
 
         clips: list[tuple[ClipJob, float]] = []
-        all_sentences = []
+        all_sentences: list[Sentence] = []
         source = None
         for jid in job.clip_job_ids:
             clip = db.get(ClipJob, jid)

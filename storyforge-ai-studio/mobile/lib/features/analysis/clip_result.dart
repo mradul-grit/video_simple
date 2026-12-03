@@ -12,7 +12,13 @@ class ClipWord {
 }
 
 class ClipSegment {
-  const ClipSegment({required this.start, required this.end, required this.text, this.confidence, this.words = const []});
+  const ClipSegment({
+    required this.start,
+    required this.end,
+    required this.text,
+    this.confidence,
+    this.words = const [],
+  });
 
   factory ClipSegment.fromJson(Map<String, dynamic> j) => ClipSegment(
     start: _d(j['start']),
@@ -75,9 +81,7 @@ class ClipResult {
     segments: [for (final s in (j['segments'] as List? ?? const [])) ClipSegment.fromJson((s as Map).cast())],
     pauses: [for (final p in (j['pauses'] as List? ?? const [])) ClipPause.fromJson((p as Map).cast())],
     fillers: [for (final f in (j['fillers'] as List? ?? const [])) ClipFiller.fromJson((f as Map).cast())],
-    speech: [
-      for (final r in (j['speech'] as List? ?? const [])) (_d((r as List)[0]), _d(r[1])),
-    ],
+    speech: [for (final r in (j['speech'] as List? ?? const [])) (_d((r as List)[0]), _d(r[1]))],
     provenance: ((j['provenance'] as Map?) ?? const {}).cast<String, dynamic>(),
   );
 

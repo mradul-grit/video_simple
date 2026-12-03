@@ -50,8 +50,9 @@ final serverAddressProvider = NotifierProvider<ServerAddressController, String>(
 
 final apiBaseUrlProvider = Provider<String>((ref) => ref.watch(serverAddressProvider));
 final apiProvider = Provider<StoryForgeApi>(
-  (ref) => DioStoryForgeApi(baseUrl: ref.watch(apiBaseUrlProvider))
-    ..enableTokenRefresh(({bool force = false}) => ref.read(sessionProvider.notifier).freshToken(force: force)),
+  (ref) =>
+      DioStoryForgeApi(baseUrl: ref.watch(apiBaseUrlProvider))
+        ..enableTokenRefresh(({bool force = false}) => ref.read(sessionProvider.notifier).freshToken(force: force)),
 );
 
 /// Off in widget tests, where the native video plugin is not available.

@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storyforge_mobile/features/edit/edit_settings.dart';
 import 'package:storyforge_mobile/features/edit/image_overlay_preview.dart';
@@ -131,7 +131,10 @@ void main() {
       onPlaced: (id, x, y, s) => placed.add((id, x, y, s)),
     );
 
-    await pumpFrame(tester, overlay(PreviewImage(id: 'card', start: 0, end: 5, path: path, card: true, x: 0.5, y: 0.36, scale: 1)));
+    await pumpFrame(
+      tester,
+      overlay(PreviewImage(id: 'card', start: 0, end: 5, path: path, card: true, x: 0.5, y: 0.36, scale: 1)),
+    );
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pump();
     await tester.drag(find.byKey(const Key('image-overlay-card')), const Offset(-72, 128));

@@ -15,7 +15,7 @@ import '../projects/clip_importer.dart';
 import 'enhance_api.dart';
 import 'enhance_models.dart';
 
-/// AI pictures of one project's clips, kept in projects/<id>/enhance (index.json + one MP4 per
+/// AI pictures of one project's clips, kept in `projects/<id>/enhance` (index.json + one MP4 per
 /// clip). The originals are never touched: a clip with a ready picture shows it in the preview,
 /// the timeline and the export, and switching AI off shows the original again.
 ///

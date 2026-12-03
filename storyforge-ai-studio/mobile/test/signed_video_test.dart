@@ -2,7 +2,7 @@
 // request then got HTTP 403, ExoPlayer reported "Source error", video_player put the controller
 // into its error state, and the editor showed a spinner forever (the app at ~80 % CPU).
 // The session must renew the link and resume, and stop with a static error when that fails.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storyforge_mobile/core/models.dart';
 import 'package:storyforge_mobile/shared/signed_video.dart';

@@ -217,8 +217,13 @@ double imageEnd(EditItem item, ImageLayout layout) =>
 
 /// Subtitle chunks for dubbed speech: each translated sentence split into short chunks, timed
 /// by their share of the sentence's characters (the dub has no word timings).
-List<EditItem> dubSubtitleChunks(String language, String clipId, List<({double start, double end, String text})> sentences,
-    {int maxWords = 3, int maxChars = 18}) {
+List<EditItem> dubSubtitleChunks(
+  String language,
+  String clipId,
+  List<({double start, double end, String text})> sentences, {
+  int maxWords = 3,
+  int maxChars = 18,
+}) {
   final out = <EditItem>[];
   for (final s in sentences) {
     final words = s.text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
@@ -282,8 +287,19 @@ List<EditItem> cutsForDub(List<EditItem> items, Map<String, List<(double, double
       }
     }
     if (b - a >= 0.15) {
-      out.add(EditItem(id: i.id, kind: i.kind, clipId: i.clipId, start: a, end: b, label: i.label,
-          confidence: i.confidence, defaultOn: i.defaultOn, payload: i.payload));  // fmt: skip
+      out.add(
+        EditItem(
+          id: i.id,
+          kind: i.kind,
+          clipId: i.clipId,
+          start: a,
+          end: b,
+          label: i.label,
+          confidence: i.confidence,
+          defaultOn: i.defaultOn,
+          payload: i.payload,
+        ),
+      ); // fmt: skip
     }
   }
   return out;

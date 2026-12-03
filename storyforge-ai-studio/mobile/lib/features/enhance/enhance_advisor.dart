@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:storyforge_mobile/features/enhance/enhance_advisor.dart' as prefix0;
+
 import '../../core/models.dart';
 
 /// Whether AI sharpening (cloud) is worth it for a clip, decided from measured facts. Every
@@ -89,8 +91,8 @@ ClipAdvice adviseAi({
   final bytes = sizeBytes ?? 0;
   final upload = clipDurationS > 0 ? (bytes * usedS / clipDurationS).round() : bytes;
   final bpp = bitsPerPixel(sizeBytes: bytes, durationS: clipDurationS, w: displayW, h: displayH, fps: fps);
-  final ClipAdvice Function(AiAdvice, String) make =
-      (a, r) => ClipAdvice(advice: a, reason: r, outW: outW, outH: outH, uploadBytes: upload, usedS: usedS);
+  prefix0.ClipAdvice make(prefix0.AiAdvice a, String r) =>
+      ClipAdvice(advice: a, reason: r, outW: outW, outH: outH, uploadBytes: upload, usedS: usedS);
   if (short >= 1080 && bpp >= 0.08) {
     return ClipAdvice(
       advice: AiAdvice.notNeeded,
@@ -101,8 +103,9 @@ ClipAdvice adviseAi({
       usedS: usedS,
     );
   }
-  if (short < 720)
+  if (short < 720) {
     return make(AiAdvice.recommended, 'Low resolution ($displayW\u00d7$displayH): AI makes it much sharper.');
+  }
   if (bpp < 0.05) return make(AiAdvice.recommended, 'Heavily compressed: AI removes the blockiness.');
   return make(AiAdvice.optional, 'Can make it crisper, most of all on big screens.');
 }

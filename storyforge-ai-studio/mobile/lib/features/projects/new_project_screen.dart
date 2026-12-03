@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
@@ -153,10 +153,11 @@ class _NewProjectScreenState extends ConsumerState<NewProjectScreen> {
                   clips: [for (final c in _clips) _item(c)],
                   onReorder: _reorder,
                   onRemove: (id) => setState(() => _clips.removeWhere((c) => c.id == id)),
-                  onPhotoDuration: (id, ms) => setState(() {
-                    final i = _clips.indexWhere((c) => c.id == id);
-                    if (i >= 0) _clips[i] = _clips[i].withDuration(ms);
-                  }),
+                  onPhotoDuration:
+                      (id, ms) => setState(() {
+                        final i = _clips.indexWhere((c) => c.id == id);
+                        if (i >= 0) _clips[i] = _clips[i].withDuration(ms);
+                      }),
                 ),
                 Text('Ordered by recording time. Drag to change the order.', style: t.bodySmall),
                 const SizedBox(height: SfSpace.sm),

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
@@ -57,7 +57,12 @@ class MediaOptionsSheet extends ConsumerWidget {
                 }, color: SfColors.accent),
                 const SizedBox(width: SfSpace.sm),
                 Expanded(
-                  child: Text(m.title.isEmpty ? m.kind.name : m.title, style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  child: Text(
+                    m.title.isEmpty ? m.kind.name : m.title,
+                    style: t.titleMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
                 IconButton(
                   key: const Key('media-delete'),
@@ -89,7 +94,8 @@ class MediaOptionsSheet extends ConsumerWidget {
                 value: length,
                 min: 0.5,
                 max: maxLen < 0.51 ? 0.51 : maxLen,
-                onChanged: (v) => ctl.updateMedia(m.id, (x) => x.copyWith(duration: v), coalesce: 'media-length:${m.id}'),
+                onChanged:
+                    (v) => ctl.updateMedia(m.id, (x) => x.copyWith(duration: v), coalesce: 'media-length:${m.id}'),
               ),
             ),
             const SizedBox(height: SfSpace.xs),
@@ -97,7 +103,11 @@ class MediaOptionsSheet extends ConsumerWidget {
               key: const Key('media-layout'),
               segments: [
                 const ButtonSegment(value: 'full', label: Text('Full screen'), icon: Icon(Icons.fullscreen_rounded)),
-                ButtonSegment(value: 'card', label: Text(m.isVideo ? 'Tile' : 'Card'), icon: const Icon(Icons.crop_portrait_rounded)),
+                ButtonSegment(
+                  value: 'card',
+                  label: Text(m.isVideo ? 'Tile' : 'Card'),
+                  icon: const Icon(Icons.crop_portrait_rounded),
+                ),
               ],
               selected: {m.layout},
               onSelectionChanged: (v) => ctl.updateMedia(m.id, (x) => x.copyWith(layout: v.first).resetPlace()),
@@ -122,7 +132,8 @@ class MediaOptionsSheet extends ConsumerWidget {
                 subtitle: Text(m.crop == null ? 'Showing the whole picture' : 'Cropped'),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () async {
-                  final dir = '${(await ref.read(projectsDirProvider)()).path}/$projectId/overlays/thumbs/${m.id.replaceAll(':', '_')}';
+                  final dir =
+                      '${(await ref.read(projectsDirProvider)()).path}/$projectId/overlays/thumbs/${m.id.replaceAll(':', '_')}';
                   if (!context.mounted) return;
                   final r = await showVideoCrop(context, m, dir);
                   if (r.changed) ctl.updateMedia(m.id, (x) => x.copyWith(crop: r.crop).resetPlace());
@@ -142,17 +153,21 @@ class MediaOptionsSheet extends ConsumerWidget {
                   child: Slider(
                     key: const Key('media-volume'),
                     value: m.volume.clamp(0.0, 1.0).toDouble(),
-                    onChanged: m.muted ? null : (v) => ctl.updateMedia(m.id, (x) => x.copyWith(volume: v), coalesce: 'media-volume:${m.id}'),
+                    onChanged:
+                        m.muted
+                            ? null
+                            : (v) =>
+                                ctl.updateMedia(m.id, (x) => x.copyWith(volume: v), coalesce: 'media-volume:${m.id}'),
                   ),
                 ),
               ] else
-                Padding(padding: const EdgeInsets.only(top: SfSpace.sm), child: Text('This video has no sound.', style: t.bodySmall)),
+                Padding(
+                  padding: const EdgeInsets.only(top: SfSpace.sm),
+                  child: Text('This video has no sound.', style: t.bodySmall),
+                ),
             ],
             const SizedBox(height: SfSpace.sm),
-            Text(
-              'To move it, close this and drag it on the video; pinch to resize.',
-              style: t.bodySmall,
-            ),
+            Text('To move it, close this and drag it on the video; pinch to resize.', style: t.bodySmall),
           ],
         ),
       ),

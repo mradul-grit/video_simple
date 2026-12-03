@@ -116,9 +116,10 @@ class ImagePick {
   double get size => scale ?? 1;
 
   /// Another layout starts from that layout's own position.
-  ImagePick copyWith({ImageLayout? layout}) => layout == null || layout == this.layout
-      ? this
-      : ImagePick(candidateId: candidateId, ownPath: ownPath, layout: layout);
+  ImagePick copyWith({ImageLayout? layout}) =>
+      layout == null || layout == this.layout
+          ? this
+          : ImagePick(candidateId: candidateId, ownPath: ownPath, layout: layout);
 
   ImagePick placed({required double x, required double y, required double scale}) =>
       ImagePick(candidateId: candidateId, ownPath: ownPath, layout: layout, x: x, y: y, scale: scale);

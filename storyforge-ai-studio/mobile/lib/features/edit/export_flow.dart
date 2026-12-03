@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_engine/media_engine.dart';
@@ -27,9 +27,16 @@ class ExportRefused implements Exception {
   String toString() => message;
 }
 
-Future<ExportRow?> runExport(BuildContext context, WidgetRef ref, {required String projectId, required RenderPlan plan}) async {
+Future<ExportRow?> runExport(
+  BuildContext context,
+  WidgetRef ref, {
+  required String projectId,
+  required RenderPlan plan,
+}) async {
   if (_exportRunning) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('An export is already running. Wait for it to finish.')));
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(const SnackBar(content: Text('An export is already running. Wait for it to finish.')));
     return null;
   }
   _exportRunning = true;
@@ -60,21 +67,25 @@ Future<ExportRow?> runExport(BuildContext context, WidgetRef ref, {required Stri
       }
       final stamp = DateTime.now().millisecondsSinceEpoch;
       final out = '${base.path}/exports/${projectId}_$stamp.mp4';
-      final path = await engine.exportPlan(jsonEncode(plan.json), out, taskId: taskId, onProgress: (p) => progress.value = p);
+      final path = await engine.exportPlan(
+        jsonEncode(plan.json),
+        out,
+        taskId: taskId,
+        onProgress: (p) => progress.value = p,
+      );
       final thumbs = await engine
           .thumbnails(path, outDir: '${base.path}/exports/thumbs/$stamp', count: 1, maxSize: 360)
           .catchError((_) => <String>[]);
       result.complete(
-        await exportsRepo
-            .add(
-              projectId: projectId,
-              title: title,
-              path: path,
-              durationMs: (plan.durationS * 1000).round(),
-              width: out0['width']! as int,
-              height: out0['height']! as int,
-              thumbnailPath: thumbs.isEmpty ? null : thumbs.first,
-            ),
+        await exportsRepo.add(
+          projectId: projectId,
+          title: title,
+          path: path,
+          durationMs: (plan.durationS * 1000).round(),
+          width: out0['width']! as int,
+          height: out0['height']! as int,
+          thumbnailPath: thumbs.isEmpty ? null : thumbs.first,
+        ),
       );
     } catch (e) {
       error = e;
@@ -90,14 +101,15 @@ Future<ExportRow?> runExport(BuildContext context, WidgetRef ref, {required Stri
     context: context,
     isDismissible: false,
     enableDrag: false,
-    builder: (sheet) => _ExportSheet(
-      progress: progress,
-      result: result.future,
-      errorOf: () => error,
-      onCancel: () => engine.cancel(taskId),
-      durationS: plan.durationS,
-      size: '${(plan.json['output']! as Map)['width']}\u00d7${(plan.json['output']! as Map)['height']}',
-    ),
+    builder:
+        (sheet) => _ExportSheet(
+          progress: progress,
+          result: result.future,
+          errorOf: () => error,
+          onCancel: () => engine.cancel(taskId),
+          durationS: plan.durationS,
+          size: '${(plan.json['output']! as Map)['width']}\u00d7${(plan.json['output']! as Map)['height']}',
+        ),
   );
   return result.future;
 }
@@ -158,7 +170,10 @@ class _ExportSheetState extends State<_ExportSheet> {
             if (!_finished) ...[
               Text('Exporting your video', style: t.titleLarge),
               const SizedBox(height: SfSpace.xs),
-              Text('${formatClipDuration((widget.durationS * 1000).round())} \u00b7 ${widget.size} \u00b7 on this phone', style: t.bodyMedium),
+              Text(
+                '${formatClipDuration((widget.durationS * 1000).round())} \u00b7 ${widget.size} \u00b7 on this phone',
+                style: t.bodyMedium,
+              ),
               const SizedBox(height: SfSpace.lg),
               ValueListenableBuilder<double>(
                 valueListenable: widget.progress,
@@ -168,7 +183,11 @@ class _ExportSheetState extends State<_ExportSheet> {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      LinearProgressIndicator(value: p == 0 ? null : p, minHeight: 6, borderRadius: BorderRadius.circular(3)),
+                      LinearProgressIndicator(
+                        value: p == 0 ? null : p,
+                        minHeight: 6,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
                       const SizedBox(height: SfSpace.sm),
                       Text(
                         '${(p * 100).round()}%${left == null ? '' : ' \u00b7 about ${left.ceil()} s left'}',

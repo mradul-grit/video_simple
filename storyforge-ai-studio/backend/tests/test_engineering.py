@@ -165,7 +165,13 @@ def test_reaper_fails_jobs_stuck_longer_than_any_real_run(session_factory, clien
         ids = (stuck.id, fresh.id, waiting.id, ai.id, dub.id, voice.id)
 
     out = maintenance.reap_stuck_jobs.run()
-    assert out == {"clip_jobs": 1, "project_ai_jobs": 1, "dub_jobs": 1, "voices": 1, "enhance_jobs": 0}
+    assert out == {
+        "clip_jobs": 1,
+        "project_ai_jobs": 1,
+        "dub_jobs": 1,
+        "voices": 1,
+        "enhance_jobs": 0,
+    }
     with session_factory() as db:
         assert db.get(ClipJob, ids[0]).status == ClipJobStatus.failed
         assert db.get(ClipJob, ids[0]).error_code == "ANALYSIS_TIMEOUT"

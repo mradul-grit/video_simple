@@ -3,7 +3,10 @@ import 'package:storyforge_mobile/features/editor/render_plan.dart';
 import 'package:storyforge_mobile/features/projects/clip_importer.dart';
 import 'package:storyforge_mobile/features/projects/output_format.dart';
 
-({FrameSize size, bool isImage}) clip(int w, int h, {bool image = false}) => (size: (width: w, height: h), isImage: image);
+({FrameSize size, bool isImage}) clip(int w, int h, {bool image = false}) => (
+  size: (width: w, height: h),
+  isImage: image,
+);
 
 void main() {
   group('export size', () {
@@ -53,7 +56,15 @@ void main() {
       projectId: 'p',
       clips: const [
         PlanClip(id: 'v', uri: '/v.mp4', durationS: 10, width: 1080, height: 1920),
-        PlanClip(id: 'ph', uri: '/photos/ph.jpg', durationS: 3, width: 2560, height: 1920, hasAudio: false, isImage: true),
+        PlanClip(
+          id: 'ph',
+          uri: '/photos/ph.jpg',
+          durationS: 3,
+          width: 2560,
+          height: 1920,
+          hasAudio: false,
+          isImage: true,
+        ),
       ],
       suggestions: const [PlanSuggestion(id: 'c', kind: 'cut.silence', clipId: 'v', start: 4, end: 6, status: 'on')],
       settings: const PlanSettings(width: 1080, height: 1920, reframe: false, autoZoom: false),
