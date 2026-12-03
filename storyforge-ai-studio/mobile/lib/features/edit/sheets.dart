@@ -12,6 +12,8 @@ import '../projects/clip_importer.dart';
 import 'edit_controller.dart';
 import 'edit_settings.dart';
 import 'images_sheet.dart';
+import 'subtitle_look.dart';
+import 'subtitle_style_picker.dart';
 import 'suggestions.dart';
 
 /// Opens the sheet for one editor category.
@@ -270,19 +272,20 @@ class _SubtitlesSheet extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
-          child: Wrap(
-            spacing: SfSpace.sm,
-            runSpacing: SfSpace.sm,
-            children: [
-              for (final style in SubtitleStyle.values)
-                ChoiceChip(
-                  label: Text(style.label),
-                  selected: s.subtitleStyle == style,
-                  onSelected: (_) => ctl.update((s) => s.copyWith(subtitleStyle: style)),
-                ),
-            ],
+          child: SubtitleStylePicker(
+            value: s.subtitleStyle,
+            onChanged: (v) => ctl.update((s) => s.copyWith(subtitleStyle: v)),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(SfSpace.lg, SfSpace.md, SfSpace.lg, SfSpace.sm),
+          child: AnimatedStyleSample(look: resolveLook(s)),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+          child: SubtitleColorControls(settings: s, onChanged: (next) => ctl.update((_) => next)),
+        ),
+        if (presetLook(s.subtitleStyle).speaker) _SpeakerNames(st: st, ctl: ctl),
         ListTile(
           title: const Text('Size'),
           subtitle: Slider(
@@ -685,6 +688,56 @@ class _ComingSheet extends StatelessWidget {
         _Header(title: title, subtitle: 'Not available yet'),
         Padding(padding: const EdgeInsets.all(SfSpace.lg), child: Text(text)),
       ],
+    );
+  }
+}
+
+/// Speaker-Based style: who speaks in each clip. Each name gets its own colour.
+class _SpeakerNames extends StatelessWidget {
+  const _SpeakerNames({required this.st, required this.ctl});
+
+  final EditorState st;
+  final EditorController ctl;
+
+  @override
+  Widget build(BuildContext context) {
+    final clips = [
+      for (final c in st.clips)
+        if (!c.isImage) c,
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(SfSpace.lg, SfSpace.sm, SfSpace.lg, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Who speaks in each clip', style: Theme.of(context).textTheme.titleSmall),
+          for (final (i, c) in clips.indexed)
+            Padding(
+              padding: const EdgeInsets.only(top: SfSpace.sm),
+              child: TextFormField(
+                key: Key('speaker-${c.id}'),
+                initialValue: st.settings.subtitleSpeakers[c.id] ?? '',
+                maxLength: 24,
+                decoration: InputDecoration(
+                  labelText: c.displayName ?? 'Clip ${i + 1}',
+                  hintText: 'Name, for example Priya',
+                  border: const OutlineInputBorder(),
+                  counterText: '',
+                ),
+                onChanged:
+                    (v) => ctl.update((s) {
+                      final next = {...s.subtitleSpeakers};
+                      if (v.trim().isEmpty) {
+                        next.remove(c.id);
+                      } else {
+                        next[c.id] = v.trim();
+                      }
+                      return s.copyWith(subtitleSpeakers: next);
+                    }, coalesce: 'speaker-${c.id}'),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
