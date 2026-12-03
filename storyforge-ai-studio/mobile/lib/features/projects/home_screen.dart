@@ -172,9 +172,10 @@ class _ProjectTile extends StatelessWidget {
                     border: Border.all(color: SfColors.outline),
                     borderRadius: BorderRadius.circular(SfRadius.sm),
                   ),
-                  child: thumb != null && thumb.existsSync()
-                      ? Image.file(thumb, fit: BoxFit.cover, cacheWidth: 132)
-                      : const Icon(Icons.play_arrow_rounded, color: SfColors.textSecondary),
+                  child:
+                      thumb != null && thumb.existsSync()
+                          ? Image.file(thumb, fit: BoxFit.cover, cacheWidth: 132)
+                          : const Icon(Icons.play_arrow_rounded, color: SfColors.textSecondary),
                 ),
               ),
               const SizedBox(width: SfSpace.md),

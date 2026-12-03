@@ -28,10 +28,11 @@ Future<String?> showAddMediaSheet(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
-  builder: (_) => FractionallySizedBox(
-    heightFactor: 0.88,
-    child: AddMediaSheet(projectId: projectId, ctl: ctl, positionS: positionS, initialTab: initialTab),
-  ),
+  builder:
+      (_) => FractionallySizedBox(
+        heightFactor: 0.88,
+        child: AddMediaSheet(projectId: projectId, ctl: ctl, positionS: positionS, initialTab: initialTab),
+      ),
 );
 
 class AddMediaSheet extends ConsumerStatefulWidget {
@@ -228,41 +229,45 @@ class _AddMediaSheetState extends ConsumerState<AddMediaSheet> with SingleTicker
           ),
         ),
         Expanded(
-          child: _searching
-              ? const Center(child: CircularProgressIndicator())
-              : _results == null
-              ? Center(child: Text('Free pictures, no credit needed.', style: t.bodyMedium))
-              : _results!.isEmpty
-              ? Center(child: Text('No free pictures found for "$_searched". Try other words.', style: t.bodyMedium))
-              : GridView.builder(
-                  padding: const EdgeInsets.all(SfSpace.md),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    mainAxisSpacing: SfSpace.sm,
-                    crossAxisSpacing: SfSpace.sm,
-                  ),
-                  itemCount: _results!.length,
-                  itemBuilder: (context, i) {
-                    final c = _results![i];
-                    return InkWell(
-                      key: Key('result-${c.id}'),
-                      borderRadius: BorderRadius.circular(SfRadius.md),
-                      onTap: _busy ? null : () => _addCandidate(c),
-                      child: ClipRRect(
+          child:
+              _searching
+                  ? const Center(child: CircularProgressIndicator())
+                  : _results == null
+                  ? Center(child: Text('Free pictures, no credit needed.', style: t.bodyMedium))
+                  : _results!.isEmpty
+                  ? Center(
+                    child: Text('No free pictures found for "$_searched". Try other words.', style: t.bodyMedium),
+                  )
+                  : GridView.builder(
+                    padding: const EdgeInsets.all(SfSpace.md),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3,
+                      mainAxisSpacing: SfSpace.sm,
+                      crossAxisSpacing: SfSpace.sm,
+                    ),
+                    itemCount: _results!.length,
+                    itemBuilder: (context, i) {
+                      final c = _results![i];
+                      return InkWell(
+                        key: Key('result-${c.id}'),
                         borderRadius: BorderRadius.circular(SfRadius.md),
-                        child: Image.network(
-                          c.thumbnailUrl,
-                          fit: BoxFit.cover,
-                          cacheWidth: 300,
-                          errorBuilder: (_, _, _) => const ColoredBox(
-                            color: SfColors.surfaceRaised,
-                            child: Icon(Icons.broken_image_outlined),
+                        onTap: _busy ? null : () => _addCandidate(c),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(SfRadius.md),
+                          child: Image.network(
+                            c.thumbnailUrl,
+                            fit: BoxFit.cover,
+                            cacheWidth: 300,
+                            errorBuilder:
+                                (_, _, _) => const ColoredBox(
+                                  color: SfColors.surfaceRaised,
+                                  child: Icon(Icons.broken_image_outlined),
+                                ),
                           ),
                         ),
-                      ),
-                    );
-                  },
-                ),
+                      );
+                    },
+                  ),
         ),
         const Padding(
           padding: EdgeInsets.all(SfSpace.sm),
@@ -295,4 +300,3 @@ class _AddMediaSheetState extends ConsumerState<AddMediaSheet> with SingleTicker
     );
   }
 }
-

@@ -1,7 +1,6 @@
 // B4 check on a real device: three joined clips with cuts are previewed (Media3 CompositionPlayer
 // into a Flutter texture) and exported (Media3 Transformer, hardware encoder).
 // Needs files/b1/{short,long}.mp4 in the app's internal storage: run scripts/b4-run.ps1.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -33,17 +32,19 @@ void main() {
     final clips = <PlanClip>[];
     for (var i = 0; i < uris.length; i++) {
       final info = await engine.probe(uris[i]);
-      clips.add(PlanClip(
-        id: 'c${i + 1}',
-        uri: uris[i],
-        durationS: info.durationMs / 1000,
-        width: info.width,
-        height: info.height,
-        rotation: info.rotation,
-        fps: info.fps,
-        hasAudio: info.hasAudio,
-        isHdr: info.isHdr,
-      ));
+      clips.add(
+        PlanClip(
+          id: 'c${i + 1}',
+          uri: uris[i],
+          durationS: info.durationMs / 1000,
+          width: info.width,
+          height: info.height,
+          rotation: info.rotation,
+          fps: info.fps,
+          hasAudio: info.hasAudio,
+          isHdr: info.isHdr,
+        ),
+      );
     }
     // long: keep 0-10 and 12-20 (cut 10-12 and everything after 20 s); short: cut 1.0-1.5.
     final plan = buildRenderPlan(
@@ -82,8 +83,10 @@ void main() {
     await Future<void>.delayed(const Duration(seconds: 4));
     final played = states.where((s) => s.playing).map((s) => s.positionMs).toList();
     // ignore: avoid_print
-    print('PREVIEW states ${states.length}, duration ${states.last.durationMs} ms, '
-        'max position ${played.isEmpty ? -1 : played.reduce((a, b) => a > b ? a : b)} ms, errors $errors');
+    print(
+      'PREVIEW states ${states.length}, duration ${states.last.durationMs} ms, '
+      'max position ${played.isEmpty ? -1 : played.reduce((a, b) => a > b ? a : b)} ms, errors $errors',
+    );
     expect(errors, isEmpty);
     expect(states.last.durationMs, closeTo(expectedMs, 5));
     expect(played, isNotEmpty);
@@ -107,7 +110,9 @@ void main() {
     sw.stop();
     final bytes = File(out).lengthSync();
     // ignore: avoid_print
-    print('EXPORT ${sw.elapsedMilliseconds} ms, $bytes bytes, last progress $last, expected ${plan.durationS.toStringAsFixed(3)} s');
+    print(
+      'EXPORT ${sw.elapsedMilliseconds} ms, $bytes bytes, last progress $last, expected ${plan.durationS.toStringAsFixed(3)} s',
+    );
     expect(bytes, greaterThan(100000));
 
     // `flutter test` uninstalls the app when it ends, so give the runner time to pull the file.

@@ -105,7 +105,7 @@ class StoryPanel extends StatelessWidget {
     return ListView.separated(
       padding: const EdgeInsets.all(SfSpace.md),
       itemCount: beats.length + 1,
-      separatorBuilder: (_, __) => const SizedBox(height: SfSpace.sm),
+      separatorBuilder: (_, _) => const SizedBox(height: SfSpace.sm),
       itemBuilder: (_, i) {
         if (i == beats.length) {
           return Text(

@@ -33,7 +33,8 @@ class EditorV2Screen extends ConsumerStatefulWidget {
   ConsumerState<EditorV2Screen> createState() => _EditorV2ScreenState();
 }
 
-class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+class _EditorV2ScreenState extends ConsumerState<EditorV2Screen>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   late final MediaEngine _engine = ref.read(mediaEngineProvider);
   StreamSubscription<PreviewState>? _stateSub;
   StreamSubscription<String>? _errorSub;
@@ -179,7 +180,12 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
   void _togglePlay() => _state.playing ? _engine.pause() : _engine.play();
 
   void _seek(double s) {
-    _state = PreviewState(positionMs: (s * 1000).round(), durationMs: _state.durationMs, playing: _state.playing, ended: false);
+    _state = PreviewState(
+      positionMs: (s * 1000).round(),
+      durationMs: _state.durationMs,
+      playing: _state.playing,
+      ended: false,
+    );
     _stateAt = DateTime.now();
     setState(() => _position = s);
     if (_state.playing && !_ticker.isActive) _ticker.start();
@@ -200,14 +206,17 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
     if (!st.analysed) {
       final go = await showDialog<bool>(
         context: context,
-        builder: (d) => AlertDialog(
-          title: const Text('Analysis still running'),
-          content: const Text('Cuts, subtitles and clean voice are not ready yet. Export the joined clips as they are?'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Wait')),
-            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Export anyway')),
-          ],
-        ),
+        builder:
+            (d) => AlertDialog(
+              title: const Text('Analysis still running'),
+              content: const Text(
+                'Cuts, subtitles and clean voice are not ready yet. Export the joined clips as they are?',
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Wait')),
+                FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Export anyway')),
+              ],
+            ),
       );
       if (go != true || !mounted) return;
     }
@@ -289,20 +298,33 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
                                 onPlaced: ctl.placeSubtitles,
                               ),
                               if (st.settings.captions) CaptionOverlay(chunks: _captions, positionS: _position),
-                              if (st.settings.dubLanguage != null && st.plan?.json['voice'] is Map && (st.plan!.json['voice']! as Map)['mode'] == 'dub')
+                              if (st.settings.dubLanguage != null &&
+                                  st.plan?.json['voice'] is Map &&
+                                  (st.plan!.json['voice']! as Map)['mode'] == 'dub')
                                 Positioned(
                                   left: 8,
                                   top: 8,
                                   child: IgnorePointer(
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
-                                      child: Text('AI voice \u00b7 ${dubLanguageName(st.settings.dubLanguage!)}', key: const Key('dub-badge'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black54,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        'AI voice \u00b7 ${dubLanguageName(st.settings.dubLanguage!)}',
+                                        key: const Key('dub-badge'),
+                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                      ),
                                     ),
                                   ),
                                 ),
                               if (!_state.playing && _texture != null)
-                                const IgnorePointer(child: Center(child: Icon(Icons.play_circle_fill_rounded, size: 72, color: Colors.white70))),
+                                const IgnorePointer(
+                                  child: Center(
+                                    child: Icon(Icons.play_circle_fill_rounded, size: 72, color: Colors.white70),
+                                  ),
+                                ),
                               if (_texture != null && ctl.hasEnhancement)
                                 Positioned(
                                   right: 8,
@@ -314,8 +336,14 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
                                     onPointerCancel: (_) => ctl.setCompare(false),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(14)),
-                                      child: const Text('Hold: original', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black54,
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: const Text(
+                                        'Hold: original',
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -370,22 +398,23 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen> with WidgetsBin
                 ),
               )
             else
-            _StatusLine(
-              st: st,
-              analysis: analysis,
-              onRetry: (id) => ref.read(projectAnalysisProvider(widget.projectId).notifier).retry(id),
-              onRetryAi: () => ref.read(projectAnalysisProvider(widget.projectId).notifier).retryAi(),
-            ),
+              _StatusLine(
+                st: st,
+                analysis: analysis,
+                onRetry: (id) => ref.read(projectAnalysisProvider(widget.projectId).notifier).retry(id),
+                onRetryAi: () => ref.read(projectAnalysisProvider(widget.projectId).notifier).retryAi(),
+              ),
             _ChipRow(
               st: st,
-              onOpen: (category) => showCategorySheet(
-                context,
-                projectId: widget.projectId,
-                category: category,
-                onSeek: (item) => _seekToItem(ref.read(editorProvider(widget.projectId)), item),
-                positionS: () => _position,
-                onSeekTime: _seek,
-              ),
+              onOpen:
+                  (category) => showCategorySheet(
+                    context,
+                    projectId: widget.projectId,
+                    category: category,
+                    onSeek: (item) => _seekToItem(ref.read(editorProvider(widget.projectId)), item),
+                    positionS: () => _position,
+                    onSeekTime: _seek,
+                  ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(SfSpace.md, SfSpace.sm, SfSpace.md, SfSpace.md),
@@ -452,9 +481,10 @@ class _StatusLine extends StatelessWidget {
     if (!st.analysed) {
       final current = analysis.clips.entries.where((e) => e.value.phase != ClipPhase.done).firstOrNull;
       final i = current == null ? -1 : st.clips.indexWhere((c) => c.id == current.key);
-      final label = current == null
-          ? 'Starting analysis'
-          : '${current.value.detail ?? current.value.phase.label}${st.clips.length > 1 && i >= 0 ? ' \u00b7 clip ${i + 1} of ${st.clips.length}' : ''}';
+      final label =
+          current == null
+              ? 'Starting analysis'
+              : '${current.value.detail ?? current.value.phase.label}${st.clips.length > 1 && i >= 0 ? ' \u00b7 clip ${i + 1} of ${st.clips.length}' : ''}';
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg, vertical: SfSpace.xs),
         child: Column(
@@ -462,7 +492,10 @@ class _StatusLine extends StatelessWidget {
           children: [
             Text(label, style: t.bodySmall),
             const SizedBox(height: 4),
-            LinearProgressIndicator(value: analysis.overall == 0 ? null : analysis.overall, borderRadius: BorderRadius.circular(2)),
+            LinearProgressIndicator(
+              value: analysis.overall == 0 ? null : analysis.overall,
+              borderRadius: BorderRadius.circular(2),
+            ),
           ],
         ),
       );

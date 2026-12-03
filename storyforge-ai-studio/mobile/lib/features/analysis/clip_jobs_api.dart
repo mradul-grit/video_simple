@@ -76,7 +76,9 @@ class ProjectAiJob {
 
 class ClipJobsApi {
   ClipJobsApi({required this.baseUrl, required this.token, Dio? dio})
-    : _dio = dio ?? Dio(BaseOptions(connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 30)));
+    : _dio =
+          dio ??
+          Dio(BaseOptions(connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 30)));
 
   final String baseUrl;
   final String? Function() token;
@@ -140,9 +142,11 @@ class ClipJobsApi {
         );
       });
 
-  Future<ClipJob> start(String id) => _guard(() async => ClipJob.fromJson(_map(await _dio.post('$_api/$id/start', options: _auth))));
+  Future<ClipJob> start(String id) =>
+      _guard(() async => ClipJob.fromJson(_map(await _dio.post('$_api/$id/start', options: _auth))));
 
-  Future<ClipJob> get(String id) => _guard(() async => ClipJob.fromJson(_map(await _dio.get('$_api/$id', options: _auth))));
+  Future<ClipJob> get(String id) =>
+      _guard(() async => ClipJob.fromJson(_map(await _dio.get('$_api/$id', options: _auth))));
 
   Future<void> cancel(String id) => _guard(() async {
     await _dio.post('$_api/$id/cancel', options: _auth);
@@ -156,10 +160,15 @@ class ClipJobsApi {
   String get _ai => '$baseUrl${AppConfig.apiPrefix}/project-ai-jobs';
 
   /// Editorial AI pass over the project's finished clip analyses (ids in clip order).
-  Future<ProjectAiJob> createProjectAi({required String projectId, required List<String> clipJobIds}) => _guard(() async {
-    final r = await _dio.post(_ai, data: {'client_project_id': projectId, 'clip_job_ids': clipJobIds}, options: _auth);
-    return ProjectAiJob.fromJson(_map(r));
-  });
+  Future<ProjectAiJob> createProjectAi({required String projectId, required List<String> clipJobIds}) =>
+      _guard(() async {
+        final r = await _dio.post(
+          _ai,
+          data: {'client_project_id': projectId, 'clip_job_ids': clipJobIds},
+          options: _auth,
+        );
+        return ProjectAiJob.fromJson(_map(r));
+      });
 
   Future<ProjectAiJob> getProjectAi(String id) =>
       _guard(() async => ProjectAiJob.fromJson(_map(await _dio.get('$_ai/$id', options: _auth))));
@@ -172,6 +181,7 @@ class ClipJobsApi {
 }
 
 final clipJobsApiProvider = Provider<ClipJobsApi>(
-  (ref) => (ClipJobsApi(baseUrl: ref.watch(apiBaseUrlProvider), token: () => ref.read(sessionProvider.notifier).currentToken)
-    ..enableTokenRefresh(({bool force = false}) => ref.read(sessionProvider.notifier).freshToken(force: force))),
+  (ref) =>
+      (ClipJobsApi(baseUrl: ref.watch(apiBaseUrlProvider), token: () => ref.read(sessionProvider.notifier).currentToken)
+        ..enableTokenRefresh(({bool force = false}) => ref.read(sessionProvider.notifier).freshToken(force: force))),
 );

@@ -123,8 +123,7 @@ FROM projects p ORDER BY p.updated_at DESC''',
   Stream<ProjectRow?> watchProject(String id) =>
       (db.select(db.projects)..where((p) => p.id.equals(id))).watchSingleOrNull();
 
-  Future<ProjectRow?> project(String id) =>
-      (db.select(db.projects)..where((p) => p.id.equals(id))).getSingleOrNull();
+  Future<ProjectRow?> project(String id) => (db.select(db.projects)..where((p) => p.id.equals(id))).getSingleOrNull();
 
   Stream<List<ClipRow>> watchClips(String projectId) =>
       (db.select(db.clips)
@@ -178,7 +177,8 @@ FROM projects p ORDER BY p.updated_at DESC''',
       throw ArgumentError('reorder must list every clip of the project exactly once');
     }
     for (var i = 0; i < orderedClipIds.length; i++) {
-      await (db.update(db.clips)..where((c) => c.id.equals(orderedClipIds[i]))).write(ClipsCompanion(position: Value(i)));
+      await (db.update(db.clips)
+        ..where((c) => c.id.equals(orderedClipIds[i]))).write(ClipsCompanion(position: Value(i)));
     }
     await _touch(projectId);
   });
@@ -196,9 +196,9 @@ FROM projects p ORDER BY p.updated_at DESC''',
 
   /// How long a photo stays on screen.
   Future<void> setPhotoDuration(String projectId, String clipId, int durationMs) async {
-    await (db.update(db.clips)..where((c) => c.id.equals(clipId) & c.isImage.equals(true))).write(
-      ClipsCompanion(durationMs: Value(durationMs)),
-    );
+    await (db.update(
+      db.clips,
+    )..where((c) => c.id.equals(clipId) & c.isImage.equals(true))).write(ClipsCompanion(durationMs: Value(durationMs)));
     await _touch(projectId);
   }
 
@@ -210,8 +210,7 @@ FROM projects p ORDER BY p.updated_at DESC''',
   /// Removes the project, its clips, results and suggestions (cascade) and its editor snapshot.
   Future<void> delete(String projectId) => db.transaction(() async {
     await (db.delete(db.editDocs)
-          ..where((d) => d.projectId.equals(projectId) | d.projectId.equals('v2:$projectId')))
-        .go();
+      ..where((d) => d.projectId.equals(projectId) | d.projectId.equals('v2:$projectId'))).go();
     await (db.delete(db.projects)..where((p) => p.id.equals(projectId))).go();
   });
 
@@ -244,7 +243,7 @@ FROM projects p ORDER BY p.updated_at DESC''',
     }
   }
 
-  Future<void> _touch(String projectId) => (db.update(
-    db.projects,
-  )..where((p) => p.id.equals(projectId))).write(ProjectsCompanion(updatedAt: Value(DateTime.now())));
+  Future<void> _touch(String projectId) =>
+      (db.update(db.projects)
+        ..where((p) => p.id.equals(projectId))).write(ProjectsCompanion(updatedAt: Value(DateTime.now())));
 }

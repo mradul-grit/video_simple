@@ -38,7 +38,11 @@ class FakeDubApi extends DubApi {
   @override
   Future<List<VoiceProfile>> voices() async => voiceList;
   @override
-  Future<VoiceProfile> createVoice({required String name, required String language, required int recordingBytes}) async {
+  Future<VoiceProfile> createVoice({
+    required String name,
+    required String language,
+    required int recordingBytes,
+  }) async {
     calls.add('create $name $language');
     return _v('awaiting_upload');
   }
@@ -213,16 +217,26 @@ void main() {
     }
 
     final c = container();
-    await c.read(localProjectsRepoProvider).create(
-      id: 'p1',
-      title: 'T',
-      language: 'en',
-      preset: 'reels',
-      clips: const [
-        ClipDraft(id: 'c1', uri: '/v.mp4', durationMs: 8000, width: 1080, height: 1920),
-        ClipDraft(id: 'ph', uri: '/p.jpg', durationMs: 3000, width: 100, height: 100, hasAudio: false, isImage: true),
-      ],
-    );
+    await c
+        .read(localProjectsRepoProvider)
+        .create(
+          id: 'p1',
+          title: 'T',
+          language: 'en',
+          preset: 'reels',
+          clips: const [
+            ClipDraft(id: 'c1', uri: '/v.mp4', durationMs: 8000, width: 1080, height: 1920),
+            ClipDraft(
+              id: 'ph',
+              uri: '/p.jpg',
+              durationMs: 3000,
+              width: 100,
+              height: 100,
+              hasAudio: false,
+              isImage: true,
+            ),
+          ],
+        );
     await c.read(analysisStoreProvider).saveDoneJob('p1', 'c1', 'job-c1');
     final sub = c.listen(dubProvider('p1'), (_, _) {});
     await c.read(dubProvider('p1').notifier).start('hi', 'v1');

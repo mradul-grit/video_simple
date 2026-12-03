@@ -109,7 +109,9 @@ Future<ImportedMedia> importDeviceMedia(MediaEngine engine, String overlaysDir, 
     rethrow;
   } on Object catch (e) {
     final text = '$e';
-    if (text.contains('NO_SPACE')) throw const MediaImportError('Not enough free space on this phone to add this file.');
+    if (text.contains('NO_SPACE')) {
+      throw const MediaImportError('Not enough free space on this phone to add this file.');
+    }
     throw MediaImportError('That file could not be added. ${text.length > 80 ? '' : text}'.trim());
   }
 }

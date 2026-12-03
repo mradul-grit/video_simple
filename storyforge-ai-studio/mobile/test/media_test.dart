@@ -1,4 +1,3 @@
-import 'dart:ui' show Offset;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storyforge_mobile/features/edit/image_overlay_preview.dart';
@@ -63,7 +62,9 @@ void main() {
     test('added media and the video volume are saved and restored', () {
       final s = EditSettings(
         voiceVolume: 1.4,
-        userMedia: [media(crop: const CropRect(.1, .2, .5, .6)).copyWith(muted: true, volume: .3, x: .25, y: .7, scale: 1.3)],
+        userMedia: [
+          media(crop: const CropRect(.1, .2, .5, .6)).copyWith(muted: true, volume: .3, x: .25, y: .7, scale: 1.3),
+        ],
       );
       final back = EditSettings.fromJson(s.toJson());
       expect(back.voiceVolume, 1.4);
@@ -96,7 +97,10 @@ void main() {
       final v = ((p.json['overlays']! as Map)['videos']! as List).single as Map;
       expect((v['start'], v['end']), (2.0, 5.0));
       final pl = v['payload']! as Map;
-      expect((pl['layout'], pl['volume'], pl['muted'], pl['has_audio'], pl['src_w'], pl['src_h']), ('card', .5, false, true, 1920, 1080));
+      expect(
+        (pl['layout'], pl['volume'], pl['muted'], pl['has_audio'], pl['src_w'], pl['src_h']),
+        ('card', .5, false, true, 1920, 1080),
+      );
       expect((pl['crop']! as Map)['w'], .5);
       expect(((p.json['overlays']! as Map)['images']! as List), isEmpty, reason: 'videos are not pictures');
     });

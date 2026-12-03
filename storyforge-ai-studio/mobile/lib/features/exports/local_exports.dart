@@ -139,24 +139,27 @@ class _ExportActionsState extends ConsumerState<ExportActions> {
       runSpacing: 8,
       children: [
         FilledButton.tonalIcon(
-          onPressed: saved || _busy != null
-              ? null
-              : () => _run('save', (_) async {
-                  if (mounted) showSnack(context, 'Saved to Gallery \u203a Movies \u203a StoryForge');
-                }),
+          onPressed:
+              saved || _busy != null
+                  ? null
+                  : () => _run('save', (_) async {
+                    if (mounted) showSnack(context, 'Saved to Gallery \u203a Movies \u203a StoryForge');
+                  }),
           icon: Icon(saved ? Icons.check_rounded : Icons.download_rounded),
           label: Text(saved ? 'In gallery' : (_busy == 'save' ? 'Saving\u2026' : 'Save to gallery')),
         ),
         FilledButton.tonalIcon(
-          onPressed: _busy != null ? null : () => _run('share', (uri) => engine.shareVideo(uri, title: 'Share your video')),
+          onPressed:
+              _busy != null ? null : () => _run('share', (uri) => engine.shareVideo(uri, title: 'Share your video')),
           icon: const Icon(Icons.share_rounded),
           label: Text(_busy == 'share' ? 'Opening\u2026' : 'Share'),
         ),
         if (reels)
           FilledButton.tonalIcon(
-            onPressed: _busy != null || !reelsLength
-                ? null
-                : () => _run('reels', (uri) => engine.shareToReels(uri, appId: AppConfig.metaAppId)),
+            onPressed:
+                _busy != null || !reelsLength
+                    ? null
+                    : () => _run('reels', (uri) => engine.shareToReels(uri, appId: AppConfig.metaAppId)),
             icon: const Icon(Icons.movie_creation_outlined),
             label: Text(reelsLength ? 'Share to Reels' : 'Reels: 3\u201360 s only'),
           ),

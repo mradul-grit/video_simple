@@ -26,36 +26,43 @@ Future<void> showCategorySheet(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
-  builder: (_) => DraggableScrollableSheet(
-    expand: false,
-    initialChildSize: 0.55,
-    minChildSize: 0.3,
-    maxChildSize: 0.92,
-    builder: (context, scroll) => Consumer(
-      builder: (context, ref, _) {
-        final st = ref.watch(editorProvider(projectId));
-        final ctl = ref.read(editorProvider(projectId).notifier);
-        return switch (category) {
-          'cuts' => _CutsSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
-          'subtitles' => _SubtitlesSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
-          'voice' => _VoiceSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
-          'look' => _LookSheet(st: st, ctl: ctl, scroll: scroll),
-          'music' => _MusicSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
-          'captions' when st.ofKind('caption').isNotEmpty => _CaptionsSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
-          'images' => ImagesSheet(
-            st: st,
-            ctl: ctl,
-            scroll: scroll,
-            onSeek: onSeek,
-            projectId: projectId,
-            positionS: positionS ?? () => 0,
-            onSeekTime: onSeekTime,
-          ),
-          _ => _ComingSheet(category: category, scroll: scroll),
-        };
-      },
-    ),
-  ),
+  builder:
+      (_) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.55,
+        minChildSize: 0.3,
+        maxChildSize: 0.92,
+        builder:
+            (context, scroll) => Consumer(
+              builder: (context, ref, _) {
+                final st = ref.watch(editorProvider(projectId));
+                final ctl = ref.read(editorProvider(projectId).notifier);
+                return switch (category) {
+                  'cuts' => _CutsSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
+                  'subtitles' => _SubtitlesSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
+                  'voice' => _VoiceSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
+                  'look' => _LookSheet(st: st, ctl: ctl, scroll: scroll),
+                  'music' => _MusicSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
+                  'captions' when st.ofKind('caption').isNotEmpty => _CaptionsSheet(
+                    st: st,
+                    ctl: ctl,
+                    scroll: scroll,
+                    onSeek: onSeek,
+                  ),
+                  'images' => ImagesSheet(
+                    st: st,
+                    ctl: ctl,
+                    scroll: scroll,
+                    onSeek: onSeek,
+                    projectId: projectId,
+                    positionS: positionS ?? () => 0,
+                    onSeekTime: onSeekTime,
+                  ),
+                  _ => _ComingSheet(category: category, scroll: scroll),
+                };
+              },
+            ),
+      ),
 );
 
 String _t(double s) {
@@ -96,7 +103,13 @@ class _Header extends StatelessWidget {
 }
 
 class _ItemTile extends StatelessWidget {
-  const _ItemTile({required this.item, required this.on, required this.enabled, required this.onToggle, required this.onTap});
+  const _ItemTile({
+    required this.item,
+    required this.on,
+    required this.enabled,
+    required this.onToggle,
+    required this.onTap,
+  });
 
   final EditItem item;
   final bool on;
@@ -116,9 +129,13 @@ class _ItemTile extends StatelessWidget {
         child: Text(_t(item.start), style: t.bodySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
       ),
       title: Text(item.label, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: item.kind.startsWith('cut.')
-          ? Text('${item.length.toStringAsFixed(1)} s${low ? ' \u00b7 there is some sound here' : ''}', style: t.bodySmall)
-          : null,
+      subtitle:
+          item.kind.startsWith('cut.')
+              ? Text(
+                '${item.length.toStringAsFixed(1)} s${low ? ' \u00b7 there is some sound here' : ''}',
+                style: t.bodySmall,
+              )
+              : null,
       trailing: Switch(value: on, onChanged: enabled ? (_) => onToggle() : null),
     );
   }
@@ -144,9 +161,10 @@ class _CutsSheet extends StatelessWidget {
       children: [
         _Header(
           title: 'Cuts',
-          subtitle: st.analysed
-              ? '$onCount cuts \u00b7 ${st.cutSeconds.toStringAsFixed(1)} s removed'
-              : 'Cuts appear when the analysis is done',
+          subtitle:
+              st.analysed
+                  ? '$onCount cuts \u00b7 ${st.cutSeconds.toStringAsFixed(1)} s removed'
+                  : 'Cuts appear when the analysis is done',
           value: s.cuts,
           onChanged: (v) => ctl.update((s) => s.copyWith(cuts: v)),
         ),
@@ -211,15 +229,16 @@ class _SubtitlesSheet extends StatelessWidget {
     final c = TextEditingController(text: st.settings.subtitleEdits[item.id] ?? item.label);
     final text = await showDialog<String>(
       context: context,
-      builder: (d) => AlertDialog(
-        title: const Text('Edit subtitle'),
-        content: TextField(controller: c, autofocus: true, maxLength: 60),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, item.label), child: const Text('Reset')),
-          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('Save')),
-        ],
-      ),
+      builder:
+          (d) => AlertDialog(
+            title: const Text('Edit subtitle'),
+            content: TextField(controller: c, autofocus: true, maxLength: 60),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(d, item.label), child: const Text('Reset')),
+              TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('Save')),
+            ],
+          ),
     );
     if (text == null) return;
     ctl.update((s) {
@@ -242,9 +261,10 @@ class _SubtitlesSheet extends StatelessWidget {
       children: [
         _Header(
           title: 'Subtitles',
-          subtitle: st.analysed
-              ? '${chunks.length} lines, word by word. Pause, then drag them on the video to move, pinch to resize.'
-              : 'Subtitles appear when the analysis is done',
+          subtitle:
+              st.analysed
+                  ? '${chunks.length} lines, word by word. Pause, then drag them on the video to move, pinch to resize.'
+                  : 'Subtitles appear when the analysis is done',
           value: s.subtitles,
           onChanged: (v) => ctl.update((s) => s.copyWith(subtitles: v)),
         ),
@@ -317,15 +337,16 @@ class _CaptionsSheet extends StatelessWidget {
     final c = TextEditingController(text: st.settings.subtitleEdits[item.id] ?? item.label);
     final text = await showDialog<String>(
       context: context,
-      builder: (d) => AlertDialog(
-        title: const Text('Edit caption'),
-        content: TextField(controller: c, autofocus: true, maxLength: 48),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, item.label), child: const Text('Reset')),
-          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('Save')),
-        ],
-      ),
+      builder:
+          (d) => AlertDialog(
+            title: const Text('Edit caption'),
+            content: TextField(controller: c, autofocus: true, maxLength: 48),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(d, item.label), child: const Text('Reset')),
+              TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('Save')),
+            ],
+          ),
     );
     if (text == null) return;
     ctl.update((s) {
@@ -394,9 +415,10 @@ class _VoiceSheet extends StatelessWidget {
       children: [
         _Header(
           title: 'Voice clarity',
-          subtitle: ready == st.clips.length
-              ? 'Background noise removed and level evened out'
-              : 'Clean voice ready for $ready of ${st.clips.length} clips',
+          subtitle:
+              ready == st.clips.length
+                  ? 'Background noise removed and level evened out'
+                  : 'Clean voice ready for $ready of ${st.clips.length} clips',
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
@@ -408,14 +430,11 @@ class _VoiceSheet extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.all(SfSpace.lg),
-          child: Text(
-            switch (s.voice) {
-              VoiceMode.off => 'Your recording as it is.',
-              VoiceMode.clean => 'Removes hum and room noise, and sets a steady, loud-enough level for phones.',
-              VoiceMode.studio => 'Clean, plus warmth, clarity and gentle compression, like a podcast voice.',
-            },
-            style: t.bodyMedium,
-          ),
+          child: Text(switch (s.voice) {
+            VoiceMode.off => 'Your recording as it is.',
+            VoiceMode.clean => 'Removes hum and room noise, and sets a steady, loud-enough level for phones.',
+            VoiceMode.studio => 'Clean, plus warmth, clarity and gentle compression, like a podcast voice.',
+          }, style: t.bodyMedium),
         ),
         const Divider(),
         DubSection(projectId: projectId, st: st, ctl: ctl),
@@ -546,7 +565,8 @@ class _MusicSheet extends ConsumerWidget {
     final picked = await FilePicker.pickFile(type: FileType.audio);
     final path = picked?.path;
     if (path == null) return;
-    final dir = Directory('${(await ref.read(projectsDirProvider)()).path}/$projectId/music')..createSync(recursive: true);
+    final dir = Directory('${(await ref.read(projectsDirProvider)()).path}/$projectId/music')
+      ..createSync(recursive: true);
     final name = path.split(RegExp(r'[\\/]')).last;
     final copy = await File(path).copy('${dir.path}/$name');
     ctl.update((s) => s.copyWith(musicTrack: copy.path, music: true));
@@ -561,7 +581,7 @@ class _MusicSheet extends ConsumerWidget {
       children: [
         _Header(
           title: 'Music',
-          subtitle: name == null ? 'Background music that dips while you talk. Set the volumes below.' : name,
+          subtitle: name ?? 'Background music that dips while you talk. Set the volumes below.',
           value: name == null ? null : s.music,
           onChanged: (v) => ctl.update((s) => s.copyWith(music: v)),
         ),

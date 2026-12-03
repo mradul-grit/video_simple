@@ -575,7 +575,7 @@ class _CutsList extends StatelessWidget {
     return ListView.separated(
       padding: const EdgeInsets.all(SfSpace.md),
       itemCount: cuts.length + 1,
-      separatorBuilder: (_, __) => const SizedBox(height: SfSpace.sm),
+      separatorBuilder: (_, _) => const SizedBox(height: SfSpace.sm),
       itemBuilder: (_, i) {
         if (i == cuts.length) {
           return Text('Tap a cut on the timeline, then drag its handles to adjust it.', style: t.bodyMedium);

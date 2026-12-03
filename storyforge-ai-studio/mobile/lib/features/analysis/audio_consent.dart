@@ -45,19 +45,20 @@ Future<bool> ensureAudioConsent(BuildContext context, WidgetRef ref) async {
   final ok = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (d) => AlertDialog(
-      title: const Text('Send your voice for analysis?'),
-      content: Text(
-        'To find pauses, write subtitles and clean up your voice, the sound of your clips is sent '
-        'to the StoryForge server ($host).\n\n'
-        'Your video stays on this phone. The uploaded sound is deleted as soon as it is processed; '
-        'the results are removed after 7 days.',
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Not now')),
-        FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Send audio')),
-      ],
-    ),
+    builder:
+        (d) => AlertDialog(
+          title: const Text('Send your voice for analysis?'),
+          content: Text(
+            'To find pauses, write subtitles and clean up your voice, the sound of your clips is sent '
+            'to the StoryForge server ($host).\n\n'
+            'Your video stays on this phone. The uploaded sound is deleted as soon as it is processed; '
+            'the results are removed after 7 days.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Not now')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Send audio')),
+          ],
+        ),
   );
   if (ok == true) await store.grant(server);
   return ok == true;

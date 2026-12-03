@@ -27,7 +27,13 @@ void main() {
     expect(ready.existsSync(), isTrue, reason: 'clips were not copied in');
 
     // Recording-time sort: known times ascending, unknown keep pick order and go last.
-    final sorted = sortByRecordingTime([_draft('a', 300), _draft('b', null), _draft('c', 100), _draft('d', 200), _draft('e', null)]);
+    final sorted = sortByRecordingTime([
+      _draft('a', 300),
+      _draft('b', null),
+      _draft('c', 100),
+      _draft('d', 200),
+      _draft('e', null),
+    ]);
     expect(sorted.map((c) => c.id), ['c', 'd', 'a', 'b', 'e']);
 
     await File('$_dir/short.mp4').copy('$_dir/short2.mp4');

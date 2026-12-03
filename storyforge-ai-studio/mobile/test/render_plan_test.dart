@@ -49,8 +49,14 @@ void main() {
     expect(total({'cuts': false}), 24.0); // category off: no cuts
     expect(total({'cuts': true, 'cut.filler': false}), 23.0); // only the silence cut
     expect(total({}), 24.0); // a category that is not listed is off
-    final forced = [..._cuts(), const PlanSuggestion(id: 's4', kind: 'cut.silence', clipId: 'c3', start: 0, end: 2, status: 'on')];
-    expect(buildRenderPlan(projectId: 'p', clips: _clips, suggestions: forced, settings: s({'cuts': false})).durationS, 22.0);
+    final forced = [
+      ..._cuts(),
+      const PlanSuggestion(id: 's4', kind: 'cut.silence', clipId: 'c3', start: 0, end: 2, status: 'on'),
+    ];
+    expect(
+      buildRenderPlan(projectId: 'p', clips: _clips, suggestions: forced, settings: s({'cuts': false})).durationS,
+      22.0,
+    );
   });
 
   test('overlays follow the cuts; auto zoom alternates; music needs its switch', () {
@@ -65,7 +71,9 @@ void main() {
       settings: const PlanSettings(
         switches: {'cuts': true, 'subtitles': true},
         music: MusicChoice(path: '/m.mp3'),
-        speechByClip: {'c1': [(0.0, 2.0)]},
+        speechByClip: {
+          'c1': [(0.0, 2.0)],
+        },
       ),
     );
     final subtitles = (plan.json['overlays']! as Map)['subtitles'] as List;
@@ -81,7 +89,9 @@ void main() {
       settings: const PlanSettings(
         switches: {'cuts': true, 'subtitles': true, 'music': true, 'light': true},
         music: MusicChoice(path: '/m.mp3'),
-        speechByClip: {'c1': [(0.0, 2.0), (3.0, 9.0)]},
+        speechByClip: {
+          'c1': [(0.0, 2.0), (3.0, 9.0)],
+        },
         voiceFiles: {'c1': '/clean_c1.m4a'},
         lightPreset: 'ring',
       ),

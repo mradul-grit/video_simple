@@ -24,10 +24,12 @@ void main() {
     for (final name in ['short.mp4', 'long.mp4']) {
       final info = await engine.probe('$_dir/$name');
       // ignore: avoid_print
-      print('PROBE $name: ${info.durationMs} ms ${info.width}x${info.height} rot ${info.rotation} '
-          'fps ${info.fps.toStringAsFixed(2)} audio ${info.hasAudio} hdr ${info.isHdr} '
-          'created ${info.createdAtMs == null ? '-' : DateTime.fromMillisecondsSinceEpoch(info.createdAtMs!).toIso8601String()} '
-          'size ${info.sizeBytes}');
+      print(
+        'PROBE $name: ${info.durationMs} ms ${info.width}x${info.height} rot ${info.rotation} '
+        'fps ${info.fps.toStringAsFixed(2)} audio ${info.hasAudio} hdr ${info.isHdr} '
+        'created ${info.createdAtMs == null ? '-' : DateTime.fromMillisecondsSinceEpoch(info.createdAtMs!).toIso8601String()} '
+        'size ${info.sizeBytes}',
+      );
       expect(info.durationMs, greaterThan(0));
     }
 

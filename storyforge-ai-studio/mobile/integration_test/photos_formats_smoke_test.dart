@@ -1,7 +1,6 @@
 // On a real device: photos as clips (imported, first in the timeline, with silence under them)
 // and the "Video" format, which keeps the clips' own size and shape. Run with:
 //   scripts\run-device-test.ps1 -Test integration_test/photos_formats_smoke_test.dart -Shot PHOTO_PREVIEW,PHOTO_EXPORT
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -85,12 +84,15 @@ void main() {
     // ---- "Video" format: photo first, then 6 s of video; the export keeps the video's shape ----
     final clips = [_clip('ph', photo), v];
     final size = outputSize('original', [
-      for (final c in clips) (size: (width: c.displayWidth.round(), height: c.displayHeight.round()), isImage: c.isImage),
+      for (final c in clips)
+        (size: (width: c.displayWidth.round(), height: c.displayHeight.round()), isImage: c.isImage),
     ]);
     final plan = buildRenderPlan(
       projectId: 'fmt',
       clips: clips,
-      suggestions: [PlanSuggestion(id: 'end', kind: 'cut.silence', clipId: 'v', start: 6, end: v.durationS, status: 'on')],
+      suggestions: [
+        PlanSuggestion(id: 'end', kind: 'cut.silence', clipId: 'v', start: 6, end: v.durationS, status: 'on'),
+      ],
       settings: PlanSettings(width: size.width, height: size.height, reframe: false, autoZoom: false),
     );
     // ignore: avoid_print
@@ -129,8 +131,10 @@ void main() {
     final onPhoto = await _sample(thumbs[1], 0.1, 0.5); // 1.5 s: photo (green beside the circle)
     final onVideo = await _sample(thumbs[6], 0.1, 0.5); // 6.5 s: the video
     // ignore: avoid_print
-    print('EXPORT ${res.width}x${res.height} rot ${res.rotation} ${res.durationMs} ms audio ${res.hasAudio}; '
-        'photo $onPhoto video $onVideo');
+    print(
+      'EXPORT ${res.width}x${res.height} rot ${res.rotation} ${res.durationMs} ms audio ${res.hasAudio}; '
+      'photo $onPhoto video $onVideo',
+    );
     final shown = res.rotation % 180 == 90 ? (res.height, res.width) : (res.width, res.height);
     expect(shown, (size.width, size.height), reason: 'the video keeps its own size');
     expect(res.durationMs, closeTo(9000, 150));
@@ -160,7 +164,8 @@ void main() {
           backgroundColor: Colors.black,
           body: Column(
             children: [
-              for (final i in [1, 6]) Expanded(child: Image.memory(Uint8List.fromList(File(thumbs[i]).readAsBytesSync()))),
+              for (final i in [1, 6])
+                Expanded(child: Image.memory(Uint8List.fromList(File(thumbs[i]).readAsBytesSync()))),
             ],
           ),
         ),

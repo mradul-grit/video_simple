@@ -13,9 +13,10 @@ const originalPreset = 'original';
 
 bool keepsOriginalFrame(String preset) => preset == originalPreset;
 
-String presetDescription(String preset) => keepsOriginalFrame(preset)
-    ? 'Exports keep your video\u2019s own size and shape. Nothing is cropped.'
-    : 'Exports are vertical 1080\u00d71920 MP4. You publish them yourself.';
+String presetDescription(String preset) =>
+    keepsOriginalFrame(preset)
+        ? 'Exports keep your video\u2019s own size and shape. Nothing is cropped.'
+        : 'Exports are vertical 1080\u00d71920 MP4. You publish them yourself.';
 
 /// A clip's size as the viewer sees it.
 typedef FrameSize = ({int width, int height});

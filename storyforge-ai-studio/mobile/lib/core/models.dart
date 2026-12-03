@@ -428,7 +428,12 @@ class SystemInfo {
 
 /// What the server offers for AI sharpening (GET /system/info).
 class EnhanceLimits {
-  const EnhanceLimits({required this.available, required this.demo, required this.maxSeconds, required this.maxMinutesPerDay});
+  const EnhanceLimits({
+    required this.available,
+    required this.demo,
+    required this.maxSeconds,
+    required this.maxMinutesPerDay,
+  });
 
   factory EnhanceLimits.fromJson(Map<String, dynamic> j) => EnhanceLimits(
     available: j['available'] as bool? ?? false,

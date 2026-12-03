@@ -26,9 +26,11 @@ class KeyedLock {
       }
     });
     _tails[key] = tail;
-    unawaited(tail.whenComplete(() {
-      if (identical(_tails[key], tail)) _tails.remove(key);
-    }));
+    unawaited(
+      tail.whenComplete(() {
+        if (identical(_tails[key], tail)) _tails.remove(key);
+      }),
+    );
     return done.future;
   }
 }

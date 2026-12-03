@@ -297,7 +297,12 @@ class DubController extends Notifier<ProjectDubs> {
       await _fail(language, job.id, e.message, retryable: true);
     } on Object {
       // Disk full or a damaged file: say so instead of staying at \"Downloading\".
-      await _fail(language, job.id, 'The dub could not be saved on this phone. Free some space and try again.', retryable: true);
+      await _fail(
+        language,
+        job.id,
+        'The dub could not be saved on this phone. Free some space and try again.',
+        retryable: true,
+      );
     }
   }
 

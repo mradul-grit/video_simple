@@ -67,11 +67,13 @@ class _ExportTile extends ConsumerWidget {
           children: [
             InkWell(
               borderRadius: BorderRadius.circular(SfRadius.sm),
-              onTap: missing
-                  ? null
-                  : () => Navigator.of(context, rootNavigator: true).push(
-                      MaterialPageRoute<void>(builder: (_) => ExportPlayerScreen(export: e)),
-                    ),
+              onTap:
+                  missing
+                      ? null
+                      : () => Navigator.of(
+                        context,
+                        rootNavigator: true,
+                      ).push(MaterialPageRoute<void>(builder: (_) => ExportPlayerScreen(export: e))),
               child: Row(
                 children: [
                   ClipRRect(
@@ -79,12 +81,13 @@ class _ExportTile extends ConsumerWidget {
                     child: SizedBox(
                       width: 44,
                       height: 78,
-                      child: thumb != null && thumb.existsSync()
-                          ? Image.file(thumb, fit: BoxFit.cover, cacheWidth: 132)
-                          : const ColoredBox(
-                              color: SfColors.surfaceRaised,
-                              child: Icon(Icons.play_arrow_rounded, color: SfColors.textSecondary),
-                            ),
+                      child:
+                          thumb != null && thumb.existsSync()
+                              ? Image.file(thumb, fit: BoxFit.cover, cacheWidth: 132)
+                              : const ColoredBox(
+                                color: SfColors.surfaceRaised,
+                                child: Icon(Icons.play_arrow_rounded, color: SfColors.textSecondary),
+                              ),
                     ),
                   ),
                   const SizedBox(width: SfSpace.md),
@@ -98,7 +101,7 @@ class _ExportTile extends ConsumerWidget {
                           missing
                               ? 'File removed from this phone'
                               : '${formatClipDuration(e.durationMs)} \u00b7 ${formatSize(e.sizeBytes)} \u00b7 '
-                                    '${d.day}/${d.month} ${d.hour}:${d.minute.toString().padLeft(2, '0')}',
+                                  '${d.day}/${d.month} ${d.hour}:${d.minute.toString().padLeft(2, '0')}',
                           style: t.bodyMedium,
                         ),
                       ],
@@ -165,14 +168,15 @@ class _ExportPlayerScreenState extends State<ExportPlayerScreen> {
           children: [
             Expanded(
               child: Center(
-                child: _error != null
-                    ? ErrorView(error: _error!)
-                    : !_c.value.isInitialized
-                    ? const LoadingView(label: 'Loading export')
-                    : GestureDetector(
-                        onTap: () => setState(() => _c.value.isPlaying ? _c.pause() : _c.play()),
-                        child: AspectRatio(aspectRatio: _c.value.aspectRatio, child: VideoPlayer(_c)),
-                      ),
+                child:
+                    _error != null
+                        ? ErrorView(error: _error!)
+                        : !_c.value.isInitialized
+                        ? const LoadingView(label: 'Loading export')
+                        : GestureDetector(
+                          onTap: () => setState(() => _c.value.isPlaying ? _c.pause() : _c.play()),
+                          child: AspectRatio(aspectRatio: _c.value.aspectRatio, child: VideoPlayer(_c)),
+                        ),
               ),
             ),
             Padding(padding: const EdgeInsets.all(SfSpace.md), child: ExportActions(export: widget.export)),

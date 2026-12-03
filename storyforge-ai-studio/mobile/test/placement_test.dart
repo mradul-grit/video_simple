@@ -131,7 +131,10 @@ void main() {
       onPlaced: (id, x, y, s) => placed.add((id, x, y, s)),
     );
 
-    await pumpFrame(tester, overlay(PreviewImage(id: 'card', start: 0, end: 5, path: path, card: true, x: 0.5, y: 0.36, scale: 1)));
+    await pumpFrame(
+      tester,
+      overlay(PreviewImage(id: 'card', start: 0, end: 5, path: path, card: true, x: 0.5, y: 0.36, scale: 1)),
+    );
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pump();
     await tester.drag(find.byKey(const Key('image-overlay-card')), const Offset(-72, 128));

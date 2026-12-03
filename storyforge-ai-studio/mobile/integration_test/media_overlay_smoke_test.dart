@@ -1,6 +1,5 @@
 // On a real device: a video tile and a GIF over the edit, and the volume settings.
 // Run with scripts\run-media-test.ps1 (it pushes the test files and checks the audio on the host).
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -16,7 +15,10 @@ const _dir = '/data/user/0/dev.storyforge.storyforge_mobile/files/b1';
 Future<(int, int, int)> _sample(String jpg, double fx, double fy) async {
   final img = (await (await ui.instantiateImageCodec(await File(jpg).readAsBytes())).getNextFrame()).image;
   final data = (await img.toByteData(format: ui.ImageByteFormat.rawRgba))!;
-  final o = (((img.height * fy).round().clamp(0, img.height - 1)) * img.width + (img.width * fx).round().clamp(0, img.width - 1)) * 4;
+  final o =
+      (((img.height * fy).round().clamp(0, img.height - 1)) * img.width +
+          (img.width * fx).round().clamp(0, img.width - 1)) *
+      4;
   return (data.getUint8(o), data.getUint8(o + 1), data.getUint8(o + 2));
 }
 
@@ -26,7 +28,8 @@ bool _green((int, int, int) c) => c.$2 > 130 && c.$1 < 100 && c.$3 < 100;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  (WidgetsBinding.instance as LiveTestWidgetsFlutterBinding).framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  (WidgetsBinding.instance as LiveTestWidgetsFlutterBinding).framePolicy =
+      LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   testWidgets('video tile, GIF and volumes', (tester) async {
     final ready = File('$_dir/ready');
@@ -54,7 +57,9 @@ void main() {
     RenderPlan build({required double voice, required bool muted}) => buildRenderPlan(
       projectId: 'm',
       clips: [clip],
-      suggestions: [PlanSuggestion(id: 'end', kind: 'cut.silence', clipId: 'c1', start: 14, end: clip.durationS, status: 'on')],
+      suggestions: [
+        PlanSuggestion(id: 'end', kind: 'cut.silence', clipId: 'c1', start: 14, end: clip.durationS, status: 'on'),
+      ],
       settings: PlanSettings(voiceVolume: voice, switches: const {'cuts': true}),
       media: [
         PlanMedia(
@@ -100,7 +105,14 @@ void main() {
     final s2 = engine.previewState.listen(states.add);
     final texture = await engine.createPreview();
     await engine.setPlan(jsonEncode(planA.json), keepPosition: false);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(backgroundColor: Colors.black, body: Center(child: AspectRatio(aspectRatio: 9 / 16, child: Texture(textureId: texture))))));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          backgroundColor: Colors.black,
+          body: Center(child: AspectRatio(aspectRatio: 9 / 16, child: Texture(textureId: texture))),
+        ),
+      ),
+    );
     await engine.seekTo(3000);
     await engine.play();
     await Future<void>.delayed(const Duration(seconds: 3));
@@ -128,7 +140,9 @@ void main() {
     final gifBlue = await _sample(thumbs[8], 0.5, 0.5); // 8.5 s
     final gifGreen = await _sample(thumbs[9], 0.5, 0.5); // 9.5 s
     // ignore: avoid_print
-    print('PIXELS centre $centre inside $inside outside $outside above $above before $before after $after gif $gifBlue $gifGreen');
+    print(
+      'PIXELS centre $centre inside $inside outside $outside above $above before $before after $after gif $gifBlue $gifGreen',
+    );
     expect(_red(centre), isTrue, reason: 'the video tile is at its place');
     expect(_red(inside), isTrue, reason: 'the tile is as wide as designed');
     expect(_red(outside), isFalse, reason: 'and no wider');

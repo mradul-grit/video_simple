@@ -51,14 +51,17 @@ class LocalProjectScreen extends ConsumerWidget {
     Future<void> delete() async {
       final ok = await showDialog<bool>(
         context: context,
-        builder: (c) => AlertDialog(
-          title: const Text('Delete this project?'),
-          content: const Text('The project and its edits are removed from this phone. Your original videos are not touched.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
-          ],
-        ),
+        builder:
+            (c) => AlertDialog(
+              title: const Text('Delete this project?'),
+              content: const Text(
+                'The project and its edits are removed from this phone. Your original videos are not touched.',
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+              ],
+            ),
       );
       if (ok != true) return;
       await repo.delete(projectId);
@@ -79,7 +82,10 @@ class LocalProjectScreen extends ConsumerWidget {
       ),
       body: SafeArea(
         child: switch (clips) {
-          AsyncError(:final error) when !clips.isLoading => ErrorView(error: error, onRetry: () => ref.invalidate(localClipsProvider(projectId))),
+          AsyncError(:final error) when !clips.isLoading => ErrorView(
+            error: error,
+            onRetry: () => ref.invalidate(localClipsProvider(projectId)),
+          ),
           AsyncData(:final value) => ListView(
             padding: const EdgeInsets.all(SfSpace.lg),
             children: [
@@ -124,7 +130,10 @@ class LocalProjectScreen extends ConsumerWidget {
               ),
               const SizedBox(height: SfSpace.lg),
               const SizedBox(height: SfSpace.sm),
-              Text('Drag to change the order. Everything is joined in this order, and changes update the editor straight away.', style: t.bodySmall),
+              Text(
+                'Drag to change the order. Everything is joined in this order, and changes update the editor straight away.',
+                style: t.bodySmall,
+              ),
             ],
           ),
           _ => const LoadingView(label: 'Loading clips'),

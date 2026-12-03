@@ -142,8 +142,11 @@ class SupabaseCloudAuth implements CloudAuth {
     }
     await Supabase.initialize(
       url: config.url,
-      anonKey: config.publishableKey,
-      authOptions: FlutterAuthClientOptions(localStorage: _SecureSessionStorage(), pkceAsyncStorage: const _SecurePkceStorage()),
+      publishableKey: config.publishableKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: _SecureSessionStorage(),
+        pkceAsyncStorage: const _SecurePkceStorage(),
+      ),
     );
     _active = config;
     _sub = Supabase.instance.client.auth.onAuthStateChange.listen(

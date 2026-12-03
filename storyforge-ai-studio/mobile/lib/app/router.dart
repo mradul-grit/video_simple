@@ -20,7 +20,7 @@ import 'shell.dart';
 /// Bridges Riverpod session changes to GoRouter's redirect.
 class _SessionListenable extends ChangeNotifier {
   _SessionListenable(Ref ref) {
-    ref.listen(sessionProvider, (_, __) => notifyListeners());
+    ref.listen(sessionProvider, (_, _) => notifyListeners());
   }
 }
 
@@ -41,19 +41,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(path: '/loading', builder: (_, __) => const _Splash()),
-      GoRoute(path: '/sign-in', builder: (_, __) => const SignInScreen()),
-      GoRoute(path: '/voice', builder: (_, __) => const MyVoiceScreen()),
-      GoRoute(path: '/report', builder: (_, __) => const ReportProblemScreen()),
+      GoRoute(path: '/loading', builder: (_, _) => const _Splash()),
+      GoRoute(path: '/sign-in', builder: (_, _) => const SignInScreen()),
+      GoRoute(path: '/voice', builder: (_, _) => const MyVoiceScreen()),
+      GoRoute(path: '/report', builder: (_, _) => const ReportProblemScreen()),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),
         branches: [
-          StatefulShellBranch(routes: [GoRoute(path: '/', builder: (_, __) => const HomeScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/exports', builder: (_, __) => const ExportsScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/', builder: (_, _) => const HomeScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/exports', builder: (_, _) => const ExportsScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen())]),
         ],
       ),
-      GoRoute(path: '/new', builder: (_, __) => const NewProjectScreen()),
+      GoRoute(path: '/new', builder: (_, _) => const NewProjectScreen()),
       GoRoute(
         path: '/p/:id',
         builder: (_, s) => EditorV2Screen(projectId: s.pathParameters['id']!),

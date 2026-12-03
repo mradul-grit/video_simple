@@ -344,7 +344,7 @@ Future<void> pumpApp(
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
-      retry: (_, __) => null,
+      retry: (_, _) => null,
       overrides: [
         // [apiFor] mirrors the real app: a different server address is a different client.
         if (apiFor != null)

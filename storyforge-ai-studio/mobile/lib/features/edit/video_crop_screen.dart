@@ -86,7 +86,8 @@ class _VideoCropScreenState extends ConsumerState<VideoCropScreen> {
   double _lastScale = 1;
 
   double get _srcAspect => widget.media.srcW / math.max(1, widget.media.srcH);
-  double? get _lock => _preset == CropPreset.free ? null : (_preset.pixelAspect == -1 ? _srcAspect : _preset.pixelAspect);
+  double? get _lock =>
+      _preset == CropPreset.free ? null : (_preset.pixelAspect == -1 ? _srcAspect : _preset.pixelAspect);
 
   @override
   void initState() {
@@ -118,8 +119,16 @@ class _VideoCropScreenState extends ConsumerState<VideoCropScreen> {
   void _corner(int corner, Offset delta, Size box) {
     final dx = delta.dx / box.width, dy = delta.dy / box.height;
     var l = _rect.x, t = _rect.y, r = _rect.x + _rect.w, b = _rect.y + _rect.h;
-    if (corner == 0 || corner == 2) l += dx; else r += dx;
-    if (corner == 0 || corner == 1) t += dy; else b += dy;
+    if (corner == 0 || corner == 2) {
+      l += dx;
+    } else {
+      r += dx;
+    }
+    if (corner == 0 || corner == 1) {
+      t += dy;
+    } else {
+      b += dy;
+    }
     l = l.clamp(0.0, r - 0.1).toDouble();
     t = t.clamp(0.0, b - 0.1).toDouble();
     r = r.clamp(l + 0.1, 1.0).toDouble();
@@ -142,13 +151,18 @@ class _VideoCropScreenState extends ConsumerState<VideoCropScreen> {
         actions: [
           TextButton(
             key: const Key('crop-reset'),
-            onPressed: () => setState(() {
-              _preset = CropPreset.free;
-              _rect = const CropRect(0, 0, 1, 1);
-            }),
+            onPressed:
+                () => setState(() {
+                  _preset = CropPreset.free;
+                  _rect = const CropRect(0, 0, 1, 1);
+                }),
             child: const Text('Reset'),
           ),
-          TextButton(key: const Key('crop-done'), onPressed: () => Navigator.pop(context, _rect), child: const Text('Done')),
+          TextButton(
+            key: const Key('crop-done'),
+            onPressed: () => Navigator.pop(context, _rect),
+            child: const Text('Done'),
+          ),
         ],
       ),
       body: SafeArea(
@@ -163,13 +177,22 @@ class _VideoCropScreenState extends ConsumerState<VideoCropScreen> {
                     child: LayoutBuilder(
                       builder: (context, box) {
                         final size = Size(box.maxWidth, box.maxHeight);
-                        final px = Rect.fromLTWH(_rect.x * size.width, _rect.y * size.height, _rect.w * size.width, _rect.h * size.height);
+                        final px = Rect.fromLTWH(
+                          _rect.x * size.width,
+                          _rect.y * size.height,
+                          _rect.w * size.width,
+                          _rect.h * size.height,
+                        );
                         return Stack(
                           children: [
                             Positioned.fill(
-                              child: _thumb == null
-                                  ? const ColoredBox(color: SfColors.surfaceRaised, child: Center(child: Icon(Icons.movie_outlined, size: 48)))
-                                  : Image.file(File(_thumb!), fit: BoxFit.fill),
+                              child:
+                                  _thumb == null
+                                      ? const ColoredBox(
+                                        color: SfColors.surfaceRaised,
+                                        child: Center(child: Icon(Icons.movie_outlined, size: 48)),
+                                      )
+                                      : Image.file(File(_thumb!), fit: BoxFit.fill),
                             ),
                             Positioned.fill(child: CustomPaint(painter: _DimPainter(px))),
                             Positioned.fromRect(
@@ -206,7 +229,11 @@ class _VideoCropScreenState extends ConsumerState<VideoCropScreen> {
                                     child: Container(
                                       width: 14,
                                       height: 14,
-                                      decoration: BoxDecoration(color: SfColors.accent, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                                      decoration: BoxDecoration(
+                                        color: SfColors.accent,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: Colors.white, width: 2),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -219,7 +246,8 @@ class _VideoCropScreenState extends ConsumerState<VideoCropScreen> {
                 ),
               ),
             ),
-            if (_error != null) Padding(padding: const EdgeInsets.all(SfSpace.sm), child: Text(_error!, style: t.bodySmall)),
+            if (_error != null)
+              Padding(padding: const EdgeInsets.all(SfSpace.sm), child: Text(_error!, style: t.bodySmall)),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: SfSpace.md),
               child: Wrap(
@@ -269,9 +297,10 @@ class _DimPainter extends CustomPainter {
 class _GridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final p = Paint()
-      ..color = Colors.white.withValues(alpha: .35)
-      ..strokeWidth = 1;
+    final p =
+        Paint()
+          ..color = Colors.white.withValues(alpha: .35)
+          ..strokeWidth = 1;
     for (var i = 1; i < 3; i++) {
       canvas.drawLine(Offset(size.width * i / 3, 0), Offset(size.width * i / 3, size.height), p);
       canvas.drawLine(Offset(0, size.height * i / 3), Offset(size.width, size.height * i / 3), p);
