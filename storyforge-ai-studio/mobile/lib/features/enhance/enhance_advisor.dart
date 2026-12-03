@@ -91,7 +91,8 @@ ClipAdvice adviseAi({
   final bytes = sizeBytes ?? 0;
   final upload = clipDurationS > 0 ? (bytes * usedS / clipDurationS).round() : bytes;
   final bpp = bitsPerPixel(sizeBytes: bytes, durationS: clipDurationS, w: displayW, h: displayH, fps: fps);
-  prefix0.ClipAdvice make(prefix0.AiAdvice a, String r) => ClipAdvice(advice: a, reason: r, outW: outW, outH: outH, uploadBytes: upload, usedS: usedS);
+  prefix0.ClipAdvice make(prefix0.AiAdvice a, String r) =>
+      ClipAdvice(advice: a, reason: r, outW: outW, outH: outH, uploadBytes: upload, usedS: usedS);
   if (short >= 1080 && bpp >= 0.08) {
     return ClipAdvice(
       advice: AiAdvice.notNeeded,
