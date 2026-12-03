@@ -16,6 +16,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.text.style.CharacterStyle
+import android.text.style.LineHeightSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.UpdateAppearance
 import io.flutter.FlutterInjector
@@ -23,6 +24,7 @@ import org.json.JSONObject
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * How subtitles are drawn: the plan's `subtitle_look`, written by SubtitleLook.toJson() in
@@ -209,14 +211,34 @@ internal object SubtitleLookDraw {
         return b
     }
 
-    private fun layout(text: CharSequence, paint: TextPaint, width: Int, maxLines: Int): StaticLayout =
-        StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+    /**
+     * Lines exactly 1.15 font sizes tall, ascent and descent scaled alike: what Flutter's
+     * `height: 1.15` does in the preview. (setLineSpacing would multiply the font's own line
+     * height, which is taller than its size for most fonts.)
+     */
+    private class LineHeight(private val scale: Float) : LineHeightSpan {
+        override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
+            fm.ascent = (fm.ascent * scale).roundToInt()
+            fm.descent = (fm.descent * scale).roundToInt()
+            fm.top = fm.ascent
+            fm.bottom = fm.descent
+        }
+    }
+
+    private fun layout(text: CharSequence, paint: TextPaint, width: Int, maxLines: Int): StaticLayout {
+        val fm = paint.fontMetrics
+        val spanned = SpannableStringBuilder(text)
+        spanned.setSpan(LineHeight(1.15f * paint.textSize / (fm.descent - fm.ascent)), 0, spanned.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        val b = StaticLayout.Builder.obtain(spanned, 0, spanned.length, paint, width)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setLineSpacing(0f, 1.15f)
+            .setLineSpacing(0f, 1f)
             .setIncludePad(false)
             .setMaxLines(maxLines)
             .setEllipsize(TextUtils.TruncateAt.END)
-            .build()
+        // Emoji and other scripts come from fallback fonts; their taller lines must not count.
+        if (Build.VERSION.SDK_INT >= 28) b.setUseLineSpacingFromFallbacks(false)
+        return b.build()
+    }
 
     /** Draws [s] at time [t] into [canvas] of [width] x [height] (output pixels). */
     fun draw(canvas: Canvas, context: Context, width: Int, height: Int, s: PlanSubtitle, t: Long, look: SubtitleLook) {
@@ -224,7 +246,8 @@ internal object SubtitleLookDraw {
         val k = minOf(width, height) / 1080f
         val fontSize = (76 * k * s.scale * look.size).toFloat()
         val face = typeface(context, look)
-        fun paint(): TextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        // Exact (unhinted) glyph advances, as Flutter measures them: lines break at the same words.
+        fun paint(): TextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
             textSize = fontSize
             typeface = face
             letterSpacing = look.letterSpacing.toFloat()

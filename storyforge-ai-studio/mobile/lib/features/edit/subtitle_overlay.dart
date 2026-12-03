@@ -161,80 +161,106 @@ class _SubtitleOverlayState extends State<SubtitleOverlay> {
         if (active == null || !settings.subtitles) return const SizedBox.expand();
         final chunk = active;
         final place = _drag ?? _current;
-        // Sizes are relative to a frame whose shorter side is 1080, so preview and export match.
-        final k = math.min(box.maxWidth, box.maxHeight) / 1080; // shorter side, like the export
+        // Laid out at export size (a frame whose shorter side is 1080), then scaled down to the
+        // preview: text measured at the export's pixel size breaks into the same lines.
+        final k = math.min(box.maxWidth, box.maxHeight) / 1080;
+        final w = box.maxWidth / k, h = box.maxHeight / k;
         final look = resolveLook(settings);
-        final fontSize = 76 * k * place.scale * look.sizeScale;
-        final block = subtitleBlock(place.x, box.maxWidth, k);
+        final fontSize = 76 * place.scale * look.sizeScale;
+        final block = subtitleBlock(place.x, w, 1);
+        // The text wraps at the block width, like the export; the grab padding and the box
+        // around the text go outside it.
+        final extra = 6 + subtitleBoxPadX(look, fontSize);
         final outline = _drag != null || widget.editable;
-        return Stack(
-          children: [
-            Positioned(
-              left: block.left,
-              width: block.width,
-              // Minus the grab padding below, so the text sits exactly where the export puts it.
-              top: box.maxHeight * place.y - fontSize - 6 * k,
-              child: Center(
-                child: Listener(
-                  onPointerDown: (e) => _down ??= e.position,
-                  onPointerUp: (_) => _down = null,
-                  onPointerCancel: (_) => _down = null,
-                  child: GestureDetector(
-                    key: const Key('subtitle-overlay'),
-                    behavior: HitTestBehavior.opaque,
-                    onScaleStart:
-                        widget.onPlaced == null
-                            ? null
-                            : (d) => setState(() {
-                              _held = chunk;
-                              _start = _drag = _current;
-                              _startFocal = d.pointerCount == 1 ? (_down ?? d.focalPoint) : d.focalPoint;
-                            }),
-                    onScaleUpdate:
-                        widget.onPlaced == null
-                            ? null
-                            : (d) => setState(() {
-                              final delta = d.focalPoint - _startFocal;
-                              _drag = clampSubtitle(
-                                x: _start.x + delta.dx / box.maxWidth,
-                                y: _start.y + delta.dy / box.maxHeight,
-                                scale: _start.scale * d.scale,
-                              );
-                            }),
-                    onScaleEnd:
-                        widget.onPlaced == null
-                            ? null
-                            : (_) {
-                              final done = _drag!;
-                              setState(() => _drag = null);
-                              if (done == _current) return; // a touch that moved nothing
-                              _committed = done;
-                              widget.onPlaced!(done.x, done.y, done.scale);
-                            },
-                    child: Container(
-                      padding: EdgeInsets.all(6 * k),
-                      decoration:
-                          outline
-                              ? BoxDecoration(
-                                border: Border.all(
-                                  color: _drag != null ? const Color(0xFFFF8A3D) : Colors.white.withValues(alpha: .55),
-                                  width: _drag != null ? 2 : 1,
-                                ),
-                                borderRadius: BorderRadius.circular(8 * k + 4),
-                              )
-                              : null,
-                      child: SubtitleLine(chunk: chunk, positionS: widget.positionS, look: look, fontSize: fontSize),
+        return FittedBox(
+          fit: BoxFit.fill,
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: w,
+            height: h,
+            child: Stack(
+              children: [
+                Positioned(
+                  left: block.left - extra,
+                  width: block.width + 2 * extra,
+                  // Minus the grab padding below, so the text sits exactly where the export puts it.
+                  top: h * place.y - fontSize - 6,
+                  child: Center(
+                    child: Listener(
+                      onPointerDown: (e) => _down ??= e.position,
+                      onPointerUp: (_) => _down = null,
+                      onPointerCancel: (_) => _down = null,
+                      child: GestureDetector(
+                        key: const Key('subtitle-overlay'),
+                        behavior: HitTestBehavior.opaque,
+                        onScaleStart:
+                            widget.onPlaced == null
+                                ? null
+                                : (d) => setState(() {
+                                  _held = chunk;
+                                  _start = _drag = _current;
+                                  _startFocal = d.pointerCount == 1 ? (_down ?? d.focalPoint) : d.focalPoint;
+                                }),
+                        onScaleUpdate:
+                            widget.onPlaced == null
+                                ? null
+                                : (d) => setState(() {
+                                  final delta = d.focalPoint - _startFocal;
+                                  _drag = clampSubtitle(
+                                    x: _start.x + delta.dx / box.maxWidth,
+                                    y: _start.y + delta.dy / box.maxHeight,
+                                    scale: _start.scale * d.scale,
+                                  );
+                                }),
+                        onScaleEnd:
+                            widget.onPlaced == null
+                                ? null
+                                : (_) {
+                                  final done = _drag!;
+                                  setState(() => _drag = null);
+                                  if (done == _current) return; // a touch that moved nothing
+                                  _committed = done;
+                                  widget.onPlaced!(done.x, done.y, done.scale);
+                                },
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration:
+                              outline
+                                  ? BoxDecoration(
+                                    border: Border.all(
+                                      color:
+                                          _drag != null ? const Color(0xFFFF8A3D) : Colors.white.withValues(alpha: .55),
+                                      width: (_drag != null ? 2 : 1) / k,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8 + 4 / k),
+                                  )
+                                  : null,
+                          child: SubtitleLine(
+                            chunk: chunk,
+                            positionS: widget.positionS,
+                            look: look,
+                            fontSize: fontSize,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         );
       },
     );
   }
 }
+
+/// Space between the text and the edge of its box (none without a box); SubtitleOverlay.kt too.
+double subtitleBoxPadX(SubtitleLook look, double fontSize) => switch (look.box) {
+  SubtitleBox.none => 0,
+  SubtitleBox.bubble => fontSize * 0.5,
+  SubtitleBox.block => fontSize * 0.35,
+};
 
 /// What one piece of a subtitle line looks like right now.
 enum PartKind { text, highlight, hidden }
@@ -418,6 +444,8 @@ class SubtitleLine extends StatelessWidget {
       textAlign: TextAlign.center,
       maxLines: maxLines,
       overflow: TextOverflow.ellipsis,
+      // As wide as the longest line, so a box hugs wrapped text the way the export draws it.
+      textWidthBasis: TextWidthBasis.longestLine,
     );
     Widget fill = text('fill');
     if (look.gradientEnd != null) {
@@ -445,7 +473,7 @@ class SubtitleLine extends StatelessWidget {
     );
     if (look.box == SubtitleBox.none) return line;
     final bubble = look.box == SubtitleBox.bubble;
-    final padX = fontSize * (bubble ? 0.5 : 0.35);
+    final padX = subtitleBoxPadX(look, fontSize);
     final padY = fontSize * (bubble ? 0.2 : 0.12);
     // The box grows around the text: the text stays where the export puts it.
     return Transform.translate(
