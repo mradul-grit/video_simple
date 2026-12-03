@@ -59,6 +59,9 @@ jobs:
         run: pytest -q
       - name: Migration round trip (PostgreSQL)
         env:
+          # Alembic loads app settings, which default to production and refuse development secrets.
+          # The tests choose development in conftest.py; this throwaway CI database does the same.
+          APP_ENV: development
           DATABASE_URL: postgresql+psycopg://storyforge:ci_only_password@localhost:5432/storyforge_test
         run: |
           alembic upgrade head
@@ -79,6 +82,11 @@ jobs:
           flutter-version: '3.50.1'
           cache: true
       - run: flutter pub get
+      # flutter analyze also checks the app's own engine package, whose Pigeon interface file
+      # imports package:pigeon (a dev dependency of that package only).
+      - name: Get media_engine dependencies
+        working-directory: storyforge-ai-studio/mobile/packages/media_engine
+        run: flutter pub get
       - name: Format
         run: dart format --output=none --set-exit-if-changed lib test integration_test test_driver
       - name: Analyze

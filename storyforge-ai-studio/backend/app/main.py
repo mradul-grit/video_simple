@@ -22,6 +22,7 @@ from app.api.v1.project_ai import router as project_ai_router
 from app.api.v1.projects import router as projects_router
 from app.api.v1.renders import router as renders_router
 from app.api.v1.storage import router as storage_router
+from app.api.v1.subtitles import router as subtitles_router
 from app.api.v1.system import router as system_router
 from app.api.v1.visual import router as visual_router
 from app.config import settings
@@ -99,6 +100,7 @@ app.include_router(images_router, prefix=_V1)
 app.include_router(dubbing_router, prefix=_V1)
 app.include_router(enhance_router, prefix=_V1)
 app.include_router(feedback_router, prefix=_V1)
+app.include_router(subtitles_router, prefix=_V1)
 
 if settings.storage_backend == "local":
     app.include_router(storage_router, prefix=_V1)

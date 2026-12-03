@@ -121,10 +121,14 @@ class PlanSettings {
     this.fadeMs = 15,
     this.voiceVolume = 1.0,
     this.enhance = 'off',
+    this.subtitleLook,
   });
 
   /// On-phone enhancement: off | natural | strong.
   final String enhance;
+
+  /// How subtitles are drawn (SubtitleLook.toJson); null = by style name only (older plans).
+  final Map<String, Object?>? subtitleLook;
 
   final int width;
   final int height;
@@ -593,5 +597,6 @@ Map<String, Object?> _toJson(
             },
     'light': light ? {'preset': st.lightPreset, 'strength': st.lightStrength} : null,
     'enhance': st.enhance == 'off' ? null : {'level': st.enhance},
+    'subtitle_look': st.subtitleLook,
   };
 }

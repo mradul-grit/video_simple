@@ -96,6 +96,8 @@ internal data class Plan(
     val fadeMs: Int,
     val subtitles: List<PlanSubtitle> = emptyList(),
     val captions: List<PlanSubtitle> = emptyList(),
+    /** How subtitles are drawn; null in plans from before subtitle looks. */
+    val subtitleLook: SubtitleLook? = null,
     val images: List<PlanImage> = emptyList(),
     /** Videos added by the user, composited over the edit as extra video layers. */
     val videos: List<PlanVideoOverlay> = emptyList(),
@@ -190,6 +192,11 @@ internal object PlanParser {
                         y = p.optDouble("y", if (kind == "captions") 0.13 else 0.72),
                         scale = p.optDouble("scale", if (kind == "captions") 0.8 else 1.0),
                         x = p.optDouble("x", 0.5),
+                        keys = p.optJSONArray("keys")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } ?: emptySet(),
+                        emoji = p.optString("emoji", "").ifEmpty { null },
+                        speaker = p.optString("speaker", "").ifEmpty { null },
+                        speakerColor = if (p.has("speaker_color") && !p.isNull("speaker_color")) p.getLong("speaker_color").toInt() else null,
+                        second = p.optString("second", "").ifEmpty { null },
                     )
                 }
             } ?: emptyList()
@@ -246,6 +253,7 @@ internal object PlanParser {
                 voice = voiceSources,
                 fadeMs = voice.getInt("fade_ms"),
                 subtitles = subtitles,
+                subtitleLook = root.optJSONObject("subtitle_look")?.let { SubtitleLook.parse(it) },
                 captions = captions,
                 images = images,
                 videos = videos,

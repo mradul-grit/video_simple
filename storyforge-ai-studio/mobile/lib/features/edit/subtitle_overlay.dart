@@ -4,10 +4,30 @@ import 'package:material_ui/material_ui.dart';
 
 import '../editor/render_plan.dart';
 import 'edit_settings.dart';
+import 'subtitle_look.dart';
 
 /// One subtitle chunk on the output timeline, with each word's output time for the highlight.
 class TimedChunk {
-  const TimedChunk(this.start, this.end, this.text, this.words, {this.hook = false});
+  const TimedChunk(
+    this.start,
+    this.end,
+    this.text,
+    this.words, {
+    this.hook = false,
+    this.keys = const [],
+    this.emoji,
+    this.speaker,
+    this.speakerColor,
+    this.second,
+  });
+
+  /// Indexes of key words (Keyword Highlight), an emoji for the line, the speaker's name and
+  /// colour, and the translated second line, when the style uses them.
+  final List<int> keys;
+  final String? emoji;
+  final String? speaker;
+  final int? speakerColor;
+  final String? second;
 
   /// A caption that opens the video.
   final bool hook;
@@ -52,6 +72,11 @@ List<TimedChunk> timedChunks(RenderPlan plan, Map<String, String> clipOfItem, {S
         p['text'] as String? ?? '',
         words,
         hook: p['hook'] == true,
+        keys: [for (final k in (p['keys'] as List? ?? const [])) (k as num).toInt()],
+        emoji: p['emoji'] as String?,
+        speaker: p['speaker'] as String?,
+        speakerColor: (p['speaker_color'] as num?)?.toInt(),
+        second: p['second'] as String?,
       ),
     );
   }
@@ -138,7 +163,8 @@ class _SubtitleOverlayState extends State<SubtitleOverlay> {
         final place = _drag ?? _current;
         // Sizes are relative to a frame whose shorter side is 1080, so preview and export match.
         final k = math.min(box.maxWidth, box.maxHeight) / 1080; // shorter side, like the export
-        final fontSize = 76 * k * place.scale;
+        final look = resolveLook(settings);
+        final fontSize = 76 * k * place.scale * look.sizeScale;
         final block = subtitleBlock(place.x, box.maxWidth, k);
         final outline = _drag != null || widget.editable;
         return Stack(
@@ -197,12 +223,7 @@ class _SubtitleOverlayState extends State<SubtitleOverlay> {
                                 borderRadius: BorderRadius.circular(8 * k + 4),
                               )
                               : null,
-                      child: _Chunk(
-                        chunk: chunk,
-                        positionS: widget.positionS,
-                        style: settings.subtitleStyle,
-                        fontSize: fontSize,
-                      ),
+                      child: SubtitleLine(chunk: chunk, positionS: widget.positionS, look: look, fontSize: fontSize),
                     ),
                   ),
                 ),
@@ -215,67 +236,227 @@ class _SubtitleOverlayState extends State<SubtitleOverlay> {
   }
 }
 
-class _Chunk extends StatelessWidget {
-  const _Chunk({required this.chunk, required this.positionS, required this.style, required this.fontSize});
+/// What one piece of a subtitle line looks like right now.
+enum PartKind { text, highlight, hidden }
+
+class SubtitlePart {
+  const SubtitlePart(this.text, this.kind, {this.scale = 1});
+  final String text;
+  final PartKind kind;
+
+  /// Size relative to the line (pop and bounce make words bigger for a moment).
+  final double scale;
+
+  @override
+  String toString() => 'SubtitlePart($text, ${kind.name}, $scale)';
+}
+
+/// The words of [c] at output time [t] in [look]: which are shown, highlighted or still hidden,
+/// and how big. Hidden words keep their space, so the line never jumps. SubtitleOverlay.kt
+/// computes exactly the same; keep the two in step.
+List<SubtitlePart> subtitleParts(TimedChunk c, double t, SubtitleLook look) {
+  final timed = c.words.isNotEmpty && c.words.map((w) => w.$1).join(' ') == c.text;
+  final words =
+      timed
+          ? c.words
+          : [
+            for (final w in c.text.split(RegExp(r'\s+')))
+              if (w.isNotEmpty) (w, c.start, c.end),
+          ];
+  var active = -1;
+  var spoken = -1;
+  if (timed) {
+    for (var i = 0; i < words.length; i++) {
+      if (t >= words[i].$2) spoken = i;
+      if (active < 0 && t >= words[i].$2 && t < words[i].$3 + 0.08) active = i;
+    }
+  }
+  var from = 0;
+  var to = words.length;
+  if (look.window > 0 && timed && words.isNotEmpty) {
+    final group = math.max(0, active >= 0 ? active : spoken) ~/ look.window;
+    from = group * look.window;
+    to = math.min(words.length, from + look.window);
+  }
+  final out = <SubtitlePart>[];
+  for (var i = from; i < to; i++) {
+    final (raw, s, e) = words[i];
+    final w = look.uppercase ? raw.toUpperCase() : raw;
+    var kind = switch (look.highlightMode) {
+      SubtitleHighlight.spoken => i == active ? PartKind.highlight : PartKind.text,
+      SubtitleHighlight.karaoke => timed && t >= s ? PartKind.highlight : PartKind.text,
+      SubtitleHighlight.keywords => c.keys.contains(i) ? PartKind.highlight : PartKind.text,
+      SubtitleHighlight.none => PartKind.text,
+    };
+    var scale = 1.0;
+    var shown = w;
+    var tail = '';
+    if (timed && look.effect == SubtitleEffect.bounce) {
+      if (t < s) {
+        kind = PartKind.hidden;
+      } else {
+        final a = t - s;
+        scale = a < 0.07 ? 1.25 : (a < 0.14 ? 1.1 : 1.0);
+      }
+    } else if (timed && look.effect == SubtitleEffect.typewriter) {
+      if (t < s) {
+        kind = PartKind.hidden;
+      } else if (t < e && w.length > 1) {
+        final n = (w.length * (t - s) / math.max(0.01, e - s)).ceil().clamp(1, w.length);
+        shown = w.substring(0, n);
+        tail = w.substring(n);
+      }
+    } else if (look.effect == SubtitleEffect.pop && i == active) {
+      scale = 1.18;
+    }
+    out.add(SubtitlePart(shown, kind, scale: scale));
+    if (tail.isNotEmpty) out.add(SubtitlePart(tail, PartKind.hidden));
+    if (i < to - 1) out.add(SubtitlePart(' ', kind == PartKind.hidden ? PartKind.hidden : PartKind.text));
+  }
+  return out;
+}
+
+/// Offsets of the 3D layers, as a fraction of the font size per layer (SubtitleOverlay.kt too).
+const depthStep = 0.02;
+
+/// Draws one subtitle line in [look]. SubtitleOverlay.kt draws the export the same way: the same
+/// parts, then 3D layers, the outline and the fill, with the box behind them.
+class SubtitleLine extends StatelessWidget {
+  const SubtitleLine({
+    super.key,
+    required this.chunk,
+    required this.positionS,
+    required this.look,
+    required this.fontSize,
+  });
 
   final TimedChunk chunk;
   final double positionS;
-  final SubtitleStyle style;
+  final SubtitleLook look;
   final double fontSize;
+
+  TextStyle get _base => TextStyle(
+    fontFamily: look.font.family,
+    package: look.font.family == null ? null : 'media_engine',
+    fontSize: fontSize,
+    height: 1.15,
+    fontWeight:
+        look.font.family == null
+            ? FontWeight.values[(look.weight ~/ 100 - 1).clamp(0, 8)]
+            : FontWeight.w400, // one weight per bundled font: no fake bold
+    letterSpacing: look.letterSpacing * fontSize,
+  );
+
+  /// The whole line as spans; [layer] decides the paint: fill colours, outline, or 3D.
+  TextSpan _spans(List<SubtitlePart> parts, String layer) {
+    final base = _base;
+    final speakerColor = chunk.speakerColor;
+    Color colourOf(PartKind kind) => switch (kind) {
+      PartKind.hidden => const Color(0x00000000),
+      PartKind.highlight => Color(look.highlight),
+      PartKind.text => Color(speakerColor ?? look.text),
+    };
+    TextStyle styled(PartKind kind, {double scale = 1, bool decorative = true}) {
+      final size = base.copyWith(fontSize: fontSize * scale);
+      final hidden = kind == PartKind.hidden || (!decorative && layer != 'fill');
+      switch (layer) {
+        case 'outline':
+          return size.copyWith(
+            foreground:
+                Paint()
+                  ..style = PaintingStyle.stroke
+                  ..strokeWidth = look.outlineWidth * fontSize * 2
+                  ..strokeJoin = StrokeJoin.round
+                  ..color = hidden ? const Color(0x00000000) : Color(look.outline ?? 0),
+          );
+        case 'depth':
+          return size.copyWith(color: hidden ? const Color(0x00000000) : Color(look.depthColor));
+        default:
+          return size.copyWith(
+            color: colourOf(kind),
+            shadows:
+                look.shadow && kind != PartKind.hidden
+                    ? [
+                      Shadow(
+                        color: const Color(0xD9000000),
+                        blurRadius: fontSize * .12,
+                        offset: Offset(0, fontSize * .04),
+                      ),
+                    ]
+                    : null,
+          );
+      }
+    }
+
+    return TextSpan(
+      children: [
+        if (chunk.speaker != null)
+          TextSpan(
+            text: '${chunk.speaker!.toUpperCase()}: ',
+            style: styled(PartKind.text, scale: 0.6, decorative: false),
+          ),
+        for (final part in parts) TextSpan(text: part.text, style: styled(part.kind, scale: part.scale)),
+        if (chunk.emoji != null) TextSpan(text: ' ${chunk.emoji}', style: styled(PartKind.text, decorative: false)),
+        if (look.bilingual && chunk.second != null)
+          TextSpan(
+            text: '\n${look.uppercase ? chunk.second!.toUpperCase() : chunk.second!}',
+            style:
+                layer == 'fill'
+                    ? styled(PartKind.text, scale: 0.72).copyWith(color: Color(look.secondColor))
+                    : styled(PartKind.text, scale: 0.72),
+          ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final base = TextStyle(
-      // The system font, like the export: it also covers Devanagari.
-      fontSize: fontSize,
-      height: 1.15,
-      fontWeight: FontWeight.w800,
-      color: Colors.white,
-      shadows:
-          style == SubtitleStyle.boxed
-              ? null
-              : [
-                Shadow(
-                  color: Colors.black.withValues(alpha: .85),
-                  blurRadius: fontSize * .12,
-                  offset: Offset(0, fontSize * .04),
-                ),
-              ],
-    );
-    final words = chunk.words.isEmpty ? [(chunk.text, chunk.start, chunk.end)] : chunk.words;
-    // A corrected chunk shows the corrected text without per-word timing.
-    final edited = chunk.words.isNotEmpty && chunk.words.map((w) => w.$1).join(' ') != chunk.text;
-    final spans =
-        edited
-            ? [TextSpan(text: chunk.text, style: base)]
-            : [
-              for (var i = 0; i < words.length; i++)
-                TextSpan(
-                  text: '${words[i].$1}${i == words.length - 1 ? '' : ' '}',
-                  style: base.copyWith(
-                    color: switch (style) {
-                      SubtitleStyle.highlight when positionS >= words[i].$2 && positionS < words[i].$3 + 0.08 =>
-                        const Color(0xFFFFD43B),
-                      SubtitleStyle.minimal => Colors.white.withValues(alpha: .95),
-                      _ => Colors.white,
-                    },
-                    fontWeight: style == SubtitleStyle.minimal ? FontWeight.w600 : FontWeight.w800,
-                  ),
-                ),
-            ];
-    final text = Text.rich(
-      TextSpan(children: spans),
+    final parts = subtitleParts(chunk, positionS, look);
+    final maxLines = look.bilingual ? 4 : 2;
+    Widget text(String layer) => Text.rich(
+      _spans(parts, layer),
       textAlign: TextAlign.center,
-      maxLines: 2,
+      maxLines: maxLines,
       overflow: TextOverflow.ellipsis,
     );
-    if (style != SubtitleStyle.boxed) return text;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: .72),
-        borderRadius: BorderRadius.circular(fontSize * .22),
+    Widget fill = text('fill');
+    if (look.gradientEnd != null) {
+      fill = ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback:
+            (rect) => LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(look.text), Color(look.gradientEnd!)],
+            ).createShader(rect),
+        child: fill,
+      );
+    }
+    final step = depthStep * fontSize;
+    Widget line = Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.center,
+      children: [
+        for (var d = look.depth; d >= 1; d--)
+          Transform.translate(offset: Offset(d * step, d * step), child: text('depth')),
+        if (look.outline != null && look.outlineWidth > 0) text('outline'),
+        fill,
+      ],
+    );
+    if (look.box == SubtitleBox.none) return line;
+    final bubble = look.box == SubtitleBox.bubble;
+    final padX = fontSize * (bubble ? 0.5 : 0.35);
+    final padY = fontSize * (bubble ? 0.2 : 0.12);
+    // The box grows around the text: the text stays where the export puts it.
+    return Transform.translate(
+      offset: Offset(0, -padY),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Color(look.boxColor),
+          borderRadius: BorderRadius.circular(fontSize * (bubble ? 0.5 : 0.22)),
+        ),
+        child: Padding(padding: EdgeInsets.symmetric(horizontal: padX, vertical: padY), child: line),
       ),
-      child: Padding(padding: EdgeInsets.symmetric(horizontal: fontSize * .35, vertical: fontSize * .12), child: text),
     );
   }
 }

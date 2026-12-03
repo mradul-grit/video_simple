@@ -101,7 +101,9 @@ internal object PlanComposition {
         if (forExport && plan.images.isNotEmpty()) overlays += ImageOverlay(plan.width, plan.height, plan.images)
         // Added videos play in the preview too: the app cannot draw them itself.
         if (plan.videos.isNotEmpty()) overlays += VideoOverlay(context, plan.width, plan.height, plan.videos)
-        if (forExport && plan.subtitles.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.subtitles)
+        if (forExport && plan.subtitles.isNotEmpty()) {
+            overlays += SubtitleOverlay(plan.width, plan.height, plan.subtitles, context, plan.subtitleLook)
+        }
         if (forExport && plan.captions.isNotEmpty()) overlays += SubtitleOverlay(plan.width, plan.height, plan.captions)
         if (overlays.isNotEmpty()) {
             // Composition-level effects see output time, which is what the overlays are timed in.

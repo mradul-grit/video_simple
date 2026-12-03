@@ -16,6 +16,9 @@ import '../projects/output_format.dart';
 import '../editor/render_plan.dart';
 import 'clip_stats.dart';
 import 'edit_settings.dart';
+import 'subtitle_extras.dart';
+import 'subtitle_look.dart';
+import 'subtitle_translation.dart';
 import 'image_library.dart';
 import 'suggestions.dart';
 import 'user_media.dart';
@@ -127,6 +130,10 @@ class EditorController extends Notifier<EditorState> {
       _images = next;
       _rebuild();
     });
+    ref.listen(subtitleTranslationProvider(projectId), (_, next) {
+      _second = next;
+      _rebuild();
+    });
     ref.listen(enhanceProvider(projectId), (_, next) {
       _ai = next;
       _rebuild();
@@ -216,6 +223,7 @@ class EditorController extends Notifier<EditorState> {
       studioVoice: _analysis.studioVoice,
     );
     if (s.images) Future.microtask(() => _syncImages(s, items));
+    if (s.subtitles && s.subtitleStyle == SubtitleStyle.bilingual) Future.microtask(() => _syncSecond(s, items));
   }
 
   /// The dub chosen in [s], when it is on this phone.
@@ -278,6 +286,15 @@ class EditorController extends Notifier<EditorState> {
 
   RenderPlan _planWith(EditSettings s, List<EditItem> items, Map<String, EnhancedClip> ai) {
     final subtitleStyle = {'style': s.subtitleStyle.name, 'x': s.subtitleX, 'y': s.subtitleY, 'scale': s.subtitleScale};
+    final look = resolveLook(s);
+    // Speakers get colours in the order their names first appear in the clip list.
+    final speakerColor = <String, int>{};
+    for (final c in _clips) {
+      final n = s.subtitleSpeakers[c.id]?.trim();
+      if (n != null && n.isNotEmpty) {
+        speakerColor.putIfAbsent(n, () => speakerPalette[speakerColor.length % speakerPalette.length]);
+      }
+    }
     ImageLayout layoutOf(EditItem i) => s.imagePicks[i.id]?.layout ?? ImageLayout.full;
     final original = keepsOriginalFrame(_preset);
     final formatSize = outputSize(_preset, [
@@ -300,7 +317,7 @@ class EditorController extends Notifier<EditorState> {
           status:
               itemOn(i, s) && (i.kind != 'image' || _images.fileFor(i.id, s.imagePicks[i.id]) != null) ? 'on' : 'off',
           payload: switch (i.kind) {
-            'subtitle' => {...i.payload, 'text': s.subtitleEdits[i.id] ?? i.payload['text'], ...subtitleStyle},
+            'subtitle' => _subtitlePayload(i, s, look, subtitleStyle, speakerColor),
             'caption' => {
               ...i.payload,
               'text': s.subtitleEdits[i.id] ?? i.payload['text'],
@@ -384,6 +401,7 @@ class EditorController extends Notifier<EditorState> {
         autoZoom: !original && s.autoZoom && items.any((i) => i.kind.startsWith('cut.') && itemOn(i, s)),
         lightPreset: s.light.planName,
         enhance: s.enhance.name,
+        subtitleLook: look.toJson(),
         lightStrength: s.lightStrength,
         music: s.musicTrack == null ? null : MusicChoice(path: s.musicTrack!, volume: s.musicVolume),
         speechByClip:
@@ -406,6 +424,58 @@ class EditorController extends Notifier<EditorState> {
     if (on == _compare) return;
     _compare = on;
     _rebuild();
+  }
+
+  /// Translated second lines (Bilingual style), per language and subtitle id.
+  SubtitleTranslations _second = const SubtitleTranslations();
+
+  static String _subtitleText(EditItem i, EditSettings s) =>
+      (s.subtitleEdits[i.id] ?? i.payload['text'] ?? '') as String;
+
+  /// The language the subtitles are in: the dub's, or what the analysis heard.
+  String? _subtitleLanguage(EditSettings s) =>
+      _activeDub(s)?.language ?? [for (final c in _clips) _analysis.results[c.id]?.language].nonNulls.firstOrNull;
+
+  /// Bilingual style: translate the subtitle lines that have no second line in the chosen language.
+  void _syncSecond(EditSettings s, List<EditItem> items, {bool retry = false}) {
+    final lang = s.subtitleSecondLanguage;
+    if (!ref.mounted || lang == null) return;
+    final wanted = {
+      for (final i in items)
+        if (i.kind == 'subtitle') i.id: (text: _subtitleText(i, s), seconds: i.end - i.start),
+    };
+    if (wanted.isEmpty) return;
+    final lib = ref.read(subtitleTranslationProvider(projectId).notifier);
+    unawaited(lib.ensure(lang, _subtitleLanguage(s), wanted, retry: retry));
+  }
+
+  /// Tries the translation again after it failed.
+  void retrySecondLines() => _syncSecond(_history.current, state.items, retry: true);
+
+  /// One subtitle line for the plan: its text and place, plus what the style needs.
+  Map<String, Object?> _subtitlePayload(
+    EditItem i,
+    EditSettings s,
+    SubtitleLook look,
+    Map<String, Object?> place,
+    Map<String, int> speakerColor,
+  ) {
+    final text = _subtitleText(i, s);
+    final words = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final speaker = look.speaker ? s.subtitleSpeakers[i.clipId]?.trim() : null;
+    final emoji = look.emoji ? emojiFor(words) : null;
+    final lang = s.subtitleSecondLanguage;
+    final second = look.bilingual && lang != null ? _second.lineFor(lang, i.id, text) : null;
+    return {
+      ...i.payload,
+      'text': text,
+      ...place,
+      if (look.highlightMode == SubtitleHighlight.keywords) 'keys': keywordIndices(words),
+      if (emoji != null) 'emoji': emoji,
+      if (speaker != null && speaker.isNotEmpty) 'speaker': speaker,
+      if (speaker != null && speakerColor[speaker] != null) 'speaker_color': speakerColor[speaker],
+      if (second != null) 'second': second,
+    };
   }
 
   // ---- Changes ----

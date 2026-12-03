@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
+import '../dub/dub_api.dart';
 import '../dub/dub_section.dart';
 import '../enhance/ai_enhance_sheet.dart';
 import '../enhance/enhance_models.dart';
@@ -12,6 +13,9 @@ import '../projects/clip_importer.dart';
 import 'edit_controller.dart';
 import 'edit_settings.dart';
 import 'images_sheet.dart';
+import 'subtitle_look.dart';
+import 'subtitle_style_picker.dart';
+import 'subtitle_translation.dart';
 import 'suggestions.dart';
 
 /// Opens the sheet for one editor category.
@@ -270,19 +274,21 @@ class _SubtitlesSheet extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
-          child: Wrap(
-            spacing: SfSpace.sm,
-            runSpacing: SfSpace.sm,
-            children: [
-              for (final style in SubtitleStyle.values)
-                ChoiceChip(
-                  label: Text(style.label),
-                  selected: s.subtitleStyle == style,
-                  onSelected: (_) => ctl.update((s) => s.copyWith(subtitleStyle: style)),
-                ),
-            ],
+          child: SubtitleStylePicker(
+            value: s.subtitleStyle,
+            onChanged: (v) => ctl.update((s) => s.copyWith(subtitleStyle: v)),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(SfSpace.lg, SfSpace.md, SfSpace.lg, SfSpace.sm),
+          child: AnimatedStyleSample(look: resolveLook(s)),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
+          child: SubtitleColorControls(settings: s, onChanged: (next) => ctl.update((_) => next)),
+        ),
+        if (presetLook(s.subtitleStyle).speaker) _SpeakerNames(st: st, ctl: ctl),
+        if (presetLook(s.subtitleStyle).bilingual) _SecondLanguage(st: st, ctl: ctl),
         ListTile(
           title: const Text('Size'),
           subtitle: Slider(
@@ -685,6 +691,105 @@ class _ComingSheet extends StatelessWidget {
         _Header(title: title, subtitle: 'Not available yet'),
         Padding(padding: const EdgeInsets.all(SfSpace.lg), child: Text(text)),
       ],
+    );
+  }
+}
+
+/// Speaker-Based style: who speaks in each clip. Each name gets its own colour.
+class _SpeakerNames extends StatelessWidget {
+  const _SpeakerNames({required this.st, required this.ctl});
+
+  final EditorState st;
+  final EditorController ctl;
+
+  @override
+  Widget build(BuildContext context) {
+    final clips = [
+      for (final c in st.clips)
+        if (!c.isImage) c,
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(SfSpace.lg, SfSpace.sm, SfSpace.lg, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Who speaks in each clip', style: Theme.of(context).textTheme.titleSmall),
+          for (final (i, c) in clips.indexed)
+            Padding(
+              padding: const EdgeInsets.only(top: SfSpace.sm),
+              child: TextFormField(
+                key: Key('speaker-${c.id}'),
+                initialValue: st.settings.subtitleSpeakers[c.id] ?? '',
+                maxLength: 24,
+                decoration: InputDecoration(
+                  labelText: c.displayName ?? 'Clip ${i + 1}',
+                  hintText: 'Name, for example Priya',
+                  border: const OutlineInputBorder(),
+                  counterText: '',
+                ),
+                onChanged:
+                    (v) => ctl.update((s) {
+                      final next = {...s.subtitleSpeakers};
+                      if (v.trim().isEmpty) {
+                        next.remove(c.id);
+                      } else {
+                        next[c.id] = v.trim();
+                      }
+                      return s.copyWith(subtitleSpeakers: next);
+                    }, coalesce: 'speaker-${c.id}'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bilingual style: the language of the translated second line, and how the translation is going.
+class _SecondLanguage extends ConsumerWidget {
+  const _SecondLanguage({required this.st, required this.ctl});
+
+  final EditorState st;
+  final EditorController ctl;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lang = st.settings.subtitleSecondLanguage;
+    final tr = ref.watch(subtitleTranslationProvider(ctl.projectId));
+    final error = lang == null ? null : tr.errors[lang];
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(SfSpace.lg, SfSpace.md, SfSpace.lg, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DropdownButtonFormField<String>(
+            key: const Key('subtitle-second-language'),
+            initialValue: lang,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Second line language', border: OutlineInputBorder()),
+            hint: const Text('Pick a language'),
+            items: [for (final (code, name) in dubLanguages) DropdownMenuItem(value: code, child: Text(name))],
+            onChanged: (v) => ctl.update((s) => s.withSecondLanguage(v)),
+          ),
+          const SizedBox(height: SfSpace.sm),
+          if (lang == null)
+            Text('The subtitles get a translated line under them.', style: t.bodySmall)
+          else if (tr.loading.contains(lang)) ...[
+            const LinearProgressIndicator(),
+            const SizedBox(height: SfSpace.xs),
+            Text('Translating into ${dubLanguageName(lang)}...', style: t.bodySmall),
+          ] else if (error != null)
+            Row(
+              children: [
+                Expanded(child: Text(error, style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error))),
+                TextButton(onPressed: ctl.retrySecondLines, child: const Text('Try again')),
+              ],
+            )
+          else
+            Text('Translated once with AI, then kept with this project.', style: t.bodySmall),
+        ],
+      ),
     );
   }
 }

@@ -38,6 +38,7 @@ LIMITS: dict[str, tuple[int, int]] = {
     "dubs:create": (10, 3600),  # each one is minutes of GPU time
     "feedback:create": (5, 3600),
     "enhance:create": (20, 3600),
+    "subtitles:translate": (30, 3600),  # the app caches per project and language
 }
 
 
