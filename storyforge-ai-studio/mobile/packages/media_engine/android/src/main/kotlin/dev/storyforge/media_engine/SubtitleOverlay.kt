@@ -31,6 +31,12 @@ internal data class PlanSubtitle(
     val scale: Double,
     /** Horizontal centre of the block, fraction of the width (the user can drag it). */
     val x: Double = 0.5,
+    /** Key word indexes, emoji, speaker name and colour, translated second line (by style). */
+    val keys: Set<Int> = emptySet(),
+    val emoji: String? = null,
+    val speaker: String? = null,
+    val speakerColor: Int? = null,
+    val second: String? = null,
 )
 
 /**
@@ -45,6 +51,9 @@ internal class SubtitleOverlay(
     private val width: Int,
     private val height: Int,
     subtitles: List<PlanSubtitle>,
+    /** With a look (subtitles in plans from this version on) lines are drawn by SubtitleLookDraw. */
+    private val context: android.content.Context? = null,
+    private val look: SubtitleLook? = null,
 ) : BitmapOverlay() {
     private val items = subtitles.sortedBy { it.startUs }
     private val blank = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -60,6 +69,15 @@ internal class SubtitleOverlay(
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
         val index = find(presentationTimeUs) ?: return blank.also { shownKey = Long.MIN_VALUE }
         val s = items[index]
+        if (look != null && context != null) {
+            val key = index.toLong() * 1_000_003L + SubtitleLookDraw.key(s, presentationTimeUs, look)
+            if (key != shownKey) {
+                frame.eraseColor(Color.TRANSPARENT)
+                SubtitleLookDraw.draw(Canvas(frame), context, width, height, s, presentationTimeUs, look)
+                shownKey = key
+            }
+            return frame
+        }
         val highlighted = if (s.style == "highlight" && !edited(s)) {
             s.words.indexOfFirst { presentationTimeUs >= it.second && presentationTimeUs < it.third + 80_000 }
         } else {

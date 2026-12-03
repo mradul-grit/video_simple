@@ -16,6 +16,8 @@ import '../projects/output_format.dart';
 import '../editor/render_plan.dart';
 import 'clip_stats.dart';
 import 'edit_settings.dart';
+import 'subtitle_extras.dart';
+import 'subtitle_look.dart';
 import 'image_library.dart';
 import 'suggestions.dart';
 import 'user_media.dart';
@@ -278,6 +280,15 @@ class EditorController extends Notifier<EditorState> {
 
   RenderPlan _planWith(EditSettings s, List<EditItem> items, Map<String, EnhancedClip> ai) {
     final subtitleStyle = {'style': s.subtitleStyle.name, 'x': s.subtitleX, 'y': s.subtitleY, 'scale': s.subtitleScale};
+    final look = resolveLook(s);
+    // Speakers get colours in the order their names first appear in the clip list.
+    final speakerColor = <String, int>{};
+    for (final c in _clips) {
+      final n = s.subtitleSpeakers[c.id]?.trim();
+      if (n != null && n.isNotEmpty) {
+        speakerColor.putIfAbsent(n, () => speakerPalette[speakerColor.length % speakerPalette.length]);
+      }
+    }
     ImageLayout layoutOf(EditItem i) => s.imagePicks[i.id]?.layout ?? ImageLayout.full;
     final original = keepsOriginalFrame(_preset);
     final formatSize = outputSize(_preset, [
@@ -300,7 +311,7 @@ class EditorController extends Notifier<EditorState> {
           status:
               itemOn(i, s) && (i.kind != 'image' || _images.fileFor(i.id, s.imagePicks[i.id]) != null) ? 'on' : 'off',
           payload: switch (i.kind) {
-            'subtitle' => {...i.payload, 'text': s.subtitleEdits[i.id] ?? i.payload['text'], ...subtitleStyle},
+            'subtitle' => _subtitlePayload(i, s, look, subtitleStyle, speakerColor),
             'caption' => {
               ...i.payload,
               'text': s.subtitleEdits[i.id] ?? i.payload['text'],
@@ -384,6 +395,7 @@ class EditorController extends Notifier<EditorState> {
         autoZoom: !original && s.autoZoom && items.any((i) => i.kind.startsWith('cut.') && itemOn(i, s)),
         lightPreset: s.light.planName,
         enhance: s.enhance.name,
+        subtitleLook: look.toJson(),
         lightStrength: s.lightStrength,
         music: s.musicTrack == null ? null : MusicChoice(path: s.musicTrack!, volume: s.musicVolume),
         speechByClip:
@@ -406,6 +418,34 @@ class EditorController extends Notifier<EditorState> {
     if (on == _compare) return;
     _compare = on;
     _rebuild();
+  }
+
+  /// Translated second lines by subtitle id (Bilingual style), for the chosen language.
+  final Map<String, String> _second = {};
+
+  /// One subtitle line for the plan: its text and place, plus what the style needs.
+  Map<String, Object?> _subtitlePayload(
+    EditItem i,
+    EditSettings s,
+    SubtitleLook look,
+    Map<String, Object?> place,
+    Map<String, int> speakerColor,
+  ) {
+    final text = (s.subtitleEdits[i.id] ?? i.payload['text'] ?? '') as String;
+    final words = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final speaker = look.speaker ? s.subtitleSpeakers[i.clipId]?.trim() : null;
+    final emoji = look.emoji ? emojiFor(words) : null;
+    final second = look.bilingual ? _second[i.id] : null;
+    return {
+      ...i.payload,
+      'text': text,
+      ...place,
+      if (look.highlightMode == SubtitleHighlight.keywords) 'keys': keywordIndices(words),
+      if (emoji != null) 'emoji': emoji,
+      if (speaker != null && speaker.isNotEmpty) 'speaker': speaker,
+      if (speaker != null && speakerColor[speaker] != null) 'speaker_color': speakerColor[speaker],
+      if (second != null) 'second': second,
+    };
   }
 
   // ---- Changes ----
