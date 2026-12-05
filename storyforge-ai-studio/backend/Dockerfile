@@ -14,6 +14,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY pyproject.toml ./
 COPY app ./app
+# Database migrations: the API runs `alembic upgrade head` at start (production has no source mount).
+COPY alembic.ini ./
+COPY migrations ./migrations
 # Optional dependency groups. The worker adds "ai" (faster-whisper); the API does not need it.
 ARG EXTRAS=dev
 RUN pip install --upgrade pip && pip install -e ".[${EXTRAS}]"
