@@ -1,0 +1,114 @@
+# The StoryForge server on one AWS Lightsail instance (deploy/aws/README.md). Used on top of the
+# base and production files:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f deploy/aws/docker-compose.aws.yml \
+#     --env-file .env.prod --profile dub --profile enhance up -d --build
+#
+# Adds Caddy (HTTPS from Let's Encrypt for SF_DOMAIN) in front of the API, runs every service in
+# production mode with the same database, secrets and per-user limits, and points dubbing and AI
+# sharpening at the GPU server (an EC2 instance that is switched on only when needed). The voice
+# model service itself (`gpu`) does not run here.
+x-aws-env: &aws-env
+  APP_ENV: production
+  DATABASE_URL: postgresql+psycopg://storyforge:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/storyforge
+  REDIS_URL: redis://redis:6379/0
+  LOCAL_STORAGE_ROOT: /app/media_data
+  MANIFEST_SCHEMA_PATH: /schema/EDIT_MANIFEST.schema.json
+  SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
+  STORAGE_SIGNING_SECRET: ${STORAGE_SIGNING_SECRET:?set STORAGE_SIGNING_SECRET}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  # AI: Sarvam hears the clips, Gemini edits and translates. No local models on this server.
+  TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-sarvam}
+  SARVAM_API_KEY: ${SARVAM_API_KEY:?set SARVAM_API_KEY}
+  EDIT_LLM_PROVIDER: ${EDIT_LLM_PROVIDER:-gemini}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:?set GEMINI_API_KEY}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+  LLM_PROVIDER: mock # the legacy Ollama story pass is not used
+  OLLAMA_BASE_URL: ""
+  # The GPU server (EC2, private address over VPC peering). Empty: dubbing and sharpening say
+  # "not set up" instead of failing later.
+  DUB_PROVIDER: gpu
+  DUB_GPU_URL: ${GPU_URL:-}
+  DUB_GPU_TOKEN: ${DUB_GPU_TOKEN:-}
+  ENHANCE_PROVIDER: ${ENHANCE_PROVIDER:-off}
+  ENHANCE_GPU_URL: ${GPU_URL:-}
+  ENHANCE_GPU_TOKEN: ${DUB_GPU_TOKEN:-}
+  # A stopped GPU server takes about two minutes to start; give jobs time to wait for it.
+  DUB_GPU_TIMEOUT_SECONDS: ${DUB_GPU_TIMEOUT_SECONDS:-600}
+  ENHANCE_GPU_TIMEOUT_SECONDS: ${ENHANCE_GPU_TIMEOUT_SECONDS:-1200}
+  # Per-user limits that keep the Sarvam, Gemini and GPU bills small.
+  MAX_VIDEO_DURATION_SECONDS: ${MAX_VIDEO_DURATION_SECONDS:-300}
+  MAX_CLIP_JOBS_PER_DAY: ${MAX_CLIP_JOBS_PER_DAY:-40}
+  MAX_ACTIVE_CLIP_JOBS: ${MAX_ACTIVE_CLIP_JOBS:-10}
+  MAX_PROJECT_AI_PER_DAY: ${MAX_PROJECT_AI_PER_DAY:-10}
+  MAX_DUBS_PER_DAY: ${MAX_DUBS_PER_DAY:-5}
+  MAX_VOICES_PER_USER: ${MAX_VOICES_PER_USER:-2}
+  MAX_ENHANCE_MINUTES_PER_DAY: ${MAX_ENHANCE_MINUTES_PER_DAY:-5}
+  MAX_ENHANCE_SECONDS: ${MAX_ENHANCE_SECONDS:-120}
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SF_DOMAIN: ${SF_DOMAIN:?set SF_DOMAIN}
+    volumes:
+      - ./deploy/aws/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+  api:
+    environment:
+      <<: *aws-env
+      SUPABASE_URL: ${SUPABASE_URL:?set SUPABASE_URL}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?set SUPABASE_PUBLISHABLE_KEY}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
+    volumes: !override
+      - media_data:/app/media_data
+      - ./EDIT_MANIFEST.schema.json:/schema/EDIT_MANIFEST.schema.json:ro
+    # Two processes fit the 2 GB server; Caddy is the only client, so its forwarded headers are trusted.
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips=*"]
+    extra_hosts: !reset []
+  worker:
+    environment: *aws-env
+    volumes: !override
+      - media_data:/app/media_data
+      - ./EDIT_MANIFEST.schema.json:/schema/EDIT_MANIFEST.schema.json:ro
+    extra_hosts: !reset []
+  clips-worker:
+    user: "10001:10001"
+    restart: unless-stopped
+    environment: *aws-env
+    volumes: !override
+      - media_data:/app/media_data
+      - ./EDIT_MANIFEST.schema.json:/schema/EDIT_MANIFEST.schema.json:ro
+    extra_hosts: !reset []
+  beat:
+    user: "10001:10001"
+    restart: unless-stopped
+    environment: *aws-env
+    volumes: !override
+      - media_data:/app/media_data
+      - ./EDIT_MANIFEST.schema.json:/schema/EDIT_MANIFEST.schema.json:ro
+    extra_hosts: !reset []
+  dub-worker:
+    environment: *aws-env
+    volumes: !override
+      - media_data:/app/media_data
+      - ./EDIT_MANIFEST.schema.json:/schema/EDIT_MANIFEST.schema.json:ro
+  # The voice and sharpening models run on the GPU server, never on this one.
+  gpu:
+    profiles: ["gpu-local"]
+  enhance-worker:
+    user: "10001:10001"
+    restart: unless-stopped
+    environment: *aws-env
+    volumes: !override
+      - media_data:/app/media_data
+      - ./EDIT_MANIFEST.schema.json:/schema/EDIT_MANIFEST.schema.json:ro
+volumes:
+  caddy_data:
+  caddy_config:
