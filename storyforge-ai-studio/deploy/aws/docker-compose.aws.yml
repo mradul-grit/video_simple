@@ -101,7 +101,7 @@ services:
       - ./EDIT_MANIFEST.schema.json:/schema/EDIT_MANIFEST.schema.json:ro
   # The voice and sharpening models run on the GPU server, never on this one.
   gpu:
-    profiles: ["gpu-local"]
+    profiles: !override ["gpu-local"]
   enhance-worker:
     user: "10001:10001"
     restart: unless-stopped
