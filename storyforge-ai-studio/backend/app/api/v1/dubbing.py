@@ -30,6 +30,12 @@ from app.db.models import ClipJob, ClipJobStatus, DubJob, VoiceProfile
 from app.services.quota import enforce
 from app.services.voices import CONSENT_LANGUAGES, consent_text
 
+
+def _minutes(seconds: int) -> str:
+    m = max(1, seconds // 60)
+    return f"{m} minute" if m == 1 else f"{m} minutes"
+
+
 router = APIRouter(tags=["dubbing"])
 
 MAX_RECORDING_BYTES = 8 * 1024 * 1024
@@ -264,7 +270,10 @@ def create_dub(body: DubCreate, current_user: CurrentUser, db: DbSession) -> Dub
             raise HTTPException(409, "Analyse every clip before dubbing.")
         total += clip.declared_duration_seconds
     if total > settings.max_video_duration_seconds:
-        raise HTTPException(413, "Dubbing works on videos up to 15 minutes.")
+        raise HTTPException(
+            413,
+            f"Dubbing works on videos up to {_minutes(settings.max_video_duration_seconds)}.",
+        )
     enforce(
         db,
         DubJob,
