@@ -144,7 +144,7 @@ def _fetch(query: str) -> list[dict[str, Any]]:
     try:
         r = httpx.get(
             OPENVERSE_URL,
-            params={"q": query, "license": "cc0,pdm", "mature": "false", "page_size": 30},
+            params={"q": query, "license": "cc0,pdm", "mature": "false", "page_size": PAGE_SIZE},
             headers={"User-Agent": "StoryForge/0.1"},
             timeout=10,
         )
@@ -159,6 +159,10 @@ def _fetch(query: str) -> list[dict[str, Any]]:
         raise ImageSearchUnavailable("Image search failed. Try again later.")
     results = r.json().get("results") or []
     return [_shape(i) for i in results if isinstance(i, dict) and _usable(i)]
+
+
+# Openverse allows at most 20 results per page without an API key.
+PAGE_SIZE = 20
 
 
 def search(query: str, limit: int = 3) -> list[dict[str, Any]]:
