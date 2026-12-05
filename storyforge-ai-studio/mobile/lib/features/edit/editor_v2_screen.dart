@@ -82,9 +82,7 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen>
       _stateAt = DateTime.now();
       if (s.playing && !_ticker.isActive) _ticker.start();
     });
-    _errorSub = _engine.previewErrors.listen((e) {
-      if (mounted) setState(() => _previewError = e);
-    });
+    _errorSub = _engine.previewErrors.listen(_onPreviewError);
     try {
       final plan = ref.read(editorProvider(widget.projectId)).plan;
       final id = await _createPreview(plan);
@@ -103,8 +101,28 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen>
     return _engine.createPreview(width: w ~/ 2 * 2, height: h ~/ 2 * 2);
   }
 
-  /// The export's shape changed (e.g. the first video of a "Video" project was replaced).
-  Future<void> _recreatePreview(RenderPlan plan) async {
+  /// Times the preview was rebuilt after a playback error (see [_onPreviewError]).
+  final List<DateTime> _recoveries = [];
+
+  /// The player stopped on an error (a decoder or GPU hiccup on some phones). Rebuild it and go
+  /// back to the same moment, at most 3 times a minute, so a fault that keeps coming back shows
+  /// its message instead of looping. The export does not use this player.
+  void _onPreviewError(String e) {
+    if (!mounted) return;
+    final now = DateTime.now();
+    _recoveries.removeWhere((t) => now.difference(t) > const Duration(minutes: 1));
+    final plan = ref.read(editorProvider(widget.projectId)).plan;
+    if (_recoveries.length >= 3 || plan == null || _recreating) {
+      setState(() => _previewError = e);
+      return;
+    }
+    _recoveries.add(now);
+    unawaited(_recreatePreview(plan, resumeMs: _state.positionMs));
+  }
+
+  /// A new player for [plan]: when the export's shape changed (e.g. the first video of a "Video"
+  /// project was replaced), or after a playback error, resuming at [resumeMs].
+  Future<void> _recreatePreview(RenderPlan plan, {int? resumeMs}) async {
     if (_recreating) return;
     _recreating = true;
     try {
@@ -113,8 +131,20 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen>
       final id = await _createPreview(plan);
       if (!mounted) return;
       _sentPlan = null;
-      setState(() => _texture = id);
-      _sendPlan(ref.read(editorProvider(widget.projectId)).plan, immediate: true);
+      setState(() {
+        _texture = id;
+        _previewError = null;
+      });
+      final current = ref.read(editorProvider(widget.projectId)).plan;
+      if (resumeMs != null && resumeMs > 0 && current != null) {
+        // The new player must have the plan before it can seek into it.
+        final json = jsonEncode(current.json);
+        _sentPlan = json;
+        await _engine.setPlan(json);
+        await _engine.seekTo(resumeMs);
+      } else {
+        _sendPlan(current, immediate: true);
+      }
     } catch (e) {
       if (mounted) setState(() => _previewError = '$e');
     } finally {
