@@ -132,12 +132,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   children: [
                     Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: Container(
-                        width: 56,
-                        height: 56,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(gradient: sfAccentGradient, borderRadius: BorderRadius.circular(16)),
-                        child: const Icon(Icons.auto_awesome_motion_rounded, color: SfColors.onAccent, size: 30),
+                      child: Image.asset(
+                        'assets/branding/logo.png',
+                        key: const Key('app-logo'),
+                        width: 64,
+                        height: 64,
+                        filterQuality: FilterQuality.medium,
+                        semanticLabel: 'StoryForge',
                       ),
                     ),
                     const SizedBox(height: SfSpace.lg),
