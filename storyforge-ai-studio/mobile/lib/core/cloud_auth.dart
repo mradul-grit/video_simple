@@ -48,6 +48,10 @@ abstract interface class CloudAuth {
   /// Emails [email] a sign-in link that opens this app.
   Future<void> sendLink(CloudAuthConfig config, String email);
 
+  /// Signs in with [email] and [password]; [create] makes the account first. The session then
+  /// arrives on [tokens], as with a link.
+  Future<void> signInWithPassword(CloudAuthConfig config, String email, String password, {bool create = false});
+
   /// The access token after each sign-in and refresh, and null after sign-out.
   Stream<String?> get tokens;
 
@@ -191,6 +195,38 @@ class SupabaseCloudAuth implements CloudAuth {
     // Saved only once the project answered, so a typo never replaces a working configuration.
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_prefsKey, jsonEncode(config.toJson()));
+  }
+
+  @override
+  Future<void> signInWithPassword(CloudAuthConfig config, String email, String password, {bool create = false}) async {
+    await _start(config);
+    final AuthResponse r;
+    try {
+      r =
+          create
+              ? await _auth!.signUp(email: email, password: password)
+              : await _auth!.signInWithPassword(email: email, password: password);
+    } on AuthException catch (e) {
+      throw CloudAuthException(_friendlyPassword(e, create: create));
+    }
+    if (r.session == null) {
+      // The project asks new accounts to confirm their email first.
+      throw const CloudAuthException('Open the confirmation email we sent, then sign in here.');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefsKey, jsonEncode(config.toJson()));
+  }
+
+  static String _friendlyPassword(AuthException e, {required bool create}) {
+    final m = e.message.toLowerCase();
+    if (e.statusCode == '429' || m.contains('rate limit')) return 'Too many tries. Wait a few minutes and try again.';
+    if (m.contains('already registered') || m.contains('already exists')) {
+      return 'There is already an account with this email. Sign in instead.';
+    }
+    if (m.contains('invalid login credentials')) return 'Wrong email or password.';
+    if (m.contains('password')) return 'Choose a longer password (at least 8 characters).';
+    if (m.contains('email not confirmed')) return 'Confirm your email first (check your inbox), then sign in.';
+    return create ? 'Could not create the account (${e.message}).' : 'Could not sign in (${e.message}).';
   }
 
   @override
