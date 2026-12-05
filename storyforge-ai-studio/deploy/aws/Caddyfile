@@ -1,0 +1,19 @@
+# HTTPS for the StoryForge API. SF_DOMAIN is the server's name, for example 13-233-10-20.sslip.io
+# (sslip.io turns the address into a name, so Let's Encrypt can issue a certificate for it).
+{$SF_DOMAIN} {
+	encode gzip
+	# Clip audio and videos for AI sharpening are uploaded here; the API checks the exact size.
+	request_body {
+		max_size 1100MB
+	}
+	reverse_proxy api:8000 {
+		transport http {
+			read_timeout 10m
+			write_timeout 10m
+		}
+	}
+	log {
+		output stdout
+		format console
+	}
+}

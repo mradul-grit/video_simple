@@ -54,6 +54,9 @@ services:
       COMFYUI_BASE_URL: http://host.docker.internal:8188
       # AI video sharpening (docs/ENHANCEMENT.md): gpu | demo | off.
       ENHANCE_PROVIDER: ${ENHANCE_PROVIDER:-gpu}
+      # Bilingual subtitles translate on the API (POST /subtitle-translations).
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

@@ -26,6 +26,12 @@ from app.db.base import rows_changed
 from app.db.models import CLIP_JOB_ACTIVE, ClipJob, ClipJobStatus
 from app.services.quota import enforce
 
+
+def _minutes(seconds: int) -> str:
+    m = max(1, seconds // 60)
+    return f"{m} minute" if m == 1 else f"{m} minutes"
+
+
 router = APIRouter(prefix="/analysis-jobs", tags=["clip analysis"])
 
 # 15 minutes of 96 kbps AAC is ~11 MB; leave room for other encoders.
@@ -116,7 +122,9 @@ def create_clip_job(body: ClipJobCreate, current_user: CurrentUser, db: DbSessio
     from app.storage.factory import get_storage
 
     if body.duration_seconds > settings.max_video_duration_seconds:
-        raise HTTPException(413, "Clips can be up to 15 minutes long.")
+        raise HTTPException(
+            413, f"Clips can be up to {_minutes(settings.max_video_duration_seconds)} long."
+        )
     enforce(
         db,
         ClipJob,

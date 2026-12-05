@@ -38,9 +38,8 @@ void main() {
     await pumpApp(tester, api: api, tokens: tokens);
 
     expect(find.text('Development sign-in'), findsOneWidget);
-    // Regression (seen on device): the logo badge stretched to the full column width.
-    final badge = find.ancestor(of: find.byIcon(Icons.auto_awesome_motion_rounded), matching: find.byType(Container));
-    expect(tester.getSize(badge.first), const Size(56, 56));
+    // Regression (seen on device): the logo stretched to the full column width.
+    expect(tester.getSize(find.byKey(const Key('app-logo'))), const Size(64, 64));
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a valid email'), findsOneWidget);
@@ -67,6 +66,8 @@ void main() {
       final api = FakeApi(info: fakeSystemInfo(env: 'production', cloud: fakeCloudConfig));
       await pumpApp(tester, api: api, tokens: MemoryTokenStore(), cloud: cloud);
       expect(find.text('Use a development test account'), findsNothing, reason: 'production server');
+      await tester.tap(find.text('Email me a sign-in link instead'));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('Email me a sign-in link'));
       await tester.pumpAndSettle();
@@ -101,7 +102,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(cloud.signOuts, 1);
       expect(api.token, isNull);
-      expect(find.text('Email me a sign-in link'), findsOneWidget);
+      expect(find.byKey(const Key('sign-in-submit')), findsOneWidget, reason: 'back at sign-in');
     });
 
     testWidgets('a saved session opens straight to Home and replaces a development token', (tester) async {
@@ -120,6 +121,8 @@ void main() {
         tokens: MemoryTokenStore(),
         cloud: cloud,
       ); // fmt: skip
+      await tester.tap(find.text('Email me a sign-in link instead'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('sign-in-email')), 'me@example.com');
       await tester.tap(find.text('Email me a sign-in link'));
       await tester.pumpAndSettle();
@@ -158,7 +161,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.accountDeletes, 1);
       expect(cloud.signOuts, 1);
-      expect(find.text('Email me a sign-in link'), findsOneWidget);
+      expect(find.byKey(const Key('sign-in-submit')), findsOneWidget);
     });
 
     testWidgets('development servers still offer the test account', (tester) async {
@@ -170,6 +173,67 @@ void main() {
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       expect(api.token, 'token-for-dev@example.com');
+    });
+  });
+
+  group('password sign-in', () {
+    Future<FakeCloudAuth> open(WidgetTester tester, FakeApi api) async {
+      final cloud = FakeCloudAuth();
+      await pumpApp(tester, api: api, tokens: MemoryTokenStore(), cloud: cloud);
+      return cloud;
+    }
+
+    testWidgets('is the default on a production server: create an account, sign out, sign back in', (tester) async {
+      final api = FakeApi(info: fakeSystemInfo(env: 'production', cloud: fakeCloudConfig));
+      final cloud = await open(tester, api);
+      expect(find.text('Use a development test account'), findsNothing);
+      expect(find.byKey(const Key('sign-in-password')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('sign-in-toggle-create')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('sign-in-email')), ' friend@example.com ');
+      await tester.enterText(find.byKey(const Key('sign-in-password')), 'short');
+      await tester.tap(find.byKey(const Key('sign-in-submit')));
+      await tester.pumpAndSettle();
+      expect(find.text('At least 8 characters'), findsOneWidget);
+      expect(cloud.passwords, isEmpty);
+
+      await tester.enterText(find.byKey(const Key('sign-in-password')), 'long enough');
+      await tester.tap(find.byKey(const Key('sign-in-submit')));
+      await tester.pumpAndSettle();
+      expect(cloud.passwords, {'friend@example.com': 'long enough'});
+      expect(find.text('Your videos'), findsOneWidget);
+      expect(api.token, 'pw-token-friend@example.com');
+
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Signed in as friend@example.com.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sign-out')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sign-out-confirm')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const Key('sign-in-email')), 'friend@example.com');
+      await tester.enterText(find.byKey(const Key('sign-in-password')), 'wrong password');
+      await tester.tap(find.byKey(const Key('sign-in-submit')));
+      await tester.pumpAndSettle();
+      expect(find.text('Wrong email or password.'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('sign-in-password')), 'long enough');
+      await tester.tap(find.byKey(const Key('sign-in-submit')));
+      await tester.pumpAndSettle();
+      expect(find.text('Your videos'), findsOneWidget);
+    });
+
+    testWidgets('shows why it failed and stays on the form', (tester) async {
+      final api = FakeApi(info: fakeSystemInfo(env: 'production', cloud: fakeCloudConfig));
+      final cloud = await open(tester, api);
+      cloud.passwordError = const CloudAuthException('Too many tries. Wait a few minutes and try again.');
+      await tester.enterText(find.byKey(const Key('sign-in-email')), 'me@example.com');
+      await tester.enterText(find.byKey(const Key('sign-in-password')), 'whatever1');
+      await tester.tap(find.byKey(const Key('sign-in-submit')));
+      await tester.pumpAndSettle();
+      expect(find.text('Too many tries. Wait a few minutes and try again.'), findsOneWidget);
+      expect(api.token, isNull);
     });
   });
 

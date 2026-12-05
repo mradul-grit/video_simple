@@ -11,8 +11,9 @@ import '../../core/providers.dart';
 import '../../shared/widgets.dart';
 import 'server_address_dialog.dart';
 
-/// Sign in with an emailed link (real accounts), or with a development test account when the
-/// server runs in development mode. The server refuses development tokens anywhere else.
+/// Sign in with an email and password or an emailed link (real accounts), or with a development
+/// test account when the server runs in development mode. The server refuses development tokens
+/// anywhere else.
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
 
@@ -25,7 +26,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   final _form = GlobalKey<FormState>();
   final _email = TextEditingController();
+  final _password = TextEditingController();
   bool _busy = false;
+
+  /// Signing in with an emailed link instead of a password.
+  bool _useLink = false;
+
+  /// Making a new account (password form).
+  bool _create = false;
+  bool _showPassword = false;
   String? _error;
 
   /// The address a link was sent to; the screen then shows "check your email".
@@ -40,6 +49,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   void dispose() {
     _countdown?.cancel();
     _email.dispose();
+    _password.dispose();
     super.dispose();
   }
 
@@ -80,6 +90,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     });
   }
 
+  Future<void> _signInPassword(CloudAuthConfig config) async {
+    if (!_form.currentState!.validate()) return;
+    await _run(
+      () => ref.read(sessionProvider.notifier).signInWithPassword(config, _address, _password.text, create: _create),
+    );
+  }
+
   Future<void> _signInDev() async {
     if (!_form.currentState!.validate()) return;
     await _run(() => ref.read(sessionProvider.notifier).signInDev(_address));
@@ -115,12 +132,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   children: [
                     Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: Container(
-                        width: 56,
-                        height: 56,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(gradient: sfAccentGradient, borderRadius: BorderRadius.circular(16)),
-                        child: const Icon(Icons.auto_awesome_motion_rounded, color: SfColors.onAccent, size: 30),
+                      child: Image.asset(
+                        'assets/branding/logo.png',
+                        key: const Key('app-logo'),
+                        width: 64,
+                        height: 64,
+                        filterQuality: FilterQuality.medium,
+                        semanticLabel: 'StoryForge',
                       ),
                     ),
                     const SizedBox(height: SfSpace.lg),
@@ -165,7 +183,86 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     }
     if (cloud == null || _useDev) return _devForm(context, canGoBack: cloud != null);
     if (_sentTo != null) return _checkEmail(context, cloud);
+    if (!_useLink) return _passwordForm(context, cloud, devAvailable: devAvailable);
     return _linkForm(context, cloud, devAvailable: devAvailable);
+  }
+
+  Widget _devButton() => TextButton(
+    onPressed:
+        () => setState(() {
+          _useDev = true;
+          _error = null;
+        }),
+    child: const Text('Use a development test account'),
+  );
+
+  List<Widget> _passwordForm(BuildContext context, CloudAuthConfig cloud, {required bool devAvailable}) {
+    final t = Theme.of(context).textTheme;
+    void submit() => _signInPassword(cloud);
+    return [
+      Text(_create ? 'Create your account' : 'Sign in', style: t.titleMedium),
+      const SizedBox(height: SfSpace.xs),
+      Text(
+        _create
+            ? 'Use your email and choose a password of at least 8 characters.'
+            : 'Sign in with your email and password.',
+        style: t.bodyMedium,
+      ),
+      const SizedBox(height: SfSpace.md),
+      _emailField(submit),
+      const SizedBox(height: SfSpace.sm),
+      TextFormField(
+        key: const Key('sign-in-password'),
+        controller: _password,
+        obscureText: !_showPassword,
+        autofillHints: [_create ? AutofillHints.newPassword : AutofillHints.password],
+        autocorrect: false,
+        enableSuggestions: false,
+        textInputAction: TextInputAction.go,
+        onFieldSubmitted: (_) => submit(),
+        decoration: InputDecoration(
+          labelText: 'Password',
+          suffixIcon: IconButton(
+            tooltip: _showPassword ? 'Hide password' : 'Show password',
+            icon: Icon(_showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+            onPressed: () => setState(() => _showPassword = !_showPassword),
+          ),
+        ),
+        validator: (v) {
+          final s = v ?? '';
+          if (s.isEmpty) return 'Enter your password';
+          if (_create && s.length < 8) return 'At least 8 characters';
+          return null;
+        },
+      ),
+      ..._errorText(context),
+      const SizedBox(height: SfSpace.lg),
+      PrimaryButton(
+        key: const Key('sign-in-submit'),
+        label: _create ? 'Create account' : 'Sign in',
+        onPressed: submit,
+        busy: _busy,
+      ),
+      const SizedBox(height: SfSpace.sm),
+      TextButton(
+        key: const Key('sign-in-toggle-create'),
+        onPressed:
+            () => setState(() {
+              _create = !_create;
+              _error = null;
+            }),
+        child: Text(_create ? 'I already have an account' : 'New here? Create an account'),
+      ),
+      TextButton(
+        onPressed:
+            () => setState(() {
+              _useLink = true;
+              _error = null;
+            }),
+        child: const Text('Email me a sign-in link instead'),
+      ),
+      if (devAvailable) _devButton(),
+    ];
   }
 
   Widget _emailField(VoidCallback onSubmit) => TextFormField(
@@ -205,17 +302,16 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       ..._errorText(context),
       const SizedBox(height: SfSpace.lg),
       PrimaryButton(label: 'Email me a sign-in link', onPressed: () => _sendLink(cloud), busy: _busy),
-      if (devAvailable) ...[
-        const SizedBox(height: SfSpace.sm),
-        TextButton(
-          onPressed:
-              () => setState(() {
-                _useDev = true;
-                _error = null;
-              }),
-          child: const Text('Use a development test account'),
-        ),
-      ],
+      const SizedBox(height: SfSpace.sm),
+      TextButton(
+        onPressed:
+            () => setState(() {
+              _useLink = false;
+              _error = null;
+            }),
+        child: const Text('Use a password instead'),
+      ),
+      if (devAvailable) _devButton(),
     ];
   }
 
@@ -279,7 +375,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                 _useDev = false;
                 _error = null;
               }),
-          child: const Text('Sign in with an email link instead'),
+          child: const Text('Sign in with your account instead'),
         ),
       ],
     ];

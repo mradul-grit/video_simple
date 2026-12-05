@@ -141,6 +141,10 @@ class SessionController extends AsyncNotifier<String?> {
   Future<void> sendSignInLink(CloudAuthConfig config, String email) =>
       ref.read(cloudAuthProvider).sendLink(config, email);
 
+  /// Signs in (or, with [create], signs up) with a password; the session arrives on the token stream.
+  Future<void> signInWithPassword(CloudAuthConfig config, String email, String password, {bool create = false}) =>
+      ref.read(cloudAuthProvider).signInWithPassword(config, email, password, create: create);
+
   Future<void> signInDev(String email) async {
     final token = await ref.read(apiProvider).devLogin(email);
     await ref.read(tokenStoreProvider).write(token);

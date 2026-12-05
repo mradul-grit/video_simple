@@ -63,6 +63,10 @@ class FakeCloudAuth implements CloudAuth {
   CloudAuthException? sendError;
   int signOuts = 0;
 
+  /// Accounts made with a password: email -> password.
+  final passwords = <String, String>{};
+  CloudAuthException? passwordError;
+
   void openLink(String accessToken) {
     token = accessToken;
     email = sentLinks.last;
@@ -82,6 +86,20 @@ class FakeCloudAuth implements CloudAuth {
   Future<void> sendLink(CloudAuthConfig config, String email) async {
     if (sendError != null) throw sendError!;
     sentLinks.add(email);
+  }
+
+  @override
+  Future<void> signInWithPassword(CloudAuthConfig config, String email, String password, {bool create = false}) async {
+    if (passwordError != null) throw passwordError!;
+    if (create) {
+      if (passwords.containsKey(email)) throw const CloudAuthException('There is already an account with this email.');
+      passwords[email] = password;
+    } else if (passwords[email] != password) {
+      throw const CloudAuthException('Wrong email or password.');
+    }
+    token = 'pw-token-$email';
+    this.email = email;
+    _tokens.add(token);
   }
 
   @override
