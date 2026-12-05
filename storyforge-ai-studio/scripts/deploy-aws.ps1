@@ -59,6 +59,8 @@ $prod = [ordered]@{
     DUB_GPU_TOKEN            = $server['DUB_GPU_TOKEN']
     GPU_URL                  = $(if ($GpuIp) { "http://${GpuIp}:8100" } else { '' })
     ENHANCE_PROVIDER         = $(if ($GpuIp) { 'gpu' } else { 'off' })
+    # The base file defaults to a Windows folder for local models; none are used on this server.
+    STORYFORGE_MODELS_DIR    = '/srv/storyforge/models'
 }
 $tmp = Join-Path $env:TEMP 'storyforge.env'
 [IO.File]::WriteAllText($tmp, (($prod.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join "`n") + "`n")
