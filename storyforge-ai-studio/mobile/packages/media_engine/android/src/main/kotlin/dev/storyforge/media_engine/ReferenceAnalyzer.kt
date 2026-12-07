@@ -75,9 +75,20 @@ internal object ReferenceAnalyzer {
                 onProgress("Finding the cuts", it)
             }
             val shots = shotDetector.result(durationS)
+            // Transitions: classified from the same samples, plus a short dense look around each
+            // boundary. Skipped when there are too few boundaries to tell (Req 2.14).
+            val transitions = if (shots.tooFewBoundaries) {
+                emptyList()
+            } else {
+                TransitionDetector.run(
+                    mmr, shots.boundaries, shotDetector.samples, durationS,
+                    shown.first, shown.second,
+                ) { onProgress("Checking the transitions", it) }
+            }
             val notMatched = buildList {
                 if (shots.hasCameraMove) add("camera_move")
                 if (shots.hasSplitScreen) add("split_screen")
+                addAll(TransitionDetector.notMatchedKinds(transitions))
             }
 
             return StyleMeasurement(
@@ -100,7 +111,7 @@ internal object ReferenceAnalyzer {
                 noSpeechFound = true,
                 noAudioTrack = !hasAudio,
                 tooFewShotBoundaries = shots.tooFewBoundaries,
-                transitions = emptyList(),
+                transitions = transitions,
             )
         } finally {
             mmr.release()

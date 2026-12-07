@@ -71,6 +71,28 @@ internal object FrameSampler {
         }
     }
 
+    /**
+     * Hands the frames at the given [timesS] to [consumer] (a short, targeted re-sample, for
+     * example the moments around a Shot_Boundary). Same cancellation and recycling rules as [run].
+     */
+    suspend fun runAt(
+        mmr: MediaMetadataRetriever,
+        timesS: List<Double>,
+        width: Int,
+        height: Int,
+        consumer: FrameConsumer,
+    ) {
+        for (timeS in timesS) {
+            coroutineContext.ensureActive()
+            val bmp = frameAt(mmr, (timeS * 1_000_000).toLong(), width, height) ?: continue
+            try {
+                consumer.onFrame(timeS, bmp)
+            } finally {
+                bmp.recycle()
+            }
+        }
+    }
+
     private fun frameAt(mmr: MediaMetadataRetriever, timeUs: Long, width: Int, height: Int): Bitmap? = try {
         if (Build.VERSION.SDK_INT >= 27) {
             mmr.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, width, height)

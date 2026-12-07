@@ -80,4 +80,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // Face position for framing, zoom and light. Bundled model: works offline, ~7 MB.
     implementation("com.google.mlkit:face-detection:16.1.7")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.2")
 }
