@@ -63,6 +63,13 @@
           "fps": {"type": "number", "exclusiveMinimum": 0},
           "has_audio": {"type": "boolean"},
           "is_hdr": {"type": "boolean"},
+          "is_image": {"type": "boolean"},
+          "video": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["uri", "offset_s", "duration_s"],
+            "properties": {"uri": {"type": "string"}, "offset_s": {"$ref": "#/$defs/seconds"}, "duration_s": {"$ref": "#/$defs/seconds"}}
+          },
           "stats": {
             "type": "object",
             "additionalProperties": false,
@@ -104,6 +111,7 @@
       "properties": {
         "mode": {"enum": ["off", "clean", "studio"]},
         "fade_ms": {"type": "integer", "minimum": 0, "maximum": 200},
+        "volume": {"type": "number", "minimum": 0},
         "sources": {
           "type": "object",
           "description": "Per clip id: its own audio, or a cleaned file aligned with the clip.",
@@ -123,7 +131,8 @@
       "properties": {
         "subtitles": {"type": "array", "items": {"$ref": "#/$defs/overlayItem"}},
         "captions": {"type": "array", "items": {"$ref": "#/$defs/overlayItem"}},
-        "images": {"type": "array", "items": {"$ref": "#/$defs/overlayItem"}}
+        "images": {"type": "array", "items": {"$ref": "#/$defs/overlayItem"}},
+        "videos": {"type": "array", "items": {"$ref": "#/$defs/overlayItem"}}
       }
     },
     "music": {
@@ -149,6 +158,44 @@
       "properties": {
         "preset": {"enum": ["auto", "ring", "soft_left", "soft_right"]},
         "strength": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
+    "enhance": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["level"],
+      "properties": {"level": {"type": "string"}}
+    },
+    "subtitle_look": {
+      "type": ["object", "null"],
+      "description": "How subtitles are drawn (SubtitleLook.toJson). Optional; older plans pick the look by style name only."
+    },
+    "colour_adjust": {
+      "type": "object",
+      "description": "Optional warmth/contrast/saturation change applied to every clip. Omitted when there is no adjustment.",
+      "additionalProperties": false,
+      "required": ["warmth", "contrast", "saturation"],
+      "properties": {
+        "warmth": {"type": "number"},
+        "contrast": {"type": "number"},
+        "saturation": {"type": "number"}
+      }
+    },
+    "transitions": {
+      "type": "array",
+      "description": "Optional. One entry per segment join that has a transition, in playing order. Omitted when there are none (every join is a hard cut).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["boundary_id", "out_segment", "in_segment", "kind", "time_s", "duration_s"],
+        "properties": {
+          "boundary_id": {"type": "string"},
+          "out_segment": {"type": "string"},
+          "in_segment": {"type": "string"},
+          "kind": {"enum": ["cross_dissolve", "fade_colour", "zoom", "slide_push", "flash"]},
+          "time_s": {"$ref": "#/$defs/seconds"},
+          "duration_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.6}
+        }
       }
     }
   }

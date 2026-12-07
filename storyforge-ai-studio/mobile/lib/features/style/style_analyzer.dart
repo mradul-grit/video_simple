@@ -613,14 +613,8 @@ List<NotMatchedItem> _notMatched(StyleMeasurement m, SubtitleLookStyle subtitle,
       ),
     );
   }
-  if (hasPicture && (m.hasSubtitles && !subtitle.status.isNotMeasured || m.hasHeadline)) {
-    items.add(
-      const NotMatchedItem(
-        kind: kNotMatchedFont,
-        reason: "StoryForge uses its nearest bundled font family, not the reference's exact font.",
-      ),
-    );
-  }
+  // The font item is not added here: only the subtitle matcher knows the chosen preset's font, and
+  // Requirement 6.18 adds the item only when the reference's font clearly differs from it.
   if (reported.contains('moving_footage')) {
     items.add(
       const NotMatchedItem(
