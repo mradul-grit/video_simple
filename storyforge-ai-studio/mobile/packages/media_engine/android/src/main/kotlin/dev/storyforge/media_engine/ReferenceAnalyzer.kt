@@ -13,8 +13,7 @@ import kotlin.coroutines.coroutineContext
 
 /**
  * Measures a reference video on the phone. It probes the file (length and shape) and finds the
- * shots and framing in one frame-sampling pass; the measurers for faces, sound, text, pictures
- * and look are added in later tasks and fill the remaining fields. Nothing about the video (name, Uri, pictures, text) is logged.
+ * shots, faces, text and colour in one frame-sampling pass, then pictures and look from those numbers. Nothing about the video (name, Uri, pictures, text) is logged.
  */
 internal object ReferenceAnalyzer {
     suspend fun run(
@@ -72,10 +71,12 @@ internal object ReferenceAnalyzer {
             val shotDetector = ShotDetector()
             val faceMeter = FaceMeter(FrameSampler.sampleCount(durationS))
             val textDetector = TextRegionDetector(FrameSampler.sampleCount(durationS), FrameSampler.stepFor(durationS))
+            // Look_Measures ride the same pass; an HDR source is converted to SDR first (HdrToSdr).
+            val lookMeter = LookMeter(HdrToSdr.lutFor(HdrToSdr.hdrTransferOf(mmr)))
             val (sampleW, sampleH) = FrameSampler.sampleSize(shown.first, shown.second)
             val text: TextResult
             try {
-                FrameSampler.run(mmr, durationS, sampleW, sampleH, listOf(shotDetector, faceMeter, textDetector)) {
+                FrameSampler.run(mmr, durationS, sampleW, sampleH, listOf(shotDetector, faceMeter, textDetector, lookMeter)) {
                     onProgress("Finding the cuts, faces and text", it)
                 }
                 // A few targeted high-resolution frames for the subtitle colours (bounded).
@@ -88,6 +89,14 @@ internal object ReferenceAnalyzer {
             }
             val shots = shotDetector.result(durationS)
             val faces = faceMeter.result(shots.boundaries)
+            // Speaker_Shots, pictures and look: from the numbers above, no further decoding.
+            val sampleCount = FrameSampler.sampleCount(durationS)
+            val shotList = PictureMeter.shots(
+                shots.boundaries, shotDetector.samples.map { it.timeS }, durationS, faceMeter.observations,
+                FaceMeter.strideFor(sampleCount) * FrameSampler.stepFor(durationS),
+            )
+            val pictures = PictureMeter.pictures(shotList, shotDetector.samples, durationS)
+            val look = LookMeter.aggregate(lookMeter.samples, PictureMeter.lookIndices(shotList, lookMeter.samples.size))
             // Transitions: classified from the same samples, plus a short dense look around each
             // boundary. Skipped when there are too few boundaries to tell (Req 2.14).
             val transitions = if (shots.tooFewBoundaries) {
@@ -110,6 +119,7 @@ internal object ReferenceAnalyzer {
                 addAll(TransitionDetector.notMatchedKinds(transitions))
                 if (audio.hasSoundEffects) add("sound_effect")
                 if (text.hasAnimatedText) add("animated_text")
+                if (pictures.hasMovingFootage) add("moving_footage")
             }
 
             return StyleMeasurement(
@@ -145,16 +155,18 @@ internal object ReferenceAnalyzer {
                 hasHeadline = text.hasHeadline,
                 headlineDurationS = text.headlineDurationS,
                 hasKeyPointText = text.hasKeyPointText,
-                pictureRatePerMin = 0.0,
+                pictureRatePerMin = pictures.ratePerMin,
+                medianPictureOnScreenS = pictures.medianOnScreenS,
+                pictureLayout = pictures.layout,
                 medianKeptPauseS = audio.medianKeptPauseS,
                 hasMusic = audio.hasMusic,
                 musicLevelDb = audio.musicLevelDb,
                 musicDuckClass = audio.duckClass,
                 musicDuckDepthDb = audio.duckDepthDb,
-                brightness = 0.0,
-                contrast = 0.0,
-                saturation = 0.0,
-                warmth = 0.0,
+                brightness = look?.brightness ?: 0.0,
+                contrast = look?.contrast ?: 0.0,
+                saturation = look?.saturation ?: 0.0,
+                warmth = look?.warmth ?: 0.0,
                 notMatchedKinds = notMatched,
                 noFaceFound = !faces.found,
                 noSpeechFound = !audio.hasSpeech,

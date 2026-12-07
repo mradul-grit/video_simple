@@ -268,7 +268,7 @@ class StyleMeasurement {
   double saturation;
   double warmth;
 
-  /// transition | animated_text | camera_move | split_screen | sound_effect
+  /// transition | animated_text | camera_move | split_screen | sound_effect | moving_footage
   List<String> notMatchedKinds;
 
   bool noFaceFound;

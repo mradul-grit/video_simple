@@ -608,7 +608,7 @@ data class StyleMeasurement (
   val contrast: Double,
   val saturation: Double,
   val warmth: Double,
-  /** transition | animated_text | camera_move | split_screen | sound_effect */
+  /** transition | animated_text | camera_move | split_screen | sound_effect | moving_footage */
   val notMatchedKinds: List<String>,
   val noFaceFound: Boolean,
   val noSpeechFound: Boolean,
