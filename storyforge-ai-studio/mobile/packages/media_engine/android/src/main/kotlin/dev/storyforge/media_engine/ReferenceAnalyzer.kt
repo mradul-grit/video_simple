@@ -70,11 +70,17 @@ internal object ReferenceAnalyzer {
 
             // One decode pass; later measurers join the consumer list instead of decoding again.
             val shotDetector = ShotDetector()
+            val faceMeter = FaceMeter(FrameSampler.sampleCount(durationS))
             val (sampleW, sampleH) = FrameSampler.sampleSize(shown.first, shown.second)
-            FrameSampler.run(mmr, durationS, sampleW, sampleH, listOf(shotDetector)) {
-                onProgress("Finding the cuts", it)
+            try {
+                FrameSampler.run(mmr, durationS, sampleW, sampleH, listOf(shotDetector, faceMeter)) {
+                    onProgress("Finding the cuts and faces", it)
+                }
+            } finally {
+                faceMeter.close()
             }
             val shots = shotDetector.result(durationS)
+            val faces = faceMeter.result(shots.boundaries)
             // Transitions: classified from the same samples, plus a short dense look around each
             // boundary. Skipped when there are too few boundaries to tell (Req 2.14).
             val transitions = if (shots.tooFewBoundaries) {
@@ -97,6 +103,10 @@ internal object ReferenceAnalyzer {
                 shotCount = shots.shotCount.toLong(),
                 avgShotLengthS = shots.avgShotLengthS,
                 framingClass = shots.framingClass,
+                punchInRate = faces.punchInRate,
+                punchInStrength = faces.punchInStrength,
+                faceX = faces.faceX,
+                faceY = faces.faceY,
                 hasSubtitles = false,
                 hasHeadline = false,
                 hasKeyPointText = false,
@@ -107,7 +117,7 @@ internal object ReferenceAnalyzer {
                 saturation = 0.0,
                 warmth = 0.0,
                 notMatchedKinds = notMatched,
-                noFaceFound = true,
+                noFaceFound = !faces.found,
                 noSpeechFound = true,
                 noAudioTrack = !hasAudio,
                 tooFewShotBoundaries = shots.tooFewBoundaries,

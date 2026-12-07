@@ -30,6 +30,10 @@ internal object FrameSampler {
     /** Long side of the sampled frames, in pixels. */
     const val LONG_SIDE = 320
 
+    /** How many frames [run] will hand out for a video of [durationS]. */
+    fun sampleCount(durationS: Double): Int =
+        if (durationS <= 0.0) 0 else max(1, (durationS / stepFor(durationS)).toInt())
+
     /** Seconds between samples for a video of [durationS]. */
     fun stepFor(durationS: Double): Double =
         max(STEP_S, durationS / MAX_SAMPLES)
