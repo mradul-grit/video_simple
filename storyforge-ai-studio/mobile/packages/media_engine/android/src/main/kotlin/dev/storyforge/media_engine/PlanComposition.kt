@@ -96,6 +96,9 @@ internal object PlanComposition {
         plan.videos.forEach { v -> videoSoundSequence(v)?.let { sequences += it } }
         val builder = Composition.Builder(sequences)
         val overlays = mutableListOf<TextureOverlay>()
+        // Transitions sit right over the edit's own picture (preview and export draw the same code).
+        // A plan without transitions gets no overlay at all, so it renders and performs as before.
+        if (plan.segments.any { it.transitionOut != null }) overlays += TransitionOverlay(context, plan)
         // Pictures first, so subtitles and captions stay readable on top of them. Like subtitles,
         // the live preview leaves them to the app, which draws them so they can be dragged and pinched.
         if (forExport && plan.images.isNotEmpty()) overlays += ImageOverlay(plan.width, plan.height, plan.images)
