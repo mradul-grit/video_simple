@@ -57,11 +57,35 @@ class CrashReporter {
   @visibleForTesting
   static String scrubForTest(String s) => _scrub(s);
 
-  /// Removes file paths, signed-URL tokens and bearer tokens from a message.
-  static String _scrub(String s) => s
-      .replaceAll(RegExp(r'(token|expires|key)=[^&\s"]+'), r'$1=…')
-      .replaceAll(RegExp(r'Bearer\s+[A-Za-z0-9._-]+'), 'Bearer …')
-      .replaceAll(RegExp(r'(/data/user/\d+/[^\s"]+|content://[^\s"]+)'), '<path>');
+  static final _sensitive = <String>{};
+
+  /// Texts that must never reach the crash log or a problem report, such as a reference video's
+  /// Uri and file name. Call [clearSensitive] when the work that needed them ends.
+  static void addSensitive(Iterable<String> texts) {
+    for (final t in texts) {
+      // Very short texts would blank out unrelated words.
+      if (t.length >= 3) _sensitive.add(t);
+    }
+  }
+
+  static void clearSensitive() => _sensitive.clear();
+
+  /// Removes file paths, signed-URL tokens, bearer tokens and registered sensitive texts.
+  static String _scrub(String s) {
+    var out = s;
+    // Longest first, so a whole Uri goes before the name inside it.
+    final hidden = _sensitive.toList()..sort((a, b) => b.length.compareTo(a.length));
+    for (final t in hidden) {
+      out = out.replaceAll(t, '<ref>');
+    }
+    return out
+        .replaceAll(RegExp(r'(token|expires|key)=[^&\s"]+'), r'$1=…')
+        .replaceAll(RegExp(r'Bearer\s+[A-Za-z0-9._-]+'), 'Bearer …')
+        .replaceAll(
+          RegExp(r'(/data/user/\d+/[^\s"]+|(content|file)://[^\s"]+|/(storage|sdcard|mnt)/[^\s"]+)'),
+          '<path>',
+        );
+  }
 
   Future<File> _log() async => _file ??= File('${(await getApplicationSupportDirectory()).path}/crash.log');
 

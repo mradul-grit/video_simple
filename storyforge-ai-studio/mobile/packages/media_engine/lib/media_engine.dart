@@ -8,6 +8,7 @@ import 'src/messages.g.dart';
 
 export 'src/messages.g.dart'
     show
+        BatteryState,
         ClipInfo,
         DeviceProfile,
         FaceInfo,
@@ -46,6 +47,9 @@ class MediaEngine {
 
   /// RAM, encoder limits (2K/4K) and network of this phone.
   Future<DeviceProfile> deviceProfile() => _api.deviceProfile();
+
+  /// Battery charge (0 to 100, or -1 if unknown) and whether the phone is charging.
+  Future<BatteryState> batteryState() => _api.batteryState();
 
   /// Lossless, sound-free copy of the video track between [startMs] and [endMs] (starts on the key frame before).
   Future<VideoCutResult> cutVideoTrack(

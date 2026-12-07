@@ -3,12 +3,21 @@ package dev.storyforge.media_engine
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -23,25 +32,89 @@ internal object ReferenceAnalyzer {
         tasks: TaskRegistry,
         onProgress: (stage: String, progress: Double) -> Unit,
     ): StyleMeasurement = coroutineScope {
+        // Progress is repeated at least once a second, with the stage name.
+        val pacer = ProgressPacer({ SystemClock.elapsedRealtime() }, onProgress)
+        val tooWarm = AtomicBoolean(false)
         // The registry is touched on the calling (main) thread only; the work runs on IO.
-        val work = async(Dispatchers.IO) { measure(context, uri, onProgress) }
+        val work = async(Dispatchers.IO) { measure(context, uri, pacer::report) }
         tasks.put(taskId) { work.cancel() }
+        // Every 2 s: stop at a severe heat level. Every second: repeat the last progress.
+        val watchdog = launch(Dispatchers.Default) {
+            var lastThermalMs = Long.MIN_VALUE / 2
+            while (isActive) {
+                val now = SystemClock.elapsedRealtime()
+                pacer.tick()
+                if (now - lastThermalMs >= ThermalPolicy.POLL_INTERVAL_MS) {
+                    lastThermalMs = now
+                    if (ThermalPolicy.isTooWarm(DeviceInfo.thermalStatus(context))) {
+                        tooWarm.set(true)
+                        work.cancel()
+                        break
+                    }
+                }
+                delay(WATCHDOG_STEP_MS)
+            }
+        }
         try {
             work.await()
         } catch (e: CancellationException) {
+            if (tooWarm.get()) {
+                throw FlutterError("REF_TOO_WARM", "The phone is too warm. Let it cool down, then try again.", null)
+            }
             // A cancel() call stops only the work, not the caller: report it like the other tasks.
             if (work.isCancelled && coroutineContext[Job]?.isActive != false) {
                 throw FlutterError("CANCELLED", "Cancelled.", null)
             }
             throw e
         } finally {
+            watchdog.cancel()
+            // The work deletes its temporary files in its own finally; wait for that so they are
+            // gone before the outcome is reported (also when the caller itself was cancelled).
+            withContext(NonCancellable) { work.join() }
             tasks.remove(taskId)
         }
     }
 
+    /** How often the watchdog wakes up (it acts on 1 s and 2 s deadlines). */
+    private const val WATCHDOG_STEP_MS = 250L
+
+    private const val TAG = "ReferenceAnalyzer"
+
     private suspend fun measure(
         context: Context,
         uri: Uri,
+        onProgress: (stage: String, progress: Double) -> Unit,
+    ): StyleMeasurement {
+        val temp = TempBudget.create(context, UUID.randomUUID().toString())
+        try {
+            return measureWith(context, uri, temp, onProgress)
+        } catch (e: OutOfMemoryError) {
+            throw FlutterError("REF_OUT_OF_MEMORY", "The phone ran out of memory. Close other apps and try again.", null)
+        } catch (e: FlutterError) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Never let the Uri or name reach a crash report through an exception message or stack.
+            runCatching { Log.w(TAG, "analysis failed: ${ReferenceLog.describe(e, uri.toString())}") }
+            throw FlutterError("REF_FAILED", "This video can't be analysed.", null)
+        } finally {
+            temp.deleteAll()
+        }
+    }
+
+    /** Cancel point between stages: stops on cancel, and when temporary files pass the 50 MB cap. */
+    private suspend fun checkpoint(temp: TempBudget) {
+        coroutineContext.ensureActive()
+        if (temp.overLimit()) {
+            throw FlutterError("REF_TEMP_LIMIT", "The analysis needs more temporary space than allowed.", null)
+        }
+    }
+
+    private suspend fun measureWith(
+        context: Context,
+        uri: Uri,
+        temp: TempBudget,
         onProgress: (stage: String, progress: Double) -> Unit,
     ): StyleMeasurement {
         val mmr = MediaMetadataRetriever()
@@ -55,7 +128,7 @@ internal object ReferenceAnalyzer {
             if (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != "yes") {
                 throw FlutterError("REF_NO_VIDEO_TRACK", "This file has no picture.", null)
             }
-            coroutineContext.ensureActive()
+            checkpoint(temp)
             val durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             val width = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
             val height = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
@@ -87,6 +160,7 @@ internal object ReferenceAnalyzer {
                 faceMeter.close()
                 textDetector.close()
             }
+            checkpoint(temp)
             val shots = shotDetector.result(durationS)
             val faces = faceMeter.result(shots.boundaries)
             // Speaker_Shots, pictures and look: from the numbers above, no further decoding.
@@ -107,12 +181,14 @@ internal object ReferenceAnalyzer {
                     shown.first, shown.second,
                 ) { onProgress("Checking the transitions", it) }
             }
+            checkpoint(temp)
             // Sound: decoded to a loudness envelope on the phone, nothing written anywhere.
             val audio = if (hasAudio) {
                 AudioStyleMeter.run(context, uri, shots.boundaries.map { it.timeS }) { onProgress("Listening to the sound", it) }
             } else {
                 AudioStyle.NONE
             }
+            checkpoint(temp)
             val notMatched = buildList {
                 if (shots.hasCameraMove) add("camera_move")
                 if (shots.hasSplitScreen) add("split_screen")

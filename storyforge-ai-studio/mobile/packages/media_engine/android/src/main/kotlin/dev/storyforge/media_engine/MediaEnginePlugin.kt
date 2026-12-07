@@ -95,6 +95,8 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
 
     override fun deviceProfile(): DeviceProfile = DeviceInfo.profile(context)
 
+    override fun batteryState(): BatteryState = DeviceInfo.batteryState(context)
+
     override suspend fun cutVideoTrack(uri: String, startMs: Long, endMs: Long, outPath: String): VideoCutResult =
         VideoCut.run(context, Uris.parse(uri), startMs, endMs, outPath)
 

@@ -70,6 +70,14 @@ class DeviceProfile {
   String network;
 }
 
+/// The phone's battery right now (see [MediaEngineHostApi.batteryState]).
+class BatteryState {
+  BatteryState({required this.percent, required this.charging});
+  /// 0 to 100, or -1 when the phone does not say.
+  int percent;
+  bool charging;
+}
+
 /// A lossless copy of a clip's video track (see [MediaEngineHostApi.cutVideoTrack]).
 class VideoCutResult {
   VideoCutResult({
@@ -312,6 +320,9 @@ abstract class MediaEngineHostApi {
   int freeBytes(String path);
   /// RAM, encoder limits and network of this phone.
   DeviceProfile deviceProfile();
+  /// Battery charge and whether the phone is charging (for the low-battery warning before a
+  /// reference analysis).
+  BatteryState batteryState();
   /// Copies the video track of [uri] between [startMs] and [endMs] to an MP4 at [outPath] without
   /// re-encoding and without sound (for cloud enhancement: the sound never leaves the phone).
   @async
@@ -330,7 +341,8 @@ abstract class MediaEngineHostApi {
 
   /// Measures a reference video on the phone. Progress arrives through
   /// [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it. Throws
-  /// FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK or REF_OUT_OF_MEMORY.
+  /// FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK, REF_OUT_OF_MEMORY, REF_TOO_WARM (the phone
+  /// reached a severe heat level) or CANCELLED.
   @async
   StyleMeasurement analyzeReference(String uri, String taskId);
 

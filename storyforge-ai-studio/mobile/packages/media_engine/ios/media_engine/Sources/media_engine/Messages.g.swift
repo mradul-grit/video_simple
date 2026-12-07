@@ -354,6 +354,49 @@ struct DeviceProfile: Hashable, CustomStringConvertible {
   }
 }
 
+/// The phone's battery right now (see [MediaEngineHostApi.batteryState]).
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct BatteryState: Hashable, CustomStringConvertible {
+  /// 0 to 100, or -1 when the phone does not say.
+  var percent: Int64
+  var charging: Bool
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> BatteryState? {
+    let percent = pigeonVar_list[0] as! Int64
+    let charging = pigeonVar_list[1] as! Bool
+
+    return BatteryState(
+      percent: percent,
+      charging: charging
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      percent,
+      charging,
+    ]
+  }
+  static func == (lhs: BatteryState, rhs: BatteryState) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MessagesPigeonInternal.deepEquals(lhs.percent, rhs.percent) && MessagesPigeonInternal.deepEquals(lhs.charging, rhs.charging)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("BatteryState")
+    MessagesPigeonInternal.deepHash(value: percent, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: charging, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "BatteryState(percent: \(String(describing: percent)), charging: \(String(describing: charging)))"
+  }
+}
+
 /// A lossless copy of a clip's video track (see [MediaEngineHostApi.cutVideoTrack]).
 ///
 /// Generated class from Pigeon that represents data sent in messages.
@@ -601,7 +644,7 @@ struct StyleMeasurement: Hashable, CustomStringConvertible {
   var contrast: Double
   var saturation: Double
   var warmth: Double
-  /// transition | animated_text | camera_move | split_screen | sound_effect
+  /// transition | animated_text | camera_move | split_screen | sound_effect | moving_footage
   var notMatchedKinds: [String]
   var noFaceFound: Bool
   var noSpeechFound: Bool
@@ -846,12 +889,14 @@ private class MessagesPigeonCodecReader: FlutterStandardReader {
     case 130:
       return DeviceProfile.fromList(self.readValue() as! [Any?])
     case 131:
-      return VideoCutResult.fromList(self.readValue() as! [Any?])
+      return BatteryState.fromList(self.readValue() as! [Any?])
     case 132:
-      return FaceInfo.fromList(self.readValue() as! [Any?])
+      return VideoCutResult.fromList(self.readValue() as! [Any?])
     case 133:
-      return TransitionMeasurement.fromList(self.readValue() as! [Any?])
+      return FaceInfo.fromList(self.readValue() as! [Any?])
     case 134:
+      return TransitionMeasurement.fromList(self.readValue() as! [Any?])
+    case 135:
       return StyleMeasurement.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -867,17 +912,20 @@ private class MessagesPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? DeviceProfile {
       super.writeByte(130)
       super.writeValue(value.toList())
-    } else if let value = value as? VideoCutResult {
+    } else if let value = value as? BatteryState {
       super.writeByte(131)
       super.writeValue(value.toList())
-    } else if let value = value as? FaceInfo {
+    } else if let value = value as? VideoCutResult {
       super.writeByte(132)
       super.writeValue(value.toList())
-    } else if let value = value as? TransitionMeasurement {
+    } else if let value = value as? FaceInfo {
       super.writeByte(133)
       super.writeValue(value.toList())
-    } else if let value = value as? StyleMeasurement {
+    } else if let value = value as? TransitionMeasurement {
       super.writeByte(134)
+      super.writeValue(value.toList())
+    } else if let value = value as? StyleMeasurement {
+      super.writeByte(135)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -921,6 +969,9 @@ protocol MediaEngineHostApi {
   func freeBytes(path: String) throws -> Int64
   /// RAM, encoder limits and network of this phone.
   func deviceProfile() throws -> DeviceProfile
+  /// Battery charge and whether the phone is charging (for the low-battery warning before a
+  /// reference analysis).
+  func batteryState() throws -> BatteryState
   /// Copies the video track of [uri] between [startMs] and [endMs] to an MP4 at [outPath] without
   /// re-encoding and without sound (for cloud enhancement: the sound never leaves the phone).
   func cutVideoTrack(uri: String, startMs: Int64, endMs: Int64, outPath: String) async throws -> VideoCutResult
@@ -933,7 +984,8 @@ protocol MediaEngineHostApi {
   func detectFace(uri: String, samples: Int64) async throws -> FaceInfo
   /// Measures a reference video on the phone. Progress arrives through
   /// [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it. Throws
-  /// FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK or REF_OUT_OF_MEMORY.
+  /// FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK, REF_OUT_OF_MEMORY, REF_TOO_WARM (the phone
+  /// reached a severe heat level) or CANCELLED.
   func analyzeReference(uri: String, taskId: String) async throws -> StyleMeasurement
   /// Creates the preview and returns the texture id for `Texture(textureId: ...)`.
   /// [width] x [height] is the render size of the preview (smaller than the export).
@@ -1096,6 +1148,21 @@ class MediaEngineHostApiSetup {
     } else {
       deviceProfileChannel.setMessageHandler(nil)
     }
+    /// Battery charge and whether the phone is charging (for the low-battery warning before a
+    /// reference analysis).
+    let batteryStateChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.batteryState\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      batteryStateChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.batteryState()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      batteryStateChannel.setMessageHandler(nil)
+    }
     /// Copies the video track of [uri] between [startMs] and [endMs] to an MP4 at [outPath] without
     /// re-encoding and without sound (for cloud enhancement: the sound never leaves the phone).
     let cutVideoTrackChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.cutVideoTrack\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
@@ -1175,7 +1242,8 @@ class MediaEngineHostApiSetup {
     }
     /// Measures a reference video on the phone. Progress arrives through
     /// [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it. Throws
-    /// FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK or REF_OUT_OF_MEMORY.
+    /// FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK, REF_OUT_OF_MEMORY, REF_TOO_WARM (the phone
+    /// reached a severe heat level) or CANCELLED.
     let analyzeReferenceChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.analyzeReference\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       analyzeReferenceChannel.setMessageHandler { message, reply in

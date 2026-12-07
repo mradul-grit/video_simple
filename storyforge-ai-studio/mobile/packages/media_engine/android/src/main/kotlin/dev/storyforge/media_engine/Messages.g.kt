@@ -359,6 +359,52 @@ data class DeviceProfile (
 }
 
 /**
+ * The phone's battery right now (see [MediaEngineHostApi.batteryState]).
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class BatteryState (
+  /** 0 to 100, or -1 when the phone does not say. */
+  val percent: Long,
+  val charging: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): BatteryState {
+      val percent = pigeonVar_list[0] as Long
+      val charging = pigeonVar_list[1] as Boolean
+      return BatteryState(percent, charging)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      percent,
+      charging,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as BatteryState
+    return MessagesPigeonUtils.deepEquals(this.percent, other.percent) && MessagesPigeonUtils.deepEquals(this.charging, other.charging)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.percent)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.charging)
+    return result
+  }
+  override fun toString(): String {
+    return "BatteryState(percent=$percent, charging=$charging)"
+  }
+}
+
+/**
  * A lossless copy of a clip's video track (see [MediaEngineHostApi.cutVideoTrack]).
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -812,20 +858,25 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
       }
       131.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          VideoCutResult.fromList(it)
+          BatteryState.fromList(it)
         }
       }
       132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FaceInfo.fromList(it)
+          VideoCutResult.fromList(it)
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TransitionMeasurement.fromList(it)
+          FaceInfo.fromList(it)
         }
       }
       134.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          TransitionMeasurement.fromList(it)
+        }
+      }
+      135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           StyleMeasurement.fromList(it)
         }
@@ -843,20 +894,24 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
         stream.write(130)
         writeValue(stream, value.toList())
       }
-      is VideoCutResult -> {
+      is BatteryState -> {
         stream.write(131)
         writeValue(stream, value.toList())
       }
-      is FaceInfo -> {
+      is VideoCutResult -> {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is TransitionMeasurement -> {
+      is FaceInfo -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is StyleMeasurement -> {
+      is TransitionMeasurement -> {
         stream.write(134)
+        writeValue(stream, value.toList())
+      }
+      is StyleMeasurement -> {
+        stream.write(135)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -895,6 +950,11 @@ interface MediaEngineHostApi {
   /** RAM, encoder limits and network of this phone. */
   fun deviceProfile(): DeviceProfile
   /**
+   * Battery charge and whether the phone is charging (for the low-battery warning before a
+   * reference analysis).
+   */
+  fun batteryState(): BatteryState
+  /**
    * Copies the video track of [uri] between [startMs] and [endMs] to an MP4 at [outPath] without
    * re-encoding and without sound (for cloud enhancement: the sound never leaves the phone).
    */
@@ -911,7 +971,8 @@ interface MediaEngineHostApi {
   /**
    * Measures a reference video on the phone. Progress arrives through
    * [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it. Throws
-   * FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK or REF_OUT_OF_MEMORY.
+   * FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK, REF_OUT_OF_MEMORY, REF_TOO_WARM (the phone
+   * reached a severe heat level) or CANCELLED.
    */
   suspend fun analyzeReference(uri: String, taskId: String): StyleMeasurement
   /**
@@ -1076,6 +1137,21 @@ interface MediaEngineHostApi {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
               listOf(api.deviceProfile())
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.media_engine.MediaEngineHostApi.batteryState$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.batteryState())
             } catch (exception: Throwable) {
               MessagesPigeonUtils.wrapError(exception)
             }

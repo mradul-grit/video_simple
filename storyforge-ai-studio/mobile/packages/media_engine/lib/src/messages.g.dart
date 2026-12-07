@@ -306,6 +306,54 @@ class DeviceProfile {
   }
 }
 
+/// The phone's battery right now (see [MediaEngineHostApi.batteryState]).
+class BatteryState {
+  BatteryState({required this.percent, required this.charging});
+
+  /// 0 to 100, or -1 when the phone does not say.
+  int percent;
+
+  bool charging;
+
+  List<Object?> _toList() {
+    return <Object?>[percent, charging];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static BatteryState decode(Object result) {
+    result as List<Object?>;
+    return BatteryState(
+      percent: result[0]! as int,
+      charging: result[1]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! BatteryState || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(percent, other.percent) &&
+        _deepEquals(charging, other.charging);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'BatteryState(percent: $percent, charging: $charging)';
+  }
+}
+
 /// A lossless copy of a clip's video track (see [MediaEngineHostApi.cutVideoTrack]).
 class VideoCutResult {
   VideoCutResult({
@@ -886,17 +934,20 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is DeviceProfile) {
       buffer.putUint8(130);
       writeValue(buffer, value.encode());
-    } else if (value is VideoCutResult) {
+    } else if (value is BatteryState) {
       buffer.putUint8(131);
       writeValue(buffer, value.encode());
-    } else if (value is FaceInfo) {
+    } else if (value is VideoCutResult) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is TransitionMeasurement) {
+    } else if (value is FaceInfo) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is StyleMeasurement) {
+    } else if (value is TransitionMeasurement) {
       buffer.putUint8(134);
+      writeValue(buffer, value.encode());
+    } else if (value is StyleMeasurement) {
+      buffer.putUint8(135);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -911,12 +962,14 @@ class _PigeonCodec extends StandardMessageCodec {
       case 130:
         return DeviceProfile.decode(readValue(buffer)!);
       case 131:
-        return VideoCutResult.decode(readValue(buffer)!);
+        return BatteryState.decode(readValue(buffer)!);
       case 132:
-        return FaceInfo.decode(readValue(buffer)!);
+        return VideoCutResult.decode(readValue(buffer)!);
       case 133:
-        return TransitionMeasurement.decode(readValue(buffer)!);
+        return FaceInfo.decode(readValue(buffer)!);
       case 134:
+        return TransitionMeasurement.decode(readValue(buffer)!);
+      case 135:
         return StyleMeasurement.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1096,6 +1149,26 @@ class MediaEngineHostApi {
     return pigeonVar_replyValue! as DeviceProfile;
   }
 
+  /// Battery charge and whether the phone is charging (for the low-battery warning before a
+  /// reference analysis).
+  Future<BatteryState> batteryState() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.media_engine.MediaEngineHostApi.batteryState$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as BatteryState;
+  }
+
   /// Copies the video track of [uri] between [startMs] and [endMs] to an MP4 at [outPath] without
   /// re-encoding and without sound (for cloud enhancement: the sound never leaves the phone).
   Future<VideoCutResult> cutVideoTrack(
@@ -1188,7 +1261,8 @@ class MediaEngineHostApi {
 
   /// Measures a reference video on the phone. Progress arrives through
   /// [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it. Throws
-  /// FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK or REF_OUT_OF_MEMORY.
+  /// FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK, REF_OUT_OF_MEMORY, REF_TOO_WARM (the phone
+  /// reached a severe heat level) or CANCELLED.
   Future<StyleMeasurement> analyzeReference(String uri, String taskId) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.media_engine.MediaEngineHostApi.analyzeReference$pigeonVar_messageChannelSuffix';
