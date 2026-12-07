@@ -12,9 +12,9 @@ import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 
 /**
- * Measures a reference video on the phone. This first version only probes the file (length and
- * shape); the measurers for shots, faces, sound, text, pictures and look are added in later tasks
- * and fill the remaining fields. Nothing about the video (name, Uri, pictures, text) is logged.
+ * Measures a reference video on the phone. It probes the file (length and shape) and finds the
+ * shots and framing in one frame-sampling pass; the measurers for faces, sound, text, pictures
+ * and look are added in later tasks and fill the remaining fields. Nothing about the video (name, Uri, pictures, text) is logged.
  */
 internal object ReferenceAnalyzer {
     suspend fun run(
@@ -67,12 +67,25 @@ internal object ReferenceAnalyzer {
             onProgress("Opening the video", 1.0)
 
             val durationS = durationMs / 1000.0
+
+            // One decode pass; later measurers join the consumer list instead of decoding again.
+            val shotDetector = ShotDetector()
+            val (sampleW, sampleH) = FrameSampler.sampleSize(shown.first, shown.second)
+            FrameSampler.run(mmr, durationS, sampleW, sampleH, listOf(shotDetector)) {
+                onProgress("Finding the cuts", it)
+            }
+            val shots = shotDetector.result(durationS)
+            val notMatched = buildList {
+                if (shots.hasCameraMove) add("camera_move")
+                if (shots.hasSplitScreen) add("split_screen")
+            }
+
             return StyleMeasurement(
                 durationS = durationS,
                 shapeClass = shapeClass(shown.first, shown.second),
-                shotCount = 0,
-                avgShotLengthS = 0.0,
-                framingClass = "fill",
+                shotCount = shots.shotCount.toLong(),
+                avgShotLengthS = shots.avgShotLengthS,
+                framingClass = shots.framingClass,
                 hasSubtitles = false,
                 hasHeadline = false,
                 hasKeyPointText = false,
@@ -82,11 +95,11 @@ internal object ReferenceAnalyzer {
                 contrast = 0.0,
                 saturation = 0.0,
                 warmth = 0.0,
-                notMatchedKinds = emptyList(),
+                notMatchedKinds = notMatched,
                 noFaceFound = true,
                 noSpeechFound = true,
                 noAudioTrack = !hasAudio,
-                tooFewShotBoundaries = true,
+                tooFewShotBoundaries = shots.tooFewBoundaries,
                 transitions = emptyList(),
             )
         } finally {
