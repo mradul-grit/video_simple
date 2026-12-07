@@ -298,3 +298,105 @@ def run_project_ai(self: Task, job_id: str) -> dict:
         raise
     finally:
         db.close()
+
+
+@celery_app.task(
+    bind=True,
+    name="app.workers.clip_tasks.run_line_priorities",
+    autoretry_for=(OSError,),
+    retry_backoff=True,
+    max_retries=2,
+    acks_late=True,
+)
+def run_line_priorities(self: Task, job_id: str) -> dict:
+    """Rank every transcript line of a project (0 = cut first, 1 = keep) for the Structure trim."""
+    import time
+
+    from app.ai.base import ProviderError
+    from app.ai.edit_brain import Line, get_edit_brain, validate_priorities
+    from app.config import settings
+    from app.db.base import SessionLocal
+    from app.db.models import ClipJob, ClipJobStatus, LinePriorityJob
+
+    db = SessionLocal()
+    t0 = time.monotonic()
+    try:
+        job = db.get(LinePriorityJob, job_id)
+        if job is None or job.status not in ("queued", "running"):
+            return {"status": "skipped"}
+        job.status, job.stage, job.progress = "running", "reading", 10
+        db.commit()
+
+        # Only the owner's own finished analyses, in the order the phone sent them.
+        lines: list[Line] = []
+        for jid in job.clip_job_ids:
+            clip = db.get(ClipJob, jid)
+            if (
+                clip is None
+                or clip.owner_id != job.owner_id
+                or clip.status != ClipJobStatus.completed
+            ):
+                continue
+            for seg in (clip.result or {}).get("segments", []):
+                text = " ".join(str(seg.get("text", "")).split())
+                if text:
+                    lines.append(
+                        Line(len(lines) + 1, clip.client_clip_id, seg["start"], seg["end"], text)
+                    )
+        if not lines:
+            job.status, job.stage, job.progress = "completed", "completed", 100
+            job.message, job.completed_at = "No speech to rank", datetime.now(UTC)
+            job.result = {"version": 1, "priorities": {}}
+            db.commit()
+            return {"status": "completed", "lines": 0}
+
+        brain = get_edit_brain(settings)
+        job.stage, job.progress = "thinking", 30
+        db.commit()
+        started = datetime.now(UTC)
+        ranked = validate_priorities(brain.rank_lines(lines), lines, brain.info.name)
+        db.refresh(job)
+        if job.status != "running":
+            return {"status": "cancelled"}
+        job.status, job.stage, job.progress = "completed", "completed", 100
+        job.message = "Demo ranks" if brain.info.is_demo else "Ready"
+        job.result = {
+            "version": 1,
+            "priorities": {str(i): p for i, p in ranked["priorities"].items()},
+        }
+        job.provenance = {
+            **brain.info.as_dict(),
+            "lines": len(lines),
+            "defaulted": ranked["defaulted"],
+            "dropped": ranked["dropped"],
+            "seconds": round((datetime.now(UTC) - started).total_seconds(), 1),
+        }
+        job.completed_at = datetime.now(UTC)
+        db.commit()
+        return {"status": "completed", "lines": len(lines)}
+    except ProviderError as exc:
+        db.rollback()
+        job = db.get(LinePriorityJob, job_id)
+        if job is not None:
+            job.status, job.error_code, job.message = "failed", exc.code, exc.message
+            db.commit()
+        return {"status": "failed", "error_code": exc.code}
+    except Exception:
+        logger.exception("line priorities job %s failed", job_id)
+        db.rollback()
+        job = db.get(LinePriorityJob, job_id)
+        if job is not None:
+            job.status, job.error_code, job.message = (
+                "failed",
+                "ANALYSIS_ERROR",
+                "Ranking the lines failed. Try again.",
+            )
+            db.commit()
+        raise
+    finally:
+        logger.info(
+            "line_priorities.metric event=finished job=%s seconds=%.1f",
+            job_id,
+            time.monotonic() - t0,
+        )
+        db.close()

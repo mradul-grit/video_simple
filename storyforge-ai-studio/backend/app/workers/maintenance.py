@@ -50,12 +50,20 @@ def reap_stuck_jobs() -> dict:
         ClipJobStatus,
         DubJob,
         EnhanceJob,
+        LinePriorityJob,
         ProjectAiJob,
         VoiceProfile,
     )
 
     now = datetime.now(UTC)
-    reaped = {"clip_jobs": 0, "project_ai_jobs": 0, "dub_jobs": 0, "voices": 0, "enhance_jobs": 0}
+    reaped = {
+        "clip_jobs": 0,
+        "project_ai_jobs": 0,
+        "line_priority_jobs": 0,
+        "dub_jobs": 0,
+        "voices": 0,
+        "enhance_jobs": 0,
+    }
     db = SessionLocal()
     try:
         cutoff = now - timedelta(minutes=settings.stuck_clip_job_minutes)
@@ -72,6 +80,13 @@ def reap_stuck_jobs() -> dict:
             ai.status, ai.error_code = "failed", "ANALYSIS_ERROR"
             ai.message = "AI editing took too long and was stopped. Try again."
             reaped["project_ai_jobs"] += 1
+        cutoff = now - timedelta(minutes=settings.stuck_line_priorities_minutes)
+        for lp in db.query(LinePriorityJob).filter(
+            LinePriorityJob.status.in_(("queued", "running")), LinePriorityJob.updated_at < cutoff
+        ):
+            lp.status, lp.error_code = "failed", "ANALYSIS_ERROR"
+            lp.message = "Ranking the lines took too long and was stopped. Try again."
+            reaped["line_priority_jobs"] += 1
         cutoff = now - timedelta(minutes=settings.stuck_dub_minutes)
         for dub in db.query(DubJob).filter(
             DubJob.status.in_(("queued", "running")), DubJob.updated_at < cutoff
@@ -104,13 +119,21 @@ def reap_stuck_jobs() -> dict:
 @celery_app.task(name="app.workers.maintenance.purge_expired")
 def purge_expired() -> dict:
     from app.db.base import SessionLocal
-    from app.db.models import DubJob, EnhanceJob, Feedback, ProjectAiJob, VoiceProfile
+    from app.db.models import (
+        DubJob,
+        EnhanceJob,
+        Feedback,
+        LinePriorityJob,
+        ProjectAiJob,
+        VoiceProfile,
+    )
     from app.storage.factory import get_storage
 
     now = datetime.now(UTC)
     storage = get_storage()
     out = {
         "project_ai_jobs": 0,
+        "line_priority_jobs": 0,
         "dub_jobs": 0,
         "voices": 0,
         "feedback": 0,
@@ -127,6 +150,14 @@ def purge_expired() -> dict:
         ):
             db.delete(ai)
             out["project_ai_jobs"] += 1
+        for lp in (
+            db.query(LinePriorityJob)
+            .filter(LinePriorityJob.expires_at <= now)
+            .order_by(LinePriorityJob.expires_at)
+            .limit(500)
+        ):
+            db.delete(lp)
+            out["line_priority_jobs"] += 1
         for dub in (
             db.query(DubJob).filter(DubJob.expires_at <= now).order_by(DubJob.expires_at).limit(500)
         ):

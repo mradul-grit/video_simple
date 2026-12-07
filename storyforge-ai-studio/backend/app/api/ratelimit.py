@@ -28,6 +28,7 @@ LIMITS: dict[str, tuple[int, int]] = {
     "projects:create": (20, 60),
     "media:upload-url": (20, 60),
     "analysis:enqueue": (10, 60),
+    "line-priorities:enqueue": (10, 60),
     "visual:enqueue": (10, 60),
     "renders:enqueue": (10, 60),
     "jobs:retry": (10, 60),

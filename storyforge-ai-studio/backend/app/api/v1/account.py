@@ -20,6 +20,7 @@ from app.db.models import (
     DubJob,
     EnhanceJob,
     Feedback,
+    LinePriorityJob,
     Project,
     ProjectAiJob,
     VoiceProfile,
@@ -87,6 +88,7 @@ def delete_account(current_user: CurrentUser, token: TokenClaims, db: DbSession)
     db.query(DubJob).filter(DubJob.owner_id == user_id).delete()
     db.query(VoiceProfile).filter(VoiceProfile.owner_id == user_id).delete()
     db.query(ProjectAiJob).filter(ProjectAiJob.owner_id == user_id).delete()
+    db.query(LinePriorityJob).filter(LinePriorityJob.owner_id == user_id).delete()
     db.query(ClipJob).filter(ClipJob.owner_id == user_id).delete()
     db.query(Feedback).filter(Feedback.owner_id == user_id).delete()
     db.query(EnhanceJob).filter(EnhanceJob.owner_id == user_id).delete()

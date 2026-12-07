@@ -104,6 +104,12 @@ class Settings(BaseSettings):
     # flat per-call estimate used to count against it. 0 disables the cap.
     ai_daily_spend_cap_usd: float = 5.0
     gemini_cost_per_call_usd: float = 0.002
+    # Back-pressure for Line_Priorities (AI_BUSY). The wait is estimated from the database as
+    # (queued + running jobs, all users) x the seconds one job holds the worker. Above the
+    # limit the API answers 429 AI_BUSY instead of queueing. Defaults: 5 s x 13 jobs = 65 s > 60 s,
+    # so a request is refused when 13 or more jobs are already ahead of it (12 ahead = 60 s, ok).
+    line_priorities_seconds_per_job: float = 5.0
+    line_priorities_busy_wait_seconds: int = 60
     # EDIT_LLM_PROVIDER=stand_in (load test only): comma-separated seconds, the waiting times
     # measured on real Gemini calls. Each stand-in call sleeps for one value picked at random.
     stand_in_latencies_seconds: str = ""
@@ -122,6 +128,7 @@ class Settings(BaseSettings):
     # A job still queued/running after this long is failed by the reaper.
     stuck_clip_job_minutes: int = 45
     stuck_project_ai_minutes: int = 30
+    stuck_line_priorities_minutes: int = 30
     stuck_dub_minutes: int = 60
     stuck_voice_minutes: int = 15
     # Operations

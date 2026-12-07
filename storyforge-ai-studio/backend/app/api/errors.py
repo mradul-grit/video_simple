@@ -98,6 +98,10 @@ async def http_error(request: Request, exc: StarletteHTTPException) -> JSONRespo
             retryable = detail["retryable"]
         if isinstance(detail.get("reset_at"), str):
             extra["reset_at"] = detail["reset_at"]
+        for key in ("limit", "retry_after_seconds"):
+            value = detail.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                extra[key] = value
     else:
         message = str(detail)
     body = _body(

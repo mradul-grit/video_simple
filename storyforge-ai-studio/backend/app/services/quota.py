@@ -24,8 +24,14 @@ def enforce(
     max_per_day: int,
     what: str,
     adding: int = 1,
+    utc_day: bool = False,
 ) -> None:
-    """Raise 429 when [owner_id] already has too many [what] running or started today."""
+    """Raise 429 when [owner_id] already has too many [what] running or started today.
+
+    By default "today" is the last 24 hours. With utc_day=True it is the current UTC day, and
+    the errors are structured: code ACTIVE_LIMIT or DAILY_LIMIT, the `limit`, and for the daily
+    one the `reset_at` (next 00:00 UTC), so the app can say when the user can try again.
+    """
     active = (
         db.query(func.count(model.id))
         .filter(model.owner_id == owner_id, model.status.in_(active_statuses))
@@ -33,12 +39,20 @@ def enforce(
         or 0
     )
     if active + adding > max_active:
+        message = f"You already have {active} {what} in progress. Wait for them to finish."
         raise HTTPException(
             429,
-            f"You already have {active} {what} in progress. Wait for them to finish.",
+            {"message": message, "code": "ACTIVE_LIMIT", "retryable": True, "limit": max_active}
+            if utc_day
+            else message,
             headers={"Retry-After": "60"},
         )
-    since = datetime.now(UTC) - timedelta(days=1)
+    now = datetime.now(UTC)
+    since = (
+        now.replace(hour=0, minute=0, second=0, microsecond=0)
+        if utc_day
+        else now - timedelta(days=1)
+    )
     today = (
         db.query(func.count(model.id))
         .filter(model.owner_id == owner_id, model.created_at >= since)
@@ -46,6 +60,20 @@ def enforce(
         or 0
     )
     if today + adding > max_per_day:
+        if utc_day:
+            reset = since + timedelta(days=1)
+            raise HTTPException(
+                429,
+                {
+                    "message": f"Daily limit of {max_per_day} reached for {what}. "
+                    "Try again after 00:00 UTC.",
+                    "code": "DAILY_LIMIT",
+                    "retryable": False,
+                    "limit": max_per_day,
+                    "reset_at": reset.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                },
+                headers={"Retry-After": str(max(1, int((reset - now).total_seconds())))},
+            )
         raise HTTPException(
             429,
             f"Daily limit reached for {what}. Try again tomorrow.",

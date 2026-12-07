@@ -36,6 +36,7 @@ celery_app.conf.update(
     task_routes={
         "app.workers.clip_tasks.run_clip_analysis": {"queue": "clips"},
         "app.workers.clip_tasks.run_project_ai": {"queue": "clips"},
+        "app.workers.clip_tasks.run_line_priorities": {"queue": "clips"},
         "app.workers.dub_tasks.verify_voice": {"queue": "voice"},
         "app.workers.dub_tasks.run_dub": {"queue": "dub"},
         "app.workers.enhance_tasks.run_enhance": {"queue": "enhance"},
