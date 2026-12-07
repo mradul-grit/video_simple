@@ -18,7 +18,10 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import random
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -106,6 +109,32 @@ SCHEMA: dict[str, Any] = {
 }
 
 
+RANK_SYSTEM_PROMPT = """You are a senior short-form video editor. A creator recorded themselves \
+talking to camera. You get their transcript as numbered lines ("[n] text"). Lines may be English, \
+Hindi or a mix.
+
+Return JSON only, matching the schema: one entry per line, {"line": n, "priority": p}. p is a \
+number from 0 to 1 for how much the line matters to the story: 1 = the point, the hook or a key \
+fact the video cannot lose; 0 = filler, an aside or a repeat that can go first when the video \
+must be shorter. Rank every line exactly once, using only the line numbers given."""
+
+RANK_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "priorities": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"line": {"type": "integer"}, "priority": {"type": "number"}},
+                "required": ["line", "priority"],
+            },
+        },
+    },
+    "required": ["priorities"],
+}
+DEFAULT_PRIORITY = 0.5
+
+
 @dataclass(frozen=True)
 class Line:
     index: int
@@ -119,6 +148,8 @@ class EditBrain(Protocol):
     info: ProviderInfo
 
     def analyse(self, lines: list[Line]) -> dict[str, Any]: ...
+
+    def rank_lines(self, lines: list[Line]) -> dict[str, Any]: ...
 
 
 def prompt_text(lines: list[Line]) -> str:
@@ -155,16 +186,22 @@ class GeminiEditBrain:
         self.info = ProviderInfo(kind="story", name="gemini", model=model, runs="cloud")
 
     def analyse(self, lines: list[Line]) -> dict[str, Any]:
+        return self._generate(SYSTEM_PROMPT, SCHEMA, prompt_text(lines))
+
+    def rank_lines(self, lines: list[Line]) -> dict[str, Any]:
+        return self._generate(RANK_SYSTEM_PROMPT, RANK_SCHEMA, prompt_text(lines))
+
+    def _generate(self, system: str, schema: dict[str, Any], user: str) -> dict[str, Any]:
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/{self._model}:generateContent"
         )
         body = {
-            "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
-            "contents": [{"role": "user", "parts": [{"text": prompt_text(lines)}]}],
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
             "generationConfig": {
                 "temperature": 0.3,
                 "responseMimeType": "application/json",
-                "responseSchema": SCHEMA,
+                "responseSchema": schema,
             },
         }
         for attempt in range(5):
@@ -218,9 +255,20 @@ class OllamaEditBrain:
         self.info = ProviderInfo(kind="story", name="ollama", model=model, runs="local")
 
     def analyse(self, lines: list[Line]) -> dict[str, Any]:
+        return self._chat(SYSTEM_PROMPT, SCHEMA, prompt_text(lines), 900)
+
+    def rank_lines(self, lines: list[Line]) -> dict[str, Any]:
+        # About 15 tokens per ranked line, so the output cap grows with the transcript.
+        return self._chat(
+            RANK_SYSTEM_PROMPT, RANK_SCHEMA, prompt_text(lines), 200 + 20 * len(lines)
+        )
+
+    def _chat(
+        self, system: str, full_schema: dict[str, Any], user: str, num_predict: int
+    ) -> dict[str, Any]:
         # Ollama's grammar does not know "nullable"; and a capped output length means a small
         # CPU model can never generate for ever (measured: unbounded runs hit the 25-min timeout).
-        schema = json.loads(json.dumps(SCHEMA).replace(', "nullable": true', ""))
+        schema = json.loads(json.dumps(full_schema).replace(', "nullable": true', ""))
         payload = {
             "model": self._model,
             "stream": False,
@@ -229,11 +277,11 @@ class OllamaEditBrain:
                 "temperature": 0.2,
                 "seed": 7,
                 "num_ctx": max(self._ctx, 8192),
-                "num_predict": 900,
+                "num_predict": num_predict,
             },
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": prompt_text(lines)},
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
             ],
         }
         try:
@@ -254,7 +302,7 @@ class OllamaEditBrain:
 
 
 class DemoEditBrain:
-    info = ProviderInfo(kind="story", name="mock", model="demo", runs="demo")
+    info: ProviderInfo = ProviderInfo(kind="story", name="mock", model="demo", runs="demo")
 
     def analyse(self, lines: list[Line]) -> dict[str, Any]:
         caps = [
@@ -264,6 +312,56 @@ class DemoEditBrain:
         ]
         return {"retakes": [], "offtopic": [], "hook": lines[0].index if lines else None,
                 "captions": caps[:5], "images": [], "music_mood": "calm"}  # fmt: skip
+
+    def rank_lines(self, lines: list[Line]) -> dict[str, Any]:
+        # Labelled demo ranks: the first line matters most, then a fixed fall-off.
+        return {
+            "priorities": [
+                {"line": ln.index, "priority": round(max(0.0, 1.0 - 0.1 * k), 2)}
+                for k, ln in enumerate(lines)
+            ]
+        }
+
+
+def parse_latencies(text: str) -> list[float]:
+    """Seconds from a comma-separated list; anything unreadable or not positive is skipped."""
+    out: list[float] = []
+    for part in text.split(","):
+        try:
+            v = float(part)
+        except ValueError:
+            continue
+        if math.isfinite(v) and v > 0:
+            out.append(v)
+    return out
+
+
+class StandInEditBrain:
+    """Load test only (EDIT_LLM_PROVIDER=stand_in): waits like real Gemini, answers like the demo.
+
+    Each call sleeps for one waiting time picked at random from the list measured on real Gemini
+    calls, then returns valid ranks. It never calls a network service.
+    """
+
+    info: ProviderInfo = ProviderInfo(kind="story", name="stand_in", model="load-test", runs="demo")
+
+    def __init__(self, latencies: list[float], *, sleep: Callable[[float], None] = time.sleep):
+        if not latencies:
+            raise ProviderError(
+                "stand_in", "AI_NOT_CONFIGURED", "STAND_IN_LATENCIES_SECONDS is not set."
+            )
+        self._latencies, self._sleep = list(latencies), sleep
+
+    def _wait(self) -> None:
+        self._sleep(random.choice(self._latencies))  # noqa: S311 - not security related
+
+    def analyse(self, lines: list[Line]) -> dict[str, Any]:
+        self._wait()
+        return DemoEditBrain().analyse(lines)
+
+    def rank_lines(self, lines: list[Line]) -> dict[str, Any]:
+        self._wait()
+        return DemoEditBrain().rank_lines(lines)
 
 
 def get_edit_brain(settings: Any) -> EditBrain:
@@ -279,6 +377,10 @@ def get_edit_brain(settings: Any) -> EditBrain:
         )
     if name == "mock":
         return DemoEditBrain()
+    if name == "stand_in":
+        return StandInEditBrain(
+            parse_latencies(getattr(settings, "stand_in_latencies_seconds", ""))
+        )
     raise ProviderError(str(name or "llm"), "AI_NOT_CONFIGURED", f"Unknown AI provider '{name}'.")
 
 
@@ -373,4 +475,44 @@ def to_suggestions(v: dict[str, Any], lines: list[Line]) -> dict[str, Any]:
         "images": images,
         "music_mood": v["music_mood"],
         "dropped": v["dropped"],
+    }
+
+
+def validate_priorities(
+    raw: dict[str, Any], lines: list[Line], provider: str = "edit_brain"
+) -> dict[str, Any]:
+    """Exactly one priority in 0..1 for every line, or AI_INVALID_OUTPUT if nothing is usable.
+
+    Entries for line numbers that do not exist, repeated entries (the first one wins) and ranks
+    that are not numbers in 0..1 are dropped and counted. A line left without a usable rank gets
+    DEFAULT_PRIORITY, so omission neither protects nor targets it.
+    """
+    items = raw.get("priorities") if isinstance(raw, dict) else None
+    if not isinstance(items, list):
+        raise ProviderError(provider, "AI_INVALID_OUTPUT", "The AI returned unexpected output.")
+    known = {ln.index for ln in lines}
+    ranks: dict[int, float] = {}
+    dropped = 0
+    for item in items:
+        i: Any = item.get("line") if isinstance(item, dict) else None
+        p: Any = item.get("priority") if isinstance(item, dict) else None
+        if (
+            not isinstance(i, int)
+            or isinstance(i, bool)
+            or i not in known
+            or i in ranks
+            or not isinstance(p, (int, float))
+            or isinstance(p, bool)
+            or not 0.0 <= p <= 1.0  # NaN fails this too
+        ):
+            dropped += 1
+            continue
+        ranks[i] = float(p)
+    if known and not ranks:
+        raise ProviderError(provider, "AI_INVALID_OUTPUT", "The AI did not rank any of the lines.")
+    defaulted = len(known) - len(ranks)
+    return {
+        "priorities": {ln.index: ranks.get(ln.index, DEFAULT_PRIORITY) for ln in lines},
+        "defaulted": defaulted,
+        "dropped": dropped,
     }

@@ -70,7 +70,7 @@ class Settings(BaseSettings):
     ollama_num_ctx: int = 4096  # prompts are ~500-1,500 tokens; output ~600
     story_window_segments: int = 60  # transcript segments per model call (long videos)
     # Editorial pass over a whole project (retakes, captions, images). Empty: use llm_provider.
-    edit_llm_provider: str = ""  # gemini | ollama | mock
+    edit_llm_provider: str = ""  # gemini | ollama | mock | stand_in
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
     # Cloud speech-to-text for Indian languages (TRANSCRIPTION_PROVIDER=sarvam).
@@ -104,6 +104,9 @@ class Settings(BaseSettings):
     # flat per-call estimate used to count against it. 0 disables the cap.
     ai_daily_spend_cap_usd: float = 5.0
     gemini_cost_per_call_usd: float = 0.002
+    # EDIT_LLM_PROVIDER=stand_in (load test only): comma-separated seconds, the waiting times
+    # measured on real Gemini calls. Each stand-in call sleeps for one value picked at random.
+    stand_in_latencies_seconds: str = ""
     # AI video sharpening (docs/ENHANCEMENT.md). "gpu" = the GPU service, "demo" = a labelled
     # stand-in (classical scaling) for development, "off" = not offered.
     enhance_provider: str = "off"
