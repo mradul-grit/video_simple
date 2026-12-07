@@ -91,10 +91,17 @@ internal object ReferenceAnalyzer {
                     shown.first, shown.second,
                 ) { onProgress("Checking the transitions", it) }
             }
+            // Sound: decoded to a loudness envelope on the phone, nothing written anywhere.
+            val audio = if (hasAudio) {
+                AudioStyleMeter.run(context, uri, shots.boundaries.map { it.timeS }) { onProgress("Listening to the sound", it) }
+            } else {
+                AudioStyle.NONE
+            }
             val notMatched = buildList {
                 if (shots.hasCameraMove) add("camera_move")
                 if (shots.hasSplitScreen) add("split_screen")
                 addAll(TransitionDetector.notMatchedKinds(transitions))
+                if (audio.hasSoundEffects) add("sound_effect")
             }
 
             return StyleMeasurement(
@@ -111,15 +118,19 @@ internal object ReferenceAnalyzer {
                 hasHeadline = false,
                 hasKeyPointText = false,
                 pictureRatePerMin = 0.0,
-                hasMusic = false,
+                medianKeptPauseS = audio.medianKeptPauseS,
+                hasMusic = audio.hasMusic,
+                musicLevelDb = audio.musicLevelDb,
+                musicDuckClass = audio.duckClass,
+                musicDuckDepthDb = audio.duckDepthDb,
                 brightness = 0.0,
                 contrast = 0.0,
                 saturation = 0.0,
                 warmth = 0.0,
                 notMatchedKinds = notMatched,
                 noFaceFound = !faces.found,
-                noSpeechFound = true,
-                noAudioTrack = !hasAudio,
+                noSpeechFound = !audio.hasSpeech,
+                noAudioTrack = audio.silent,
                 tooFewShotBoundaries = shots.tooFewBoundaries,
                 transitions = transitions,
             )
