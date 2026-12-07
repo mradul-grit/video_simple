@@ -176,7 +176,7 @@ class PlanSettings {
   bool on(String key) => switches[key] ?? false;
 }
 
-/// The part of each clip the edit uses (first and last source second of its segments).
+/// The part of each clip the edit uses (first and last source second of its segments). Takes the\n/// min and max, so the order the segments play in does not matter.
 Map<String, ({double start, double end})> usedRanges(RenderPlan plan) {
   final out = <String, ({double start, double end})>{};
   for (final v in (plan.json['video'] as List? ?? const [])) {
@@ -312,16 +312,30 @@ typedef OutRange = (double start, double end);
 
 /// Maps source times of a clip to output times, across all cuts.
 class OutputTimeline {
-  const OutputTimeline(this.segments);
+  OutputTimeline(this.segments);
 
+  /// In playing order. Usually also clip order, but the Hook_Line run may be moved to the front
+  /// (buildRenderPlan's leadSegmentIds), so a clip's segments can play out of source order.
   final List<PlanSegment> segments;
+
+  /// Each clip's segments in source order, which is what [timeOf] walks.
+  late final Map<String, List<PlanSegment>> _bySource = () {
+    final m = <String, List<PlanSegment>>{};
+    for (final s in segments) {
+      (m[s.clipId] ??= []).add(s);
+    }
+    for (final l in m.values) {
+      l.sort((a, b) => a.srcStart.compareTo(b.srcStart));
+    }
+    return m;
+  }();
 
   double get durationS => segments.isEmpty ? 0 : segments.last.outEnd;
 
-  /// Output time of clip time [t]; the next kept moment if [t] was cut, null after the last one.
+  /// Output time of clip time [t]; the next kept moment (in source order) if [t] was cut, null
+  /// after the last one.
   double? timeOf(String clipId, double t) {
-    for (final s in segments) {
-      if (s.clipId != clipId) continue;
+    for (final s in _bySource[clipId] ?? const <PlanSegment>[]) {
       if (t < s.srcStart) return s.outStart;
       if (t <= s.srcEnd) return s.outStart + (t - s.srcStart);
     }
@@ -357,16 +371,21 @@ class RenderPlan {
 }
 
 /// Builds the plan from clips (in joining order), suggestions and settings.
+///
+/// [leadSegmentIds] names kept segments (ids `seg_N`, numbered in the normal clip order) that play
+/// first, for the Hook_Line. They keep their relative order, everything else follows in clip
+/// order, and output times are recomputed, so the total length does not change. Unknown ids are
+/// ignored; empty (the default) builds exactly the plan that was built before this existed.
 RenderPlan buildRenderPlan({
   required String projectId,
   required List<PlanClip> clips,
   required List<PlanSuggestion> suggestions,
   PlanSettings settings = const PlanSettings(),
   List<PlanMedia> media = const [],
+  List<String> leadSegmentIds = const [],
 }) {
   final outAspect = settings.width / settings.height;
-  final segments = <PlanSegment>[];
-  var out = 0.0;
+  final kept = <({String id, PlanClip clip, double a, double b})>[];
 
   for (final clip in clips) {
     final cuts = [
@@ -374,30 +393,43 @@ RenderPlan buildRenderPlan({
         if (s.kind.startsWith('cut.') && s.clipId == clip.id && isEnabled(s, settings.switches)) (s.start, s.end),
     ];
     for (final (a, b) in _keptRanges(clip.durationS, cuts, settings.minKeepS)) {
-      final index = segments.length;
-      final zoom = settings.autoZoom && index.isOdd ? settings.zoomIn : 1.0;
-      final face = settings.faces[clip.id] ?? (x: 0.5, y: 0.4);
-      segments.add(
-        PlanSegment(
-          id: 'seg_$index',
-          clipId: clip.id,
-          srcStart: a,
-          srcEnd: b,
-          outStart: out,
-          zoom: zoom,
-          crop: cropFor(
-            displayWidth: clip.displayWidth,
-            displayHeight: clip.displayHeight,
-            outAspect: outAspect,
-            zoom: zoom,
-            faceX: face.x,
-            faceY: face.y,
-            reframe: settings.reframe,
-          ),
-        ),
-      );
-      out += b - a;
+      kept.add((id: 'seg_${kept.length}', clip: clip, a: a, b: b));
     }
+  }
+
+  var order = kept;
+  if (leadSegmentIds.isNotEmpty) {
+    final lead = leadSegmentIds.toSet();
+    order = [...kept.where((k) => lead.contains(k.id)), ...kept.where((k) => !lead.contains(k.id))];
+  }
+
+  final segments = <PlanSegment>[];
+  var out = 0.0;
+  for (final k in order) {
+    // The punch-in alternates by position in the played order, so a moved line never lands next
+    // to a segment with the same framing.
+    final zoom = settings.autoZoom && segments.length.isOdd ? settings.zoomIn : 1.0;
+    final face = settings.faces[k.clip.id] ?? (x: 0.5, y: 0.4);
+    segments.add(
+      PlanSegment(
+        id: k.id,
+        clipId: k.clip.id,
+        srcStart: k.a,
+        srcEnd: k.b,
+        outStart: out,
+        zoom: zoom,
+        crop: cropFor(
+          displayWidth: k.clip.displayWidth,
+          displayHeight: k.clip.displayHeight,
+          outAspect: outAspect,
+          zoom: zoom,
+          faceX: face.x,
+          faceY: face.y,
+          reframe: settings.reframe,
+        ),
+      ),
+    );
+    out += k.b - k.a;
   }
 
   final timeline = OutputTimeline(segments);

@@ -545,7 +545,8 @@ class EditorController extends Notifier<EditorState> {
   // ---- Media the user added (pictures, GIFs, videos) ----
 
   /// The clip and clip second playing at output time [t]: where an added item is anchored, so it
-  /// keeps its moment when cuts change.
+  /// keeps its moment when cuts change. Walks the segments in playing order (output time), so it
+  /// stays right when a moved Hook_Line makes a clip play out of source order.
   ({String clipId, double src})? anchorAt(double t) {
     final segs = state.plan?.timeline.segments ?? const <PlanSegment>[];
     if (segs.isEmpty) return null;

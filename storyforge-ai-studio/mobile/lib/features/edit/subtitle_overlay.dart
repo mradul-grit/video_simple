@@ -37,15 +37,9 @@ class TimedChunk {
   final List<(String, double, double)> words;
 }
 
-/// Output time of clip time [t] (the next kept moment if [t] was cut).
-double? outputTimeFor(RenderPlan plan, String clipId, double t) {
-  for (final s in plan.timeline.segments) {
-    if (s.clipId != clipId) continue;
-    if (t < s.srcStart) return s.outStart;
-    if (t <= s.srcEnd) return s.outStart + (t - s.srcStart);
-  }
-  return null;
-}
+/// Output time of clip time [t] (the next kept moment if [t] was cut). Works when a moved
+/// Hook_Line makes a clip's segments play out of source order.
+double? outputTimeFor(RenderPlan plan, String clipId, double t) => plan.timeline.timeOf(clipId, t);
 
 /// Subtitle chunks as they play in the output, from the plan's subtitle overlays.
 /// [kind] is the overlay list in the plan: subtitles or captions.
