@@ -247,7 +247,13 @@ class EditorController extends Notifier<EditorState> {
       ], speech),
       for (final c in _clips)
         if (dub.segments[c.id] case final segs?)
-          ...dubSubtitleChunks(dub.language, c.id, [for (final g in segs) (start: g.start, end: g.end, text: g.text)]),
+          ...dubSubtitleChunks(
+            dub.language,
+            c.id,
+            [for (final g in segs) (start: g.start, end: g.end, text: g.text)],
+            maxWords: s.subtitleWordsPerChunk,
+            maxChars: chunkMaxChars(s.subtitleWordsPerChunk),
+          ),
     ];
   }
 
@@ -399,11 +405,16 @@ class EditorController extends Notifier<EditorState> {
         reframe: s.reframe && !original,
         faces: _faces,
         autoZoom: !original && s.autoZoom && items.any((i) => i.kind.startsWith('cut.') && itemOn(i, s)),
+        zoomIn: s.punchInStrength,
         lightPreset: s.light.planName,
         enhance: s.enhance.name,
         subtitleLook: look.toJson(),
         lightStrength: s.lightStrength,
-        music: s.musicTrack == null ? null : MusicChoice(path: s.musicTrack!, volume: s.musicVolume),
+        music:
+            s.musicTrack == null
+                ? null
+                : MusicChoice(path: s.musicTrack!, volume: s.musicVolume, duckDb: -s.musicDuckDepthDb),
+        colourAdjust: _colourAdjust(s),
         speechByClip:
             _activeDub(s) != null
                 ? {
@@ -412,6 +423,15 @@ class EditorController extends Notifier<EditorState> {
                 : {for (final e in _analysis.results.entries) e.key: e.value.speech},
       ),
     );
+  }
+
+  /// The applied style's warmth, contrast and saturation change scaled by the strength; null when
+  /// there is none (no style, strength 0, or a style that asks for no change).
+  static ({double warmth, double contrast, double saturation})? _colourAdjust(EditSettings s) {
+    final a = s.appliedStyle;
+    final k = s.colourAdjustStrength.clamp(0.0, 1.0).toDouble();
+    if (a == null || k == 0) return null;
+    return (warmth: a.colourWarmth * k, contrast: a.colourContrast * k, saturation: a.colourSaturation * k);
   }
 
   /// Whether the picture is enhanced at all (on-phone or an AI picture in use).

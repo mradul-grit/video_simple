@@ -122,7 +122,12 @@ class PlanSettings {
     this.voiceVolume = 1.0,
     this.enhance = 'off',
     this.subtitleLook,
+    this.colourAdjust,
   });
+
+  /// Warmth, contrast and saturation change to apply to every clip (already scaled by its
+  /// strength); null or all zero = no adjustment, and the plan has no colour_adjust key.
+  final ({double warmth, double contrast, double saturation})? colourAdjust;
 
   /// On-phone enhancement: off | natural | strong.
   final String enhance;
@@ -148,6 +153,8 @@ class PlanSettings {
   /// Fill the frame by cropping (true) or fit with bars (false).
   final bool reframe;
   final bool autoZoom;
+
+  /// Zoom factor of the odd segments' punch-in (1.12 = the look the app always had).
   final double zoomIn;
 
   /// Face centre per clip as fractions of the displayed frame. Default is (0.5, 0.4).
@@ -527,6 +534,11 @@ Map<String, Object?> _toJson(
   final useCleaned = st.voiceMode != 'off';
   final music = st.music;
   final light = st.on('light') && st.lightPreset != 'off';
+  final ca = st.colourAdjust;
+  final adjust =
+      ca == null || (ca.warmth == 0 && ca.contrast == 0 && ca.saturation == 0)
+          ? null
+          : {'warmth': _r(ca.warmth), 'contrast': _r(ca.contrast), 'saturation': _r(ca.saturation)};
   return {
     'schema_version': '2.0',
     'project_id': projectId,
@@ -598,5 +610,6 @@ Map<String, Object?> _toJson(
     'light': light ? {'preset': st.lightPreset, 'strength': st.lightStrength} : null,
     'enhance': st.enhance == 'off' ? null : {'level': st.enhance},
     'subtitle_look': st.subtitleLook,
+    if (adjust != null) 'colour_adjust': adjust,
   };
 }

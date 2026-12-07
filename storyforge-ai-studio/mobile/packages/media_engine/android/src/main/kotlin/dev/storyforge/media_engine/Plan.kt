@@ -85,6 +85,9 @@ internal fun overlayBox(layout: String, aspect: Double, w: Int, h: Int): Pair<Do
 /** Where a clip's voice comes from: its own audio or a cleaned file aligned with the clip. */
 internal data class VoiceSource(val path: String?)
 
+/** Colour change of a matched reference style: warmth (+-0.10), contrast and saturation (fractions). */
+internal data class ColourAdjust(val warmth: Double, val contrast: Double, val saturation: Double)
+
 internal data class Plan(
     val width: Int,
     val height: Int,
@@ -108,6 +111,8 @@ internal data class Plan(
     val music: PlanMusic? = null,
     /** On-phone enhancement for clips without an AI picture: "natural" or "strong". */
     val enhance: EnhanceLevel? = null,
+    /** Warmth, contrast and saturation change for every clip; null = none (older plans). */
+    val colourAdjust: ColourAdjust? = null,
 ) {
     val hasHdr get() = sources.values.any { it.isHdr && it.videoUri == null }
 }
@@ -260,6 +265,13 @@ internal object PlanParser {
                 voiceGain = voice.optDouble("volume", 1.0),
                 light = root.optJSONObject("light")?.let { it.getString("preset") to it.getDouble("strength") },
                 enhance = root.optJSONObject("enhance")?.let { EnhanceLevel.of(it.optString("level")) },
+                colourAdjust = root.optJSONObject("colour_adjust")?.let {
+                    ColourAdjust(
+                        warmth = it.optDouble("warmth", 0.0).coerceIn(-0.10, 0.10),
+                        contrast = it.optDouble("contrast", 0.0).coerceIn(-0.25, 0.25),
+                        saturation = it.optDouble("saturation", 0.0).coerceIn(-0.30, 0.30),
+                    )
+                },
                 music = root.optJSONObject("music")?.let { m ->
                     val sp = m.getJSONArray("speech")
                     PlanMusic(

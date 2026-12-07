@@ -72,6 +72,7 @@ class SubtitleLook {
     this.speaker = false,
     this.bilingual = false,
     this.secondColor = 0xFFFFD43B,
+    this.latinOnlyCaps = false,
   });
 
   final SubtitleFont font;
@@ -79,6 +80,9 @@ class SubtitleLook {
   /// Weight of the system font (bundled fonts have one weight).
   final int weight;
   final bool uppercase;
+
+  /// Capitals apply to Latin letters only (set when an applied style decides the capitals).
+  final bool latinOnlyCaps;
 
   /// Size relative to the normal subtitle size.
   final double sizeScale;
@@ -140,7 +144,40 @@ class SubtitleLook {
     speaker: speaker,
     bilingual: bilingual,
     secondColor: secondColor,
+    latinOnlyCaps: latinOnlyCaps,
   );
+
+  /// The look with the words shown at once and the capitals decided by an applied style.
+  /// A preset that shows the whole line (window 0) keeps doing so: the chunk is already
+  /// [words] long. Capitals then touch Latin letters only.
+  SubtitleLook withStyleChunking({required int words, required bool uppercase}) => SubtitleLook(
+    font: font,
+    weight: weight,
+    uppercase: uppercase,
+    sizeScale: sizeScale,
+    letterSpacing: letterSpacing,
+    text: text,
+    highlight: highlight,
+    highlightMode: highlightMode,
+    outline: outline,
+    outlineWidth: outlineWidth,
+    shadow: shadow,
+    box: box,
+    boxColor: boxColor,
+    gradientEnd: gradientEnd,
+    depth: depth,
+    depthColor: depthColor,
+    effect: effect,
+    window: window > 0 ? words.clamp(1, 6) : 0,
+    emoji: emoji,
+    speaker: speaker,
+    bilingual: bilingual,
+    secondColor: secondColor,
+    latinOnlyCaps: true,
+  );
+
+  /// [s] in capitals as this look wants them.
+  String caps(String s) => !uppercase ? s : (latinOnlyCaps ? _latinUpper(s) : s.toUpperCase());
 
   /// The plan's `subtitle_look` (manifest v2), read by Plan.kt. Keys in a fixed order.
   Map<String, Object?> toJson() => {
@@ -166,6 +203,7 @@ class SubtitleLook {
     'speaker': speaker,
     'bilingual': bilingual,
     'second_color': secondColor,
+    if (latinOnlyCaps) 'uppercase_latin_only': true,
   };
 
   @override
@@ -292,9 +330,31 @@ SubtitleLook presetLook(SubtitleStyle style) => switch (style) {
 };
 
 /// The style with the user's colour choices on top.
-SubtitleLook resolveLook(EditSettings s) => presetLook(
-  s.subtitleStyle,
-).withColors(text: s.subtitleTextColor, highlight: s.subtitleHighlightColor, back: s.subtitleBoxColor);
+///
+/// Rule for the two style-driven values: a project with no applied style, or one whose
+/// Subtitle_Look dimension is off, draws the preset exactly as before (its own window and
+/// capitals; `subtitleWordsPerChunk` only sizes the chunks). With an applied style whose
+/// Subtitle_Look is on, `subtitleUppercase` replaces the preset's capitals (Latin letters only)
+/// and `subtitleWordsPerChunk` replaces the preset's window (a whole-line preset stays whole-line).
+SubtitleLook resolveLook(EditSettings s) {
+  final base = presetLook(
+    s.subtitleStyle,
+  ).withColors(text: s.subtitleTextColor, highlight: s.subtitleHighlightColor, back: s.subtitleBoxColor);
+  final a = s.appliedStyle;
+  if (a == null || !a.onDimensions.contains('subtitle_look')) return base;
+  return base.withStyleChunking(words: s.subtitleWordsPerChunk, uppercase: s.subtitleUppercase);
+}
+
+/// Capitals for Latin letters only (A-Z, accented Latin); other scripts are left as they are.
+String _latinUpper(String s) {
+  final out = StringBuffer();
+  for (final r in s.runes) {
+    final c = String.fromCharCode(r);
+    final latin = (r >= 0x41 && r <= 0x24F) || (r >= 0x1E00 && r <= 0x1EFF);
+    out.write(latin ? c.toUpperCase() : c);
+  }
+  return out.toString();
+}
 
 /// Colours given to speakers in the order their names first appear.
 const speakerPalette = <int>[0xFFFFD43B, 0xFF4DD4FF, 0xFFFF7AB6, 0xFF7CFC8A, 0xFFFFA94D, 0xFFB197FC];

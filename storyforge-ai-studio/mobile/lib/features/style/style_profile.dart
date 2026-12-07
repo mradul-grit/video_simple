@@ -1123,6 +1123,9 @@ class AppliedStyle {
     required this.onDimensions,
     required this.preStyleSettings,
     this.structure = StructurePlan.empty,
+    this.colourWarmth = 0,
+    this.colourContrast = 0,
+    this.colourSaturation = 0,
   });
 
   factory AppliedStyle.fromJson(Map<String, dynamic> j) => AppliedStyle(
@@ -1130,6 +1133,9 @@ class AppliedStyle {
     onDimensions: {for (final d in (j['on_dimensions'] as List? ?? const [])) d as String},
     preStyleSettings: ((j['pre_style_settings'] as Map?) ?? const {}).cast<String, dynamic>(),
     structure: StructurePlan.fromJson(((j['structure'] as Map?) ?? const {}).cast<String, dynamic>()),
+    colourWarmth: (j['colour_warmth'] as num?)?.toDouble() ?? 0,
+    colourContrast: (j['colour_contrast'] as num?)?.toDouble() ?? 0,
+    colourSaturation: (j['colour_saturation'] as num?)?.toDouble() ?? 0,
   );
 
   final String profileName;
@@ -1139,16 +1145,28 @@ class AppliedStyle {
   final Map<String, dynamic> preStyleSettings;
   final StructurePlan structure;
 
+  /// The full colour change the style asks for: warmth (+-0.10), contrast and saturation as
+  /// fractions (+-0.25, +-0.30). EditSettings.colourAdjustStrength scales it. 0 = no change.
+  final double colourWarmth;
+  final double colourContrast;
+  final double colourSaturation;
+
   AppliedStyle copyWith({
     String? profileName,
     Set<String>? onDimensions,
     Map<String, dynamic>? preStyleSettings,
     StructurePlan? structure,
+    double? colourWarmth,
+    double? colourContrast,
+    double? colourSaturation,
   }) => AppliedStyle(
     profileName: profileName ?? this.profileName,
     onDimensions: onDimensions ?? this.onDimensions,
     preStyleSettings: preStyleSettings ?? this.preStyleSettings,
     structure: structure ?? this.structure,
+    colourWarmth: colourWarmth ?? this.colourWarmth,
+    colourContrast: colourContrast ?? this.colourContrast,
+    colourSaturation: colourSaturation ?? this.colourSaturation,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1156,6 +1174,9 @@ class AppliedStyle {
     'on_dimensions': (onDimensions.toList()..sort()),
     'pre_style_settings': preStyleSettings,
     'structure': structure.toJson(),
+    if (colourWarmth != 0) 'colour_warmth': colourWarmth,
+    if (colourContrast != 0) 'colour_contrast': colourContrast,
+    if (colourSaturation != 0) 'colour_saturation': colourSaturation,
   };
 
   @override

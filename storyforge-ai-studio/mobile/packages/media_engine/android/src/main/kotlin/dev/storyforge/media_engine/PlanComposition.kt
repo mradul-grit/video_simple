@@ -275,6 +275,7 @@ internal object PlanComposition {
             val oy = ((fy - c.y) / c.h).coerceIn(0.0, 1.0)
             effects += LightEffect(preset, strength.toFloat(), src.stats, ox.toFloat(), oy.toFloat())
         }
+        plan.colourAdjust?.let { effects += ColourAdjustEffect(it) }
         if (src.fps > plan.fps + 1) effects += FrameDropEffect.createDefaultFrameDropEffect(plan.fps.toFloat())
         return effects
     }

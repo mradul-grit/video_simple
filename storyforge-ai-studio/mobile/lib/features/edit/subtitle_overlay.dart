@@ -307,7 +307,7 @@ List<SubtitlePart> subtitleParts(TimedChunk c, double t, SubtitleLook look) {
   final out = <SubtitlePart>[];
   for (var i = from; i < to; i++) {
     final (raw, s, e) = words[i];
-    final w = look.uppercase ? raw.toUpperCase() : raw;
+    final w = look.caps(raw);
     var kind = switch (look.highlightMode) {
       SubtitleHighlight.spoken => i == active ? PartKind.highlight : PartKind.text,
       SubtitleHighlight.karaoke => timed && t >= s ? PartKind.highlight : PartKind.text,
@@ -425,7 +425,7 @@ class SubtitleLine extends StatelessWidget {
         if (chunk.emoji != null) TextSpan(text: ' ${chunk.emoji}', style: styled(PartKind.text, decorative: false)),
         if (look.bilingual && chunk.second != null)
           TextSpan(
-            text: '\n${look.uppercase ? chunk.second!.toUpperCase() : chunk.second!}',
+            text: '\n${look.caps(chunk.second!)}',
             style:
                 layer == 'fill'
                     ? styled(PartKind.text, scale: 0.72).copyWith(color: Color(look.secondColor))
