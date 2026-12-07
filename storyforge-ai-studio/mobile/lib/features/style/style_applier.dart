@@ -4,8 +4,11 @@
 /// Style_Summary shows.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
+import '../edit/clip_stats.dart' show ClipStats;
 import '../edit/edit_settings.dart';
 import '../edit/subtitle_look.dart';
 import '../edit/suggestions.dart' show EditItem, itemOn;
@@ -530,3 +533,329 @@ PicturesResult applyPictures(
   }
   return PicturesResult(next, d.status, const [], onScreen, [...chosen]);
 }
+
+// ---------------------------------------------------------------------------
+// Music (Requirements 9.4 to 9.8)
+// ---------------------------------------------------------------------------
+
+/// Ducking depth the app can set, in dB (Requirement 9.5).
+const double kMusicDuckMinDb = 3;
+const double kMusicDuckMaxDb = 30;
+
+/// Music volume limits (a linear gain of the track; the volume slider runs 0 to 1). 0.001 is -60 dB.
+const double kMusicVolumeMin = 0.001;
+const double kMusicVolumeMax = 1;
+
+/// The music level may differ this much from the reference's before Music is Partly_Matched
+/// (Requirement 9.4), in dB.
+const double kMusicLevelToleranceDb = 4;
+
+/// Shown when the project has no music track (Requirement 9.8).
+const String kChooseTrackNote =
+    'Your project has no music track yet. Choose a track from your phone to hear the reference\u2019s music level.';
+
+/// The music volume that puts the music [levelDb] relative to speech. The speech plays at gain 1
+/// (`voiceGain`) and a music track is taken to be as loud as speech at volume 1, so the volume is
+/// the level as a linear gain, limited to the volume range.
+double musicVolumeForLevel(double levelDb) =>
+    math.pow(10, levelDb / 20).toDouble().clamp(kMusicVolumeMin, kMusicVolumeMax).toDouble();
+
+/// The level relative to speech, in dB, that a music [volume] gives (the inverse of
+/// [musicVolumeForLevel]).
+double musicLevelForVolume(double volume) => 20 * math.log(volume.clamp(kMusicVolumeMin, kMusicVolumeMax)) / math.ln10;
+
+/// Switches music on or off as the reference does. With music it sets the volume so the music level
+/// relative to speech is within 4 dB of the reference's, and the ducking depth: the measured depth
+/// limited to 3 to 30 dB for Ducked music, 0 for Steady music. The measured level is taken as the
+/// music's own level, before ducking. A project with no track gets Partly_Matched and the offer to
+/// choose a track (Requirement 9.8); the settings are still set so the choice sounds right later.
+DimensionResult applyMusic(StyleProfile profile, EditSettings old) {
+  final d = profile.music;
+  if (d.status.isNotMeasured) return DimensionResult(old, d.status);
+  final has = d.hasMusic;
+  if (has == null) return DimensionResult(old, d.status);
+  if (!has) return DimensionResult(old.copyWith(music: false), d.status);
+
+  var next = old.copyWith(music: true);
+  final reasons = <String>[];
+
+  final level = d.levelDb;
+  if (level != null) {
+    final volume = musicVolumeForLevel(level);
+    next = next.copyWith(musicVolume: volume);
+    final got = musicLevelForVolume(volume);
+    if ((got - level).abs() > kMusicLevelToleranceDb) {
+      reasons.add('The reference\u2019s music is ${_fmt(level)} dB against speech; the app can reach ${_fmt(got)} dB.');
+    }
+  }
+
+  final ducked = d.duckClass == 'ducked';
+  if (d.duckClass == 'steady') {
+    next = next.copyWith(musicDuckDepthDb: 0);
+  } else if (ducked) {
+    final depth = d.duckDepthDb;
+    if (depth != null) {
+      final applied = depth.clamp(kMusicDuckMinDb, kMusicDuckMaxDb).toDouble();
+      next = next.copyWith(musicDuckDepthDb: applied);
+      if (applied != depth) {
+        reasons.add('The reference lowers its music ${_fmt(depth)} dB; the app lowers it ${_fmt(applied)} dB.');
+      }
+    }
+  }
+
+  final track = old.musicTrack;
+  if (track == null || track.isEmpty) reasons.add(kChooseTrackNote);
+
+  if (reasons.isEmpty) return DimensionResult(next, d.status);
+  return DimensionResult(next, DimensionStatus.partlyMatched(reasons.join(' ')), reasons);
+}
+
+// ---------------------------------------------------------------------------
+// Colour_Look (Requirements 10.2 to 10.5)
+// ---------------------------------------------------------------------------
+
+/// Limits of one clip's adjustment (Requirement 10.4). Brightness is in luma units; contrast and
+/// saturation are fractions of the clip's own value; warmth is the change of the red and blue
+/// channels each (the engine adds it to red and takes it from blue).
+const double kBrightnessLimit = 0.15;
+const double kContrastLimit = 0.25;
+const double kSaturationLimit = 0.30;
+const double kWarmthLimit = 0.10;
+
+/// How far a Look_Measure may stay from the reference before Colour_Look is Partly_Matched
+/// (Requirement 23): brightness 0.05, contrast and saturation 15% of the reference's, warmth 0.03.
+const double kBrightnessTolerance = 0.05;
+const double kContrastTolerance = 0.15;
+const double kSaturationTolerance = 0.15;
+const double kWarmthTolerance = 0.03;
+
+/// Shown when the tolerance is not reached (Requirement 10.5).
+const String kSkinToneNote = 'A larger change would distort skin tones.';
+
+/// The Look_Measures of one clip. [contrast] and [saturation] are null when they were not
+/// measured: [ClipStats] holds the mean luma and colour only, so [ClipLook.fromStats] leaves them
+/// null and the dimension then leaves contrast and saturation as they are.
+@immutable
+class ClipLook {
+  const ClipLook({
+    required this.brightness,
+    required this.r,
+    required this.g,
+    required this.b,
+    this.contrast,
+    this.saturation,
+  });
+
+  factory ClipLook.fromStats(ClipStats s, {double? contrast, double? saturation}) =>
+      ClipLook(brightness: s.luma, r: s.r, g: s.g, b: s.b, contrast: contrast, saturation: saturation);
+
+  /// Mean luma, 0 to 1.
+  final double brightness;
+
+  /// Mean red, green and blue, 0 to 1.
+  final double r, g, b;
+
+  /// Standard deviation of luma and mean saturation, null when not measured.
+  final double? contrast;
+  final double? saturation;
+
+  /// Mean red minus mean blue.
+  double get warmth => r - b;
+}
+
+/// The Colour_Look result: the shared warmth, contrast and saturation adjustment (the values that go
+/// into `AppliedStyle.colourWarmth`, `colourContrast` and `colourSaturation`).
+class ColourResult extends DimensionResult {
+  const ColourResult(
+    super.settings,
+    super.status, [
+    super.notes,
+    this.warmth = 0,
+    this.contrast = 0,
+    this.saturation = 0,
+  ]);
+
+  final double warmth;
+  final double contrast;
+  final double saturation;
+}
+
+/// The look of [c] after the light with [strength] (preset `auto`; the other presets start from the
+/// same exposure and white balance). Mirrors the exposure curve and the half-strength grey-world
+/// balance of `LightEffect.kt`, on the clip's mean values.
+ClipLook lookAfterLight(ClipLook c, double strength) {
+  final k = strength.clamp(0.0, 1.0).toDouble();
+  if (k == 0) return c;
+  final exposure = math.pow((0.45 / c.brightness.clamp(0.05, 0.95)).clamp(0.8, 1.9), k).toDouble();
+  final mean = (c.r + c.g + c.b) / 3;
+  double balance(double v) => (1 + ((mean / math.max(v, 0.02)) - 1) * 0.5 * k).clamp(0.88, 1.12).toDouble();
+  double channel(double v, double bal) => 1 - math.pow(1 - (v * bal).clamp(0.0, 1.0), exposure).toDouble();
+  final r = channel(c.r, balance(c.r));
+  final g = channel(c.g, balance(c.g));
+  final b = channel(c.b, balance(c.b));
+  return ClipLook(
+    brightness: 0.2126 * r + 0.7152 * g + 0.0722 * b,
+    r: r,
+    g: g,
+    b: b,
+    contrast: c.contrast,
+    saturation: c.saturation,
+  );
+}
+
+/// The look of [c] after the warmth, contrast and saturation change of `ColourAdjustEffect.kt`,
+/// ignoring clipping at 0 and 1. Warmth [warmth] moves red up and blue down by that much, so the
+/// warmth measure moves by twice it.
+ClipLook lookAfterColourAdjust(ClipLook c, {double warmth = 0, double contrast = 0, double saturation = 0}) {
+  if (warmth == 0 && contrast == 0 && saturation == 0) return c;
+  final cm = c.contrast;
+  final sm = c.saturation;
+  return ClipLook(
+    brightness: c.brightness,
+    r: c.r + warmth,
+    g: c.g,
+    b: c.b - warmth,
+    contrast: cm == null ? null : cm * (1 + contrast),
+    saturation: sm == null ? null : sm * (1 + saturation),
+  );
+}
+
+/// The one shared change [delta] of a measure: [wanted] holds what each clip would need (positive
+/// moves the measure up). A shared change must not move any clip away from the reference, so it
+/// has the clips' common sign and the smallest need among them (never past the reference for the
+/// nearest clip, so never more than twice any clip's distance); clips that disagree on the sign
+/// get 0. The result is limited to [limit].
+double _sharedChange(List<double> wanted, double limit) {
+  if (wanted.isEmpty) return 0;
+  final allUp = wanted.every((w) => w > 0);
+  final allDown = wanted.every((w) => w < 0);
+  if (!allUp && !allDown) return 0;
+  final smallest = wanted.map((w) => w.abs()).reduce(math.min);
+  return (allUp ? 1 : -1) * math.min(smallest, limit);
+}
+
+double _snap(double v) => v.abs() < 1e-12 ? 0 : v;
+
+/// Chooses the light and the warmth, contrast and saturation adjustment for [clips] and sets them.
+///
+/// The engine has one light preset and strength for the project and one colour_adjust block for
+/// every clip (see `render_plan.dart` and `ColourAdjustEffect.kt`), so "for each clip" is met by
+/// choosing one value that does not move any clip away from the reference. Every clip's measure
+/// ends no farther from the reference than it started, whatever the mix of clips.
+///
+/// - Light: preset `auto` with the strength (0 to 1, steps of 0.05) that brings the brightness
+///   nearest the reference without moving any clip's brightness or warmth away from it or
+///   brightness by more than 0.15. When no strength helps, the light is switched off.
+/// - Adjustment: warmth up to +-0.10, contrast up to +-25%, saturation up to +-30%, from the clips'
+///   look after the light. Contrast and saturation need [ClipLook.contrast] and
+///   [ClipLook.saturation]; where no clip has them they are left alone and the dimension is
+///   Partly_Matched.
+///
+/// A measure that stays outside the Requirement 23 tolerance makes the dimension Partly_Matched with
+/// the reason that a larger change would distort skin tones (Requirement 10.5).
+ColourResult applyColourLook(StyleProfile profile, EditSettings old, {required List<ClipLook> clips}) {
+  final d = profile.colourLook;
+  if (d.status.isNotMeasured) return _unchanged(old, d.status);
+  if (d.brightness == null && d.contrast == null && d.saturation == null && d.warmth == null) {
+    return _unchanged(old, d.status);
+  }
+  if (clips.isEmpty) return _unchanged(old, d.status);
+
+  final refB = d.brightness;
+  final refW = d.warmth;
+
+  // Light strength: nearest brightness to the reference, never worse for any clip.
+  double strength = 0;
+  if (refB != null || refW != null) {
+    var best = double.infinity;
+    for (var step = 0; step <= 20; step++) {
+      final k = step / 20;
+      var ok = true;
+      var score = 0.0;
+      for (final c in clips) {
+        final a = lookAfterLight(c, k);
+        if (refB != null) {
+          if ((a.brightness - refB).abs() > (c.brightness - refB).abs()) ok = false;
+          if ((a.brightness - c.brightness).abs() > kBrightnessLimit) ok = false;
+          score += (a.brightness - refB).abs();
+        }
+        if (refW != null) {
+          if ((a.warmth - refW).abs() > (c.warmth - refW).abs()) ok = false;
+          score += (a.warmth - refW).abs();
+        }
+      }
+      if (ok && score < best) {
+        best = score;
+        strength = k;
+      }
+    }
+  }
+  final lit = [for (final c in clips) lookAfterLight(c, strength)];
+
+  // Shared adjustment from the lit clips.
+  final warmth = refW == null ? 0.0 : _sharedChange([for (final c in lit) (refW - c.warmth) / 2], kWarmthLimit);
+  double relative(double? ref, double? Function(ClipLook) pick, double limit) {
+    if (ref == null) return 0;
+    final wanted = <double>[];
+    for (final c in lit) {
+      final v = pick(c);
+      if (v != null && v > 1e-6) wanted.add(ref / v - 1);
+    }
+    return _sharedChange(wanted, limit);
+  }
+
+  final contrast = relative(d.contrast, (c) => c.contrast, kContrastLimit);
+  final saturation = relative(d.saturation, (c) => c.saturation, kSaturationLimit);
+
+  var next = old;
+  if (refB != null || refW != null) {
+    next = next.copyWith(light: strength == 0 ? LightPreset.off : LightPreset.auto);
+    if (strength > 0) next = next.copyWith(lightStrength: strength);
+  }
+  final w = _snap(warmth), ct = _snap(contrast), sa = _snap(saturation);
+  if (w != 0 || ct != 0 || sa != 0) next = next.copyWith(colourAdjustStrength: 1);
+  final applied = next.appliedStyle;
+  if (applied != null) {
+    next = next.copyWith(appliedStyle: applied.copyWith(colourWarmth: w, colourContrast: ct, colourSaturation: sa));
+  }
+
+  // Which measures stay outside the tolerance.
+  final reasons = <String>[];
+  final finals = [for (final c in lit) lookAfterColourAdjust(c, warmth: w, contrast: ct, saturation: sa)];
+  bool beyond(double? ref, double? Function(ClipLook) pick, double tolerance, {bool relativeTolerance = false}) {
+    if (ref == null) return false;
+    final allowed = relativeTolerance ? tolerance * ref.abs() : tolerance;
+    for (final c in finals) {
+      final v = pick(c);
+      if (v != null && (v - ref).abs() > allowed) return true;
+    }
+    return false;
+  }
+
+  final far = [
+    if (beyond(refB, (c) => c.brightness, kBrightnessTolerance)) 'brightness',
+    if (beyond(d.contrast, (c) => c.contrast, kContrastTolerance, relativeTolerance: true)) 'contrast',
+    if (beyond(d.saturation, (c) => c.saturation, kSaturationTolerance, relativeTolerance: true)) 'saturation',
+    if (beyond(refW, (c) => c.warmth, kWarmthTolerance)) 'warmth',
+  ];
+  if (far.isNotEmpty) {
+    reasons.add('The ${far.join(', ')} of your clips stays apart from the reference\u2019s. $kSkinToneNote');
+  }
+
+  final unmeasured = [
+    if (d.contrast != null && !clips.any((c) => c.contrast != null)) 'contrast',
+    if (d.saturation != null && !clips.any((c) => c.saturation != null)) 'saturation',
+  ];
+  if (unmeasured.isNotEmpty) {
+    reasons.add(
+      'The ${unmeasured.join(' and ')} of your clips was not measured, so ${unmeasured.length == 1 ? 'it is' : 'they are'} left as it is.',
+    );
+  }
+
+  if (reasons.isEmpty) return ColourResult(next, d.status, const [], w, ct, sa);
+  return ColourResult(next, DimensionStatus.partlyMatched(reasons.join(' ')), reasons, w, ct, sa);
+}
+
+/// A Colour_Look result that changes nothing; the same [old] instance, so a Not_Measured
+/// dimension is visibly untouched.
+ColourResult _unchanged(EditSettings old, DimensionStatus status) => ColourResult(old, status);
