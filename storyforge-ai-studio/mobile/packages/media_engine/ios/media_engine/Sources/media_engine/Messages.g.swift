@@ -1453,6 +1453,9 @@ class MediaEngineHostApiSetup {
 protocol MediaEngineFlutterApiProtocol {
   /// [progress] is 0..1.
   @MainActor func onProgress(taskId taskIdArg: String, progress progressArg: Double) async throws
+  /// Reference analysis progress with the stage name in plain words (for example "Listening to
+  /// the sound"). [progress] is 0..1 within that stage. The name never holds the video's Uri or name.
+  @MainActor func onReferenceProgress(taskId taskIdArg: String, stage stageArg: String, progress progressArg: Double) async throws
   /// Preview position/state, about 10 times a second while playing and on every change.
   @MainActor func onPreviewState(positionMs positionMsArg: Int64, durationMs durationMsArg: Int64, playing playingArg: Bool, ended endedArg: Bool) async throws
   @MainActor func onPreviewError(message messageArg: String) async throws
@@ -1473,6 +1476,28 @@ class MediaEngineFlutterApi: MediaEngineFlutterApiProtocol {
       let channelName: String = "dev.flutter.pigeon.media_engine.MediaEngineFlutterApi.onProgress\(messageChannelSuffix)"
       let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
       channel.sendMessage([taskIdArg, progressArg] as [Any?]) { response in
+        guard let listResponse = response as? [Any?] else {
+          continuation.resume(throwing: createConnectionError(withChannelName: channelName))
+          return
+        }
+        if listResponse.count > 1 {
+          let code: String = listResponse[0] as! String
+          let message: String? = nilOrValue(listResponse[1])
+          let details: String? = nilOrValue(listResponse[2])
+          continuation.resume(throwing: PigeonError(code: code, message: message, details: details))
+        } else {
+          continuation.resume()
+        }
+      }
+    }
+  }
+  /// Reference analysis progress with the stage name in plain words (for example "Listening to
+  /// the sound"). [progress] is 0..1 within that stage. The name never holds the video's Uri or name.
+  @MainActor func onReferenceProgress(taskId taskIdArg: String, stage stageArg: String, progress progressArg: Double) async throws {
+    return try await withCheckedThrowingContinuation { continuation in
+      let channelName: String = "dev.flutter.pigeon.media_engine.MediaEngineFlutterApi.onReferenceProgress\(messageChannelSuffix)"
+      let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+      channel.sendMessage([taskIdArg, stageArg, progressArg] as [Any?]) { response in
         guard let listResponse = response as? [Any?] else {
           continuation.resume(throwing: createConnectionError(withChannelName: channelName))
           return

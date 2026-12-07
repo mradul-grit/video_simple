@@ -1511,6 +1511,10 @@ abstract class MediaEngineFlutterApi {
   /// [progress] is 0..1.
   void onProgress(String taskId, double progress);
 
+  /// Reference analysis progress with the stage name in plain words (for example "Listening to
+  /// the sound"). [progress] is 0..1 within that stage. The name never holds the video's Uri or name.
+  void onReferenceProgress(String taskId, String stage, double progress);
+
   /// Preview position/state, about 10 times a second while playing and on every change.
   void onPreviewState(int positionMs, int durationMs, bool playing, bool ended);
 
@@ -1539,6 +1543,33 @@ abstract class MediaEngineFlutterApi {
           final double arg_progress = args[1]! as double;
           try {
             api.onProgress(arg_taskId, arg_progress);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.media_engine.MediaEngineFlutterApi.onReferenceProgress$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_taskId = args[0]! as String;
+          final String arg_stage = args[1]! as String;
+          final double arg_progress = args[2]! as double;
+          try {
+            api.onReferenceProgress(arg_taskId, arg_stage, arg_progress);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

@@ -394,6 +394,10 @@ abstract class MediaEngineFlutterApi {
   /// [progress] is 0..1.
   void onProgress(String taskId, double progress);
 
+  /// Reference analysis progress with the stage name in plain words (for example "Listening to
+  /// the sound"). [progress] is 0..1 within that stage. The name never holds the video's Uri or name.
+  void onReferenceProgress(String taskId, String stage, double progress);
+
   /// Preview position/state, about 10 times a second while playing and on every change.
   void onPreviewState(int positionMs, int durationMs, bool playing, bool ended);
 

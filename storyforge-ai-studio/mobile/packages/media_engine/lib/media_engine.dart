@@ -104,16 +104,27 @@ class MediaEngine {
       _api.detectFace(uri, samples);
 
   /// Measures a reference video on the phone. Pass [taskId] to be able to [cancel] it. Throws a
-  /// PlatformException with code REF_UNREADABLE, REF_NO_VIDEO_TRACK, REF_OUT_OF_MEMORY or CANCELLED.
+  /// PlatformException with code REF_UNREADABLE, REF_NO_VIDEO_TRACK, REF_OUT_OF_MEMORY,
+  /// REF_TEMP_LIMIT, REF_TOO_WARM, REF_FAILED or CANCELLED. [onStage] gets the stage name in plain
+  /// words and the fraction (0..1) within that stage, at least once a second.
   Future<StyleMeasurement> analyzeReference(
     String uri, {
     String? taskId,
     void Function(double)? onProgress,
-  }) => _withProgress(
-    taskId ?? newTaskId(),
-    (id) => _api.analyzeReference(uri, id),
-    onProgress,
-  );
+    void Function(String stage, double progress)? onStage,
+  }) async {
+    final id = taskId ?? newTaskId();
+    if (onStage != null) _Router.stageListeners[id] = onStage;
+    try {
+      return await _withProgress(
+        id,
+        (id) => _api.analyzeReference(uri, id),
+        onProgress,
+      );
+    } finally {
+      _Router.stageListeners.remove(id);
+    }
+  }
 
   // ---- Preview ----
 
@@ -183,6 +194,7 @@ class MediaEngine {
 
 class _Router implements MediaEngineFlutterApi {
   static final listeners = <String, void Function(double)>{};
+  static final stageListeners = <String, void Function(String, double)>{};
   static final state = StreamController<PreviewState>.broadcast();
   static final errors = StreamController<String>.broadcast();
   static bool _set = false;
@@ -196,6 +208,10 @@ class _Router implements MediaEngineFlutterApi {
   @override
   void onProgress(String taskId, double progress) =>
       listeners[taskId]?.call(progress);
+
+  @override
+  void onReferenceProgress(String taskId, String stage, double progress) =>
+      stageListeners[taskId]?.call(stage, progress);
 
   @override
   void onPreviewState(

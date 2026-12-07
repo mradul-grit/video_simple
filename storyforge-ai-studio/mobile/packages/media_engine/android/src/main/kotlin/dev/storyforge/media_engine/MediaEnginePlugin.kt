@@ -120,9 +120,10 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
         FaceFinder.run(context, Uris.parse(uri), samples.toInt())
 
     override suspend fun analyzeReference(uri: String, taskId: String): StyleMeasurement =
-        ReferenceAnalyzer.run(context, Uris.parse(uri), taskId, tasks) { _, p ->
-            // Only a fraction leaves this call; never the video's Uri or name.
+        ReferenceAnalyzer.run(context, Uris.parse(uri), taskId, tasks) { stage, p ->
+            // Only the fixed stage name and a fraction leave this call; never the video's Uri or name.
             progress(taskId, p)
+            referenceProgress(taskId, stage, p)
         }
 
     override suspend fun createPreview(width: Long, height: Long): Long {
@@ -178,6 +179,10 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
     override fun canShareToReels(): Boolean = Sharing.canShareToReels(context)
 
     override fun shareToReels(uri: String, appId: String) = Sharing.shareToReels(context, activity, uri, appId)
+
+    private fun referenceProgress(taskId: String, stage: String, value: Double) {
+        scope.launch { runCatching { flutterApi.onReferenceProgress(taskId, stage, value) } }
+    }
 
     private fun progress(taskId: String, value: Double) {
         scope.launch { runCatching { flutterApi.onProgress(taskId, value) } }

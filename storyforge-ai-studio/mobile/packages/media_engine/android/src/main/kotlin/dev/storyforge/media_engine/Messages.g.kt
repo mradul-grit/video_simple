@@ -1493,6 +1493,29 @@ class MediaEngineFlutterApi(private val binaryMessenger: BinaryMessenger, privat
       }
     }
   }
+  /**
+   * Reference analysis progress with the stage name in plain words (for example "Listening to
+   * the sound"). [progress] is 0..1 within that stage. The name never holds the video's Uri or name.
+   */
+  suspend fun onReferenceProgress(taskIdArg: String, stageArg: String, progressArg: Double)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    return suspendCancellableCoroutine { continuation ->
+      val channelName = "dev.flutter.pigeon.media_engine.MediaEngineFlutterApi.onReferenceProgress$separatedMessageChannelSuffix"
+      val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+      channel.send(listOf(taskIdArg, stageArg, progressArg)) {
+        if (it is List<*>) {
+          if (it.size > 1) {
+            continuation.resumeWithException(FlutterError(it[0] as String, it[1] as String, it[2] as String?))
+          } else {
+            continuation.resume(Unit)
+          }
+        } else {
+          continuation.resumeWithException(MessagesPigeonUtils.createConnectionError(channelName))
+        } 
+      }
+    }
+  }
   /** Preview position/state, about 10 times a second while playing and on every change. */
   suspend fun onPreviewState(positionMsArg: Long, durationMsArg: Long, playingArg: Boolean, endedArg: Boolean)
 {
