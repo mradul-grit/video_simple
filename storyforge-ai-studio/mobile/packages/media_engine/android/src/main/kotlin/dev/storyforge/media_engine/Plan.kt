@@ -42,7 +42,68 @@ internal data class PlanSegment(
     val srcStartMs: Long,
     val srcEndMs: Long,
     val crop: PlanCrop,
+    /** The transition at the join after this segment; null = a hard cut (and for older plans). */
+    val transitionOut: PlanTransitionSpec? = null,
 )
+
+/** The five transition kinds; [key] is the name in the plan. */
+internal enum class PlanTransitionKind(val key: String) {
+    CROSS_DISSOLVE("cross_dissolve"),
+    FADE_COLOUR("fade_colour"),
+    ZOOM("zoom"),
+    SLIDE_PUSH("slide_push"),
+    FLASH("flash");
+
+    companion object {
+        fun of(key: String?): PlanTransitionKind? = values().firstOrNull { it.key == key }
+    }
+}
+
+/**
+ * A transition centred on the join after a segment: it covers [boundaryTimeUs] +- [durationUs] / 2
+ * on the output timeline. [durationUs] is already within 0.1-0.6 s and the shorter adjoining shot.
+ */
+internal data class PlanTransitionSpec(
+    val kind: PlanTransitionKind,
+    val boundaryTimeUs: Long,
+    val durationUs: Long,
+) {
+    val startUs get() = boundaryTimeUs - durationUs / 2
+    val endUs get() = boundaryTimeUs + durationUs / 2
+}
+
+internal const val MIN_TRANSITION_US = 100_000L
+internal const val MAX_TRANSITION_US = 600_000L
+
+/** One entry of the plan's `transitions` array, as written. Times are microseconds. */
+internal data class RawTransition(
+    val outSegment: String,
+    val inSegment: String,
+    val kind: String,
+    val boundaryTimeUs: Long,
+    val durationUs: Long,
+)
+
+/**
+ * Gives each segment its [PlanSegment.transitionOut]. An entry is dropped (that join stays a hard
+ * cut) when its kind is unknown, it is not between two segments that play one after the other, or
+ * nothing is left of it. The duration is limited to 0.1-0.6 s and then to the shorter adjoining
+ * shot, so a hand-edited or older plan cannot ask for more than the shots can give.
+ */
+internal fun attachTransitions(segments: List<PlanSegment>, raw: List<RawTransition>): List<PlanSegment> {
+    if (raw.isEmpty()) return segments
+    val byOut = HashMap<String, PlanTransitionSpec>()
+    for (r in raw) {
+        val i = segments.indexOfFirst { it.id == r.outSegment }
+        if (i < 0 || i + 1 >= segments.size || segments[i + 1].id != r.inSegment) continue
+        val kind = PlanTransitionKind.of(r.kind) ?: continue
+        val shorterUs = minOf(segments[i].srcEndMs - segments[i].srcStartMs, segments[i + 1].srcEndMs - segments[i + 1].srcStartMs) * 1000
+        val d = minOf(r.durationUs.coerceIn(MIN_TRANSITION_US, MAX_TRANSITION_US), shorterUs)
+        if (d <= 0 || r.boundaryTimeUs < 0) continue
+        byOut[r.outSegment] = PlanTransitionSpec(kind, r.boundaryTimeUs, d)
+    }
+    return segments.map { s -> byOut[s.id]?.let { s.copy(transitionOut = it) } ?: s }
+}
 
 /** A video added by the user (plan overlays.videos). Times are on the output timeline. */
 internal data class PlanVideoOverlay(
@@ -166,6 +227,17 @@ internal object PlanParser {
                     )
                 }
             }
+            val rawTransitions = root.optJSONArray("transitions")?.let { arr ->
+                (0 until arr.length()).map { arr.getJSONObject(it) }.map { t ->
+                    RawTransition(
+                        outSegment = t.getString("out_segment"),
+                        inSegment = t.getString("in_segment"),
+                        kind = t.getString("kind"),
+                        boundaryTimeUs = us(t.getDouble("time_s")),
+                        durationUs = us(t.getDouble("duration_s")),
+                    )
+                }
+            } ?: emptyList()
             if (segments.isEmpty()) {
                 throw FlutterError("PLAN_EMPTY", "Everything in this video is cut. Turn some cuts off.", null)
             }
@@ -254,7 +326,7 @@ internal object PlanParser {
                 fps = out.getDouble("fps"),
                 durationMs = (root.getDouble("duration_s") * 1000).roundToLong(),
                 sources = sources,
-                segments = segments,
+                segments = attachTransitions(segments, rawTransitions),
                 voice = voiceSources,
                 fadeMs = voice.getInt("fade_ms"),
                 subtitles = subtitles,

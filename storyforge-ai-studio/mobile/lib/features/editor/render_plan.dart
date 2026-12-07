@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:storyforge_mobile/features/style/style_profile.dart' show TransitionKind;
+
 /// The render plan (manifest v2): everything the native engine needs to preview and export
 /// the edit. Edit logic lives here in Dart; native code only executes the plan.
 /// Schema: EDIT_MANIFEST.v2.schema.json. Times are seconds; positions are fractions of the frame.
@@ -356,6 +358,20 @@ class OutputTimeline {
   }
 }
 
+/// The shortest and longest Transition_Duration, in seconds.
+const double kMinTransitionS = 0.1;
+const double kMaxTransitionS = 0.6;
+
+/// A transition at the join after one segment: its kind and wanted duration. The planner sets
+/// the duration; [buildRenderPlan] limits it to 0.1-0.6 s and to the shorter adjoining shot, so
+/// preview and export read the same value.
+class PlanTransitionSpec {
+  const PlanTransitionSpec({required this.kind, required this.durationS});
+
+  final TransitionKind kind;
+  final double durationS;
+}
+
 /// The finished plan.
 class RenderPlan {
   const RenderPlan({required this.projectId, required this.clips, required this.timeline, required this.json});
@@ -376,6 +392,12 @@ class RenderPlan {
 /// first, for the Hook_Line. They keep their relative order, everything else follows in clip
 /// order, and output times are recomputed, so the total length does not change. Unknown ids are
 /// ignored; empty (the default) builds exactly the plan that was built before this existed.
+///
+/// [transitions] maps a boundary id to the transition drawn there. A boundary id is the id of the
+/// segment that ends at the join (`seg_N`), so the join is that segment's end and the next played
+/// segment's start. Each one is written to the manifest's `transitions` array with the join's
+/// output time, centred on it. Ids that are not a join (unknown, or the last segment) are ignored.
+/// Empty (the default) writes no `transitions` key, so the plan is identical to before.
 RenderPlan buildRenderPlan({
   required String projectId,
   required List<PlanClip> clips,
@@ -383,6 +405,7 @@ RenderPlan buildRenderPlan({
   PlanSettings settings = const PlanSettings(),
   List<PlanMedia> media = const [],
   List<String> leadSegmentIds = const [],
+  Map<String, PlanTransitionSpec> transitions = const {},
 }) {
   final outAspect = settings.width / settings.height;
   final kept = <({String id, PlanClip clip, double a, double b})>[];
@@ -434,7 +457,34 @@ RenderPlan buildRenderPlan({
 
   final timeline = OutputTimeline(segments);
   final json = _toJson(projectId, clips, suggestions, settings, timeline, media);
+  final joins = _transitionJoins(segments, transitions);
+  if (joins.isNotEmpty) json['transitions'] = joins;
   return RenderPlan(projectId: projectId, clips: clips, timeline: timeline, json: json);
+}
+
+/// The manifest `transitions` entries, in playing order. Duration is limited to 0.1-0.6 s, then
+/// to the shorter of the two adjoining shots (so half of it fits on each side of the join).
+List<Map<String, Object?>> _transitionJoins(List<PlanSegment> segments, Map<String, PlanTransitionSpec> wanted) {
+  if (wanted.isEmpty) return const [];
+  final out = <Map<String, Object?>>[];
+  for (var i = 0; i + 1 < segments.length; i++) {
+    final a = segments[i], b = segments[i + 1];
+    final spec = wanted[a.id];
+    if (spec == null || spec.durationS.isNaN) continue;
+    final d = math.min(spec.durationS.clamp(kMinTransitionS, kMaxTransitionS), math.min(a.length, b.length));
+    // Rounded down so the written value never passes the shorter shot.
+    final dur = (d * 1000).floorToDouble() / 1000;
+    if (dur <= 0) continue;
+    out.add({
+      'boundary_id': a.id,
+      'out_segment': a.id,
+      'in_segment': b.id,
+      'kind': spec.kind.key,
+      'time_s': _r(a.outEnd),
+      'duration_s': dur,
+    });
+  }
+  return out;
 }
 
 /// The ranges of [0, duration] that are not cut, in order, without fragments shorter than [minKeep].
