@@ -16,6 +16,7 @@ import 'package:media_engine/media_engine.dart';
 import '../../core/crash_reporter.dart';
 import '../edit/edit_settings.dart' show Pace;
 import 'style_profile.dart';
+import 'subtitle_matcher.dart';
 
 // ---------------------------------------------------------------------------
 // Thresholds and limits (Requirements 2, 4 to 12). Named so the tests and the applier agree.
@@ -193,13 +194,14 @@ ReferenceCheckResult mapReferenceError(String? code) {
 
 /// Calls the phone's analysis once and builds the [StyleProfile].
 class StyleAnalyzer {
-  StyleAnalyzer({required MediaEngine engine, this.subtitleMatcher, DateTime Function()? now})
+  StyleAnalyzer({required MediaEngine engine, this.subtitleMatcher = nearestSubtitleStyle, DateTime Function()? now})
     : _engine = engine,
       _now = now ?? DateTime.now;
 
   final MediaEngine _engine;
 
-  /// The nearest Subtitle_Style search (task 3.3). Null leaves `styleCategory` empty.
+  /// The nearest Subtitle_Style search. Defaults to [nearestSubtitleStyle]; null leaves
+  /// `styleCategory` empty.
   final SubtitleMatcher? subtitleMatcher;
   final DateTime Function() _now;
 
