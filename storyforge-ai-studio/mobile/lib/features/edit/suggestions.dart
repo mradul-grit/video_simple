@@ -20,7 +20,8 @@ class EditItem {
 
   final String id;
 
-  /// cut.silence | cut.filler | cut.retake | cut.offtopic | subtitle | caption | image
+  /// cut.silence | cut.filler | cut.retake | cut.offtopic | cut.trim | zoom.step | subtitle | caption | image.
+  /// `zoom.step` is a Framing_Change at [start] ([end] equals it): no time is removed.
   final String kind;
   final String clipId;
   final double start;
@@ -42,6 +43,9 @@ bool itemOn(EditItem item, EditSettings s) {
     'cut.filler' => s.cuts && s.cutFillers,
     'cut.retake' => s.cuts && s.cutRetakes,
     'cut.offtopic' => s.cuts && s.cutOfftopic,
+    // Length_Trims and Framing_Changes added by a style: in the cuts category, each with its own
+    // switch (the item's `defaultOn`, or the user's override).
+    'cut.trim' || 'zoom.step' => s.cuts,
     'subtitle' => s.subtitles,
     'caption' => s.captions,
     'image' => s.images,
@@ -54,7 +58,7 @@ bool itemOn(EditItem item, EditSettings s) {
 
 /// The master switch an item belongs to (overrides never beat a switched-off category).
 bool categoryOn(String kind, EditSettings s) => switch (kind) {
-  'cut.silence' || 'cut.filler' || 'cut.retake' || 'cut.offtopic' => s.cuts,
+  'cut.silence' || 'cut.filler' || 'cut.retake' || 'cut.offtopic' || 'cut.trim' || 'zoom.step' => s.cuts,
   'subtitle' => s.subtitles,
   'caption' => s.captions,
   'image' => s.images,

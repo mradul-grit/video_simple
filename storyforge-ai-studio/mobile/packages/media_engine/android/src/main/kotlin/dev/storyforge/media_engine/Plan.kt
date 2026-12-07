@@ -46,6 +46,27 @@ internal data class PlanSegment(
     val transitionOut: PlanTransitionSpec? = null,
 )
 
+/**
+ * [segments] with every run of neighbours that is one unbroken stretch of the same clip joined
+ * into one segment (the next starts in the clip exactly where the previous ends). The planner
+ * splits a kept range at a Framing_Change into such neighbours, so the picture can change framing
+ * there while the voice plays through: building the voice from the joined runs means no fade at
+ * the split, so no dip or click in the middle of a word. A plan without such neighbours comes back
+ * unchanged.
+ */
+internal fun audioRuns(segments: List<PlanSegment>): List<PlanSegment> {
+    val out = ArrayList<PlanSegment>(segments.size)
+    for (s in segments) {
+        val last = out.lastOrNull()
+        if (last != null && last.clipId == s.clipId && last.srcEndMs == s.srcStartMs) {
+            out[out.size - 1] = last.copy(srcEndMs = s.srcEndMs, transitionOut = null)
+        } else {
+            out += s
+        }
+    }
+    return out
+}
+
 /** The five transition kinds; [key] is the name in the plan. */
 internal enum class PlanTransitionKind(val key: String) {
     CROSS_DISSOLVE("cross_dissolve"),

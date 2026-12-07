@@ -68,7 +68,8 @@ class PlanSuggestion {
 
   final String id;
 
-  /// cut.silence, cut.filler, cut.retake, cut.offtopic, subtitle, caption, image, ...
+  /// cut.silence, cut.filler, cut.retake, cut.offtopic, cut.trim, zoom.step (a Framing_Change at
+  /// [start], no time removed), subtitle, caption, image, ...
   final String kind;
   final String? clipId;
 
@@ -82,7 +83,8 @@ class PlanSuggestion {
 
   /// The category switch this item belongs to: cuts, subtitles, captions, images, music.
   String get category => switch (kind.split('.').first) {
-    'cut' => 'cuts',
+    // Framing changes (zoom.step) follow the cuts switch.
+    'cut' || 'zoom' => 'cuts',
     'subtitle' => 'subtitles',
     'caption' => 'captions',
     'image' => 'images',
@@ -296,9 +298,19 @@ class PlanSegment {
     required this.outStart,
     required this.crop,
     required this.zoom,
-  });
+    String? rangeId,
+    this.framingChangeOut = false,
+  }) : rangeId = rangeId ?? id;
 
   final String id;
+
+  /// The kept range (`seg_N`) this segment was cut from. Equal to [id] unless the range was split
+  /// at a Framing_Change or a Hook_Line edge, in which case [id] is `seg_N@<end in ms>`.
+  final String rangeId;
+
+  /// True when the join after this segment is a Framing_Change: the next segment is the same clip
+  /// from the same moment, so no time is removed and the sound goes on unbroken.
+  final bool framingChangeOut;
   final String clipId;
   final double srcStart;
   final double srcEnd;
@@ -347,14 +359,47 @@ class OutputTimeline {
   /// Output ranges covered by source range [start, end] of [clipId]. A range that spans a cut
   /// is split in two; pieces shorter than [minLen] are dropped.
   List<OutRange> mapRange(String clipId, double start, double end, {double minLen = 0.2}) {
-    final out = <OutRange>[];
+    final raw = <OutRange>[];
+    final lens = <double>[]; // source length of each piece, as the old per-segment check measured it
+    PlanSegment? prev;
+    var prevJoined = false;
     for (final s in segments) {
-      if (s.clipId != clipId) continue;
+      final p = prev;
+      prev = s;
+      if (s.clipId != clipId) {
+        prevJoined = false;
+        continue;
+      }
       final a = math.max(start, s.srcStart), b = math.min(end, s.srcEnd);
-      if (b - a < minLen) continue;
-      out.add((s.outStart + (a - s.srcStart), s.outStart + (b - s.srcStart)));
+      if (b <= a) {
+        prevJoined = false;
+        continue;
+      }
+      final piece = (s.outStart + (a - s.srcStart), s.outStart + (b - s.srcStart));
+      // Two segments that are one stretch of the clip (a split at a Framing_Change) play on without
+      // a break, so a range that crosses the join stays one range.
+      final continues =
+          prevJoined &&
+          raw.isNotEmpty &&
+          p != null &&
+          p.clipId == clipId &&
+          p.srcEnd == s.srcStart &&
+          (p.outEnd - s.outStart).abs() < 1e-9 &&
+          a == s.srcStart;
+      if (continues) {
+        raw[raw.length - 1] = (raw.last.$1, piece.$2);
+        lens[lens.length - 1] += b - a;
+      } else {
+        raw.add(piece);
+        lens.add(b - a);
+      }
+      // The next segment may continue this piece only if it reaches the end of this segment.
+      prevJoined = b == s.srcEnd;
     }
-    return out;
+    return [
+      for (var i = 0; i < raw.length; i++)
+        if (lens[i] >= minLen) raw[i],
+    ];
   }
 }
 
@@ -371,6 +416,9 @@ class PlanTransitionSpec {
   final TransitionKind kind;
   final double durationS;
 }
+
+/// A stretch of a clip (source seconds) that plays first: the Hook_Line.
+typedef LeadSpan = ({String clipId, double start, double end});
 
 /// The finished plan.
 class RenderPlan {
@@ -393,6 +441,19 @@ class RenderPlan {
 /// order, and output times are recomputed, so the total length does not change. Unknown ids are
 /// ignored; empty (the default) builds exactly the plan that was built before this existed.
 ///
+/// [leadSpans] does the same by time: the kept pieces inside each span play first. A kept range
+/// that runs past a span is split at the span's edges first (see below), so a Hook_Line that sits
+/// in the middle of a long kept range moves alone. Both may be given.
+///
+/// Switched-on `zoom.step` suggestions (Framing_Changes, only while `autoZoom` is on) split their
+/// kept range at the suggestion's `start` into two consecutive segments of the same clip. The
+/// source ranges are contiguous (the first ends where the second starts) and the zoom alternates as
+/// it does at any join, so no time is removed and no word moves. The pieces are named
+/// `seg_N@<end in ms>`; a range with no split keeps `seg_N`. A split that would leave a piece
+/// shorter than `minKeepS`, or is inside a photo, is ignored. Each piece is a segment, so
+/// [transitions] can sit at those joins, and `PlanSegment.framingChangeOut` marks them. The engine
+/// plays the voice through such a join without a fade (see `audioRuns` in Plan.kt).
+///
 /// [transitions] maps a boundary id to the transition drawn there. A boundary id is the id of the
 /// segment that ends at the join (`seg_N`), so the join is that segment's end and the next played
 /// segment's start. Each one is written to the manifest's `transitions` array with the join's
@@ -405,6 +466,7 @@ RenderPlan buildRenderPlan({
   PlanSettings settings = const PlanSettings(),
   List<PlanMedia> media = const [],
   List<String> leadSegmentIds = const [],
+  List<LeadSpan> leadSpans = const [],
   Map<String, PlanTransitionSpec> transitions = const {},
 }) {
   final outAspect = settings.width / settings.height;
@@ -420,15 +482,36 @@ RenderPlan buildRenderPlan({
     }
   }
 
-  var order = kept;
-  if (leadSegmentIds.isNotEmpty) {
+  // A kept range is split at each switched-on `zoom.step` (a Framing_Change: wide to close, or back)
+  // and at the edges of the lead spans (so only the Hook_Line moves, not the whole range around it).
+  // The pieces are the same clip with contiguous source ranges, so no time is removed and the words
+  // keep their times. A range with no split point stays one segment with its `seg_N` id, as before.
+  final pieces = <_Piece>[];
+  for (final k in kept) {
+    pieces.addAll(_splitRange(k, suggestions, settings, leadSpans));
+  }
+
+  var order = pieces;
+  if (leadSegmentIds.isNotEmpty || leadSpans.isNotEmpty) {
+    // An id names one piece; the id of a whole kept range (`seg_N`) names all its pieces. A piece is
+    // in a span when its middle is.
     final lead = leadSegmentIds.toSet();
-    order = [...kept.where((k) => lead.contains(k.id)), ...kept.where((k) => !lead.contains(k.id))];
+    bool inSpan(_Piece p) {
+      final mid = (p.a + p.b) / 2;
+      return leadSpans.any((s) => s.clipId == p.clip.id && mid >= s.start && mid <= s.end);
+    }
+
+    bool isLead(_Piece p) => lead.contains(p.id) || lead.contains(p.rangeId) || inSpan(p);
+    order = [...pieces.where(isLead), ...pieces.where((p) => !isLead(p))];
   }
 
   final segments = <PlanSegment>[];
   var out = 0.0;
-  for (final k in order) {
+  for (var i = 0; i < order.length; i++) {
+    final k = order[i];
+    final next = i + 1 < order.length ? order[i + 1] : null;
+    // Only a join that really continues the same clip without a gap is a Framing_Change.
+    final framingOut = k.framingChangeOut && next != null && next.clip.id == k.clip.id && next.a == k.b;
     // The punch-in alternates by position in the played order, so a moved line never lands next
     // to a segment with the same framing.
     final zoom = settings.autoZoom && segments.length.isOdd ? settings.zoomIn : 1.0;
@@ -436,6 +519,8 @@ RenderPlan buildRenderPlan({
     segments.add(
       PlanSegment(
         id: k.id,
+        rangeId: k.rangeId,
+        framingChangeOut: framingOut,
         clipId: k.clip.id,
         srcStart: k.a,
         srcEnd: k.b,
@@ -460,6 +545,85 @@ RenderPlan buildRenderPlan({
   final joins = _transitionJoins(segments, transitions);
   if (joins.isNotEmpty) json['transitions'] = joins;
   return RenderPlan(projectId: projectId, clips: clips, timeline: timeline, json: json);
+}
+
+/// One played stretch of a clip: a whole kept range, or a piece of one that was split.
+class _Piece {
+  const _Piece({
+    required this.id,
+    required this.rangeId,
+    required this.clip,
+    required this.a,
+    required this.b,
+    this.framingChangeOut = false,
+  });
+
+  final String id;
+  final String rangeId;
+  final PlanClip clip;
+  final double a;
+  final double b;
+
+  /// The split after this piece is a Framing_Change (not a Hook_Line edge).
+  final bool framingChangeOut;
+}
+
+/// Splits one kept range at the switched-on `zoom.step` suggestions of its clip (only while
+/// auto-zoom is on, since a framing change is the zoom alternating) and at the edges of the lead
+/// spans, so that only the spans move to the front. A split time is
+/// rounded to the millisecond so the two pieces share exactly one value, and it is ignored when it
+/// would leave a piece shorter than `minKeepS` (so every piece is a stretch the plan would keep) or
+/// when the clip is a photo. A range without split points stays one piece named `seg_N`; otherwise
+/// each piece is named `seg_N@<end in ms>`, so a join keeps its name whichever other splits are on.
+List<_Piece> _splitRange(
+  ({String id, PlanClip clip, double a, double b}) k,
+  List<PlanSuggestion> suggestions,
+  PlanSettings settings,
+  List<LeadSpan> leadSpans,
+) {
+  final points = <double, bool>{}; // time -> is a Framing_Change
+  if (!k.clip.isImage) {
+    void add(double at, {required bool framing}) {
+      final t = (at * 1000).round() / 1000;
+      if (t - k.a < settings.minKeepS || k.b - t < settings.minKeepS) return;
+      // A Hook_Line edge is a real cut in the story, so it wins over a Framing_Change at the same time.
+      points[t] = framing && (points[t] ?? true);
+    }
+
+    if (settings.autoZoom) {
+      for (final s in suggestions) {
+        if (s.kind == 'zoom.step' && s.clipId == k.clip.id && isEnabled(s, settings.switches)) {
+          add(s.start, framing: true);
+        }
+      }
+    }
+    for (final span in leadSpans) {
+      if (span.clipId != k.clip.id) continue;
+      add(span.start, framing: false);
+      add(span.end, framing: false);
+    }
+  }
+  if (points.isEmpty) return [_Piece(id: k.id, rangeId: k.id, clip: k.clip, a: k.a, b: k.b)];
+  final times = points.keys.toList()..sort();
+  final out = <_Piece>[];
+  var from = k.a;
+  for (final t in times) {
+    if (t - from < settings.minKeepS || k.b - t < settings.minKeepS) continue;
+    out.add(
+      _Piece(
+        id: '${k.id}@${(t * 1000).round()}',
+        rangeId: k.id,
+        clip: k.clip,
+        a: from,
+        b: t,
+        framingChangeOut: points[t]!,
+      ),
+    );
+    from = t;
+  }
+  if (out.isEmpty) return [_Piece(id: k.id, rangeId: k.id, clip: k.clip, a: k.a, b: k.b)];
+  out.add(_Piece(id: '${k.id}@${(k.b * 1000).round()}', rangeId: k.id, clip: k.clip, a: from, b: k.b));
+  return out;
 }
 
 /// The manifest `transitions` entries, in playing order. Duration is limited to 0.1-0.6 s, then

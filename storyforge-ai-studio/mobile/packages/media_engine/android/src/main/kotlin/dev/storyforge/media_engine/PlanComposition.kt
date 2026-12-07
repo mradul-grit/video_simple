@@ -64,7 +64,8 @@ internal object PlanComposition {
         // The voice sequence must be declared audio-only: otherwise CompositionPlayer also builds a
         // video pipeline for it, which clashes with the single-input video graph.
         val voiceSequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).apply {
-            plan.segments.forEach { seg ->
+            // One audio item per unbroken stretch: a Framing_Change splits the picture, never the voice.
+            audioRuns(plan.segments).forEach { seg ->
                 val src = plan.sources.getValue(seg.clipId)
                 val cleaned = plan.voice[seg.clipId]?.path
                 val lengthUs = (seg.srcEndMs - seg.srcStartMs) * 1000

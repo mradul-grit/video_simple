@@ -2,11 +2,14 @@
 /// Pure and deterministic: the same boundaries and rates always give the same plan, with no
 /// randomness. No I/O, no Riverpod.
 ///
-/// Limit of the current engine: the native overlay draws a transition only between two
-/// consecutive segments, so only segment joins can carry one. A Framing_Change inside one
-/// segment is listed as [ShotBoundaryKind.framingChange] and is planned only when the caller says
-/// the engine can draw it ([assignTransitions] `drawFramingChanges`). Otherwise those boundaries
-/// are left as Hard_Cuts and [TransitionPlan.status] is Partly_Matched with a note that says so.
+/// The native overlay draws a transition only between two consecutive segments. A Framing_Change
+/// is a real segment join: `buildRenderPlan` splits the kept range at each `zoom.step` into two
+/// consecutive segments of the same clip (contiguous source, alternating zoom, voice played
+/// through), so a Framing_Change carries a transition like any other join and blends the wide and
+/// the close framing of the same moment (Requirement 12.11). [shotBoundaries] lists the joins of a
+/// plan and marks those ([ShotBoundaryKind.framingChange]); they are eligible by default
+/// ([assignTransitions] `drawFramingChanges`). A caller whose engine cannot draw them passes false:
+/// they then stay Hard_Cuts and [TransitionPlan.status] is Partly_Matched with a note that says so.
 library;
 
 import 'dart:math' as math;
@@ -14,7 +17,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../edit/edit_settings.dart';
-import '../editor/render_plan.dart' show PlanTransitionSpec, kMaxTransitionS, kMinTransitionS;
+import '../editor/render_plan.dart' show PlanSegment, PlanTransitionSpec, kMaxTransitionS, kMinTransitionS;
 import 'style_applier.dart' show DimensionResult;
 import 'style_profile.dart';
 
@@ -56,6 +59,20 @@ class ShotBoundary {
   @override
   int get hashCode => Object.hash(id, outgoingLengthS, incomingLengthS, kind);
 }
+
+/// The Shot_Boundaries of a plan's segments, in playing order: the join after each segment but the
+/// last. A join that continues the same clip without a gap (a split at a Framing_Change) is a
+/// [ShotBoundaryKind.framingChange], any other a [ShotBoundaryKind.segmentJoin]. [assignTransitions]
+/// walks segment joins first and then Framing_Changes, so the order here does not matter.
+List<ShotBoundary> shotBoundaries(List<PlanSegment> segments) => [
+  for (var i = 0; i + 1 < segments.length; i++)
+    ShotBoundary(
+      id: segments[i].id,
+      outgoingLengthS: segments[i].length,
+      incomingLengthS: segments[i + 1].length,
+      kind: segments[i].framingChangeOut ? ShotBoundaryKind.framingChange : ShotBoundaryKind.segmentJoin,
+    ),
+];
 
 /// What [assignTransitions] decided.
 @immutable
@@ -150,9 +167,9 @@ Map<TransitionKind, int> _quotas(int n, Map<TransitionKind, double> targets) {
 /// the kinds are spread through the walk by always taking the one furthest behind its share, so
 /// the same input gives the same plan. Boundaries with a shorter shot of zero or less are skipped.
 ///
-/// Framing_Changes are eligible only when [drawFramingChanges] is true (the current engine draws
-/// transitions between two segments only). Skipped ones are counted in the notes and make the
-/// result Partly_Matched.
+/// Framing_Changes are eligible when [drawFramingChanges] is true (the default: they are real
+/// segment joins, see the library note). With false they are skipped; skipped ones are counted in
+/// the notes and make the result Partly_Matched.
 ///
 /// [referenceRates] is the share of boundaries per kind; [hardCutRate] the Hard_Cut share, which
 /// is taken to be what the kinds leave when null. [medianDurations] is per kind in seconds.
@@ -160,7 +177,7 @@ TransitionPlan assignTransitions(
   List<ShotBoundary> boundaries,
   Map<TransitionKind, double> referenceRates,
   Map<TransitionKind, double> medianDurations, {
-  bool drawFramingChanges = false,
+  bool drawFramingChanges = true,
 }) {
   final joins = [
     for (final b in boundaries)
@@ -250,8 +267,8 @@ TransitionPlan assignTransitions(
   if (skippedFraming > 0) {
     partly = true;
     notes.add(
-      '$skippedFraming framing change${skippedFraming == 1 ? '' : 's'} inside a shot stay hard cuts: '
-      'transitions are drawn only where one shot joins the next.',
+      '$skippedFraming framing change${skippedFraming == 1 ? '' : 's'} stay hard cuts: '
+      'this engine draws transitions only where one clip segment joins the next.',
     );
   }
 
@@ -275,7 +292,7 @@ TransitionsResult applyTransitions(
   EditSettings old,
   List<ShotBoundary> boundaries, {
   StructurePlan structure = StructurePlan.empty,
-  bool drawFramingChanges = false,
+  bool drawFramingChanges = true,
 }) {
   final d = profile.transitions;
   if (d.status.isNotMeasured) return TransitionsResult(old, d.status, const [], structure, null);

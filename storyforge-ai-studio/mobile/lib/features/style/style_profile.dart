@@ -1019,6 +1019,37 @@ class LengthTrim {
   int get hashCode => jsonEncode(toJson()).hashCode;
 }
 
+/// A Framing_Change the style added: a switch between the wide and the close framing at a
+/// Word_Boundary of a clip, with no time removed. Rendered as a switchable `zoom.step` suggestion.
+@immutable
+class FramingChange {
+  const FramingChange({required this.id, required this.clipId, required this.timeS, this.on = true});
+
+  factory FramingChange.fromJson(Map<String, dynamic> j) => FramingChange(
+    id: j['id'] as String? ?? '',
+    clipId: j['clip_id'] as String? ?? '',
+    timeS: (j['time_s'] as num?)?.toDouble() ?? 0,
+    on: j['on'] as bool? ?? true,
+  );
+
+  final String id;
+  final String clipId;
+
+  /// Source time in the clip, in seconds.
+  final double timeS;
+  final bool on;
+
+  FramingChange copyWith({bool? on}) => FramingChange(id: id, clipId: clipId, timeS: timeS, on: on ?? this.on);
+
+  Map<String, dynamic> toJson() => {'id': id, 'clip_id': clipId, 'time_s': timeS, 'on': on};
+
+  @override
+  bool operator ==(Object other) => other is FramingChange && jsonEncode(other.toJson()) == jsonEncode(toJson());
+
+  @override
+  int get hashCode => jsonEncode(toJson()).hashCode;
+}
+
 /// One transition at a segment join or Framing_Change, centred on the boundary.
 @immutable
 class PlanTransition {
@@ -1069,34 +1100,49 @@ class PlanTransition {
 /// Structure changes a style makes that settings fields alone cannot hold.
 @immutable
 class StructurePlan {
-  const StructurePlan({this.hookMoveOn = false, this.hookLineId, this.trims = const [], this.transitions = const []});
+  const StructurePlan({
+    this.hookMoveOn = false,
+    this.hookLineId,
+    this.trims = const [],
+    this.transitions = const [],
+    this.framingChanges = const [],
+  });
 
   factory StructurePlan.fromJson(Map<String, dynamic> j) => StructurePlan(
     hookMoveOn: j['hook_move_on'] as bool? ?? false,
     hookLineId: j['hook_line_id'] as String?,
     trims: [for (final t in (j['trims'] as List? ?? const [])) LengthTrim.fromJson((t as Map).cast())],
     transitions: [for (final t in (j['transitions'] as List? ?? const [])) PlanTransition.fromJson((t as Map).cast())],
+    framingChanges: [
+      for (final f in (j['framing_changes'] as List? ?? const [])) FramingChange.fromJson((f as Map).cast()),
+    ],
   );
 
   static const empty = StructurePlan();
 
   final bool hookMoveOn;
 
-  /// The segment run moved to the front, when [hookMoveOn].
+  /// The Hook_Line moved to the front, when [hookMoveOn]: `line_<number>`, the number being the
+  /// line's place among the project's Transcript_Lines (first line = 1).
   final String? hookLineId;
   final List<LengthTrim> trims;
   final List<PlanTransition> transitions;
+
+  /// Framing_Changes added to meet the reference's shot length.
+  final List<FramingChange> framingChanges;
 
   StructurePlan copyWith({
     bool? hookMoveOn,
     String? hookLineId,
     List<LengthTrim>? trims,
     List<PlanTransition>? transitions,
+    List<FramingChange>? framingChanges,
   }) => StructurePlan(
     hookMoveOn: hookMoveOn ?? this.hookMoveOn,
     hookLineId: hookLineId ?? this.hookLineId,
     trims: trims ?? this.trims,
     transitions: transitions ?? this.transitions,
+    framingChanges: framingChanges ?? this.framingChanges,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1104,6 +1150,8 @@ class StructurePlan {
     'hook_line_id': hookLineId,
     'trims': [for (final t in trims) t.toJson()],
     'transitions': [for (final t in transitions) t.toJson()],
+    // Written only when there are some, so a style from before Framing_Changes reads and writes the same.
+    if (framingChanges.isNotEmpty) 'framing_changes': [for (final f in framingChanges) f.toJson()],
   };
 
   @override
