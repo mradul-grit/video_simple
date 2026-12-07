@@ -112,6 +112,176 @@ class FaceInfo {
   int hits;
 }
 
+/// One Shot_Boundary found in a reference video (see [MediaEngineHostApi.analyzeReference]).
+class TransitionMeasurement {
+  TransitionMeasurement({
+    required this.boundaryTimeS,
+    required this.kind,
+    this.durationS,
+  });
+
+  double boundaryTimeS;
+
+  /// hard_cut | cross_dissolve | fade_colour | zoom | slide_push | flash | other
+  String kind;
+
+  /// Null for a hard cut; seconds for a measured transition.
+  double? durationS;
+}
+
+/// Numbers and categories measured on a reference video, on the phone. Nothing here holds the
+/// video's pictures, sound or recognised text.
+class StyleMeasurement {
+  StyleMeasurement({
+    required this.durationS,
+    required this.shapeClass,
+    required this.shotCount,
+    required this.avgShotLengthS,
+    required this.framingClass,
+    required this.hasSubtitles,
+    required this.hasHeadline,
+    required this.hasKeyPointText,
+    required this.pictureRatePerMin,
+    required this.hasMusic,
+    required this.brightness,
+    required this.contrast,
+    required this.saturation,
+    required this.warmth,
+    required this.notMatchedKinds,
+    required this.noFaceFound,
+    required this.noSpeechFound,
+    required this.noAudioTrack,
+    required this.tooFewShotBoundaries,
+    required this.transitions,
+    this.medianKeptPauseS,
+    this.punchInRate,
+    this.punchInStrength,
+    this.faceX,
+    this.faceY,
+    this.subtitleWordsPerChunk,
+    this.subtitleUppercase,
+    this.subtitleBox,
+    this.subtitleHasOutline,
+    this.subtitleHighlightMode,
+    this.subtitleEffect,
+    this.subtitleHasGradient,
+    this.subtitleHas3dDepth,
+    this.subtitleHasSpeakerName,
+    this.subtitleHasEmoji,
+    this.subtitleTwoLanguageLines,
+    this.subtitleFontClass,
+    this.subtitleTextColor,
+    this.subtitleHighlightColor,
+    this.subtitleBackColor,
+    this.subtitleCentreX,
+    this.subtitleCentreY,
+    this.subtitleTextHeightFrac,
+    this.subtitleScript,
+    this.headlineDurationS,
+    this.medianPictureOnScreenS,
+    this.pictureLayout,
+    this.musicLevelDb,
+    this.musicDuckClass,
+    this.musicDuckDepthDb,
+  });
+
+  double durationS;
+
+  /// vertical | portrait | square | landscape | other
+  String shapeClass;
+  int shotCount;
+  double avgShotLengthS;
+
+  /// Null: Not_Measured (no speech).
+  double? medianKeptPauseS;
+
+  /// Null: no speaker found.
+  double? punchInRate;
+  double? punchInStrength;
+
+  /// fill | fit
+  String framingClass;
+  double? faceX;
+  double? faceY;
+
+  bool hasSubtitles;
+  int? subtitleWordsPerChunk;
+  bool? subtitleUppercase;
+
+  /// none | block | bubble
+  String? subtitleBox;
+  bool? subtitleHasOutline;
+
+  /// none | spoken | karaoke | keywords
+  String? subtitleHighlightMode;
+
+  /// Word-by-word reveal: none | pop | bounce | typewriter
+  String? subtitleEffect;
+  bool? subtitleHasGradient;
+  bool? subtitleHas3dDepth;
+
+  /// Gates the Speaker-Based preset.
+  bool? subtitleHasSpeakerName;
+
+  /// Gates the Emoji-Enhanced preset.
+  bool? subtitleHasEmoji;
+
+  /// Gates the Bilingual preset.
+  bool? subtitleTwoLanguageLines;
+
+  /// system | montserratBlack | luckiestGuy | bebasNeue | courierPrime
+  String? subtitleFontClass;
+
+  /// ARGB ints. "Back" is the outline, box or depth colour, whichever the nearest preset has.
+  int? subtitleTextColor;
+  int? subtitleHighlightColor;
+  int? subtitleBackColor;
+  double? subtitleCentreX;
+  double? subtitleCentreY;
+  double? subtitleTextHeightFrac;
+
+  /// latin | devanagari | other; null when no subtitle text was found.
+  String? subtitleScript;
+
+  bool hasHeadline;
+  double? headlineDurationS;
+  bool hasKeyPointText;
+
+  double pictureRatePerMin;
+  double? medianPictureOnScreenS;
+
+  /// full | card
+  String? pictureLayout;
+
+  bool hasMusic;
+
+  /// Relative to speech, in dB.
+  double? musicLevelDb;
+
+  /// ducked | steady
+  String? musicDuckClass;
+  double? musicDuckDepthDb;
+
+  /// Look_Measures over the speaker shots.
+  double brightness;
+  double contrast;
+  double saturation;
+  double warmth;
+
+  /// transition | animated_text | camera_move | split_screen | sound_effect
+  List<String> notMatchedKinds;
+
+  bool noFaceFound;
+  bool noSpeechFound;
+  bool noAudioTrack;
+
+  /// Fewer than 4 boundaries: the Transitions dimension is Not_Measured.
+  bool tooFewShotBoundaries;
+
+  /// One per detected Shot_Boundary (a hard cut or a transition kind).
+  List<TransitionMeasurement> transitions;
+}
+
 @HostApi()
 abstract class MediaEngineHostApi {
   /// Reads clip facts. Accepts content:// URIs and absolute file paths.
@@ -157,6 +327,12 @@ abstract class MediaEngineHostApi {
   /// Finds the speaker's face on [samples] frames spread over the clip (on device).
   @async
   FaceInfo detectFace(String uri, int samples);
+
+  /// Measures a reference video on the phone. Progress arrives through
+  /// [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it. Throws
+  /// FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK or REF_OUT_OF_MEMORY.
+  @async
+  StyleMeasurement analyzeReference(String uri, String taskId);
 
   // ---- Preview: one live preview at a time, drawn into a Flutter texture. ----
 

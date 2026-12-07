@@ -7,6 +7,8 @@ import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports
+import 'package:media_engine/src/messages.g.dart' show MediaEngineHostApi, StyleMeasurement;
 import 'package:storyforge_mobile/app/app.dart';
 import 'package:storyforge_mobile/core/api_client.dart';
 import 'package:storyforge_mobile/core/cloud_auth.dart';
@@ -419,3 +421,57 @@ class FakeDeviceStorage extends DeviceStorage {
     });
   }
 }
+
+/// Native media engine without a phone. Only [analyzeReference] is answered here: it returns
+/// [measurement] (or throws [referenceError]) and records the Uris it was asked about. Wrap it in
+/// `MediaEngine(api: FakeMediaEngineHost())`. Other calls fail loudly, so a test that needs one
+/// must override it.
+class FakeMediaEngineHost extends MediaEngineHostApi {
+  FakeMediaEngineHost({StyleMeasurement? measurement}) : measurement = measurement ?? fakeStyleMeasurement();
+
+  StyleMeasurement measurement;
+
+  /// When set, [analyzeReference] throws it (for example `PlatformException(code: 'REF_UNREADABLE')`).
+  Object? referenceError;
+  final List<String> analyzedUris = [];
+
+  @override
+  Future<StyleMeasurement> analyzeReference(String uri, String taskId) async {
+    analyzedUris.add(uri);
+    final error = referenceError;
+    if (error != null) throw error;
+    return measurement;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('FakeMediaEngineHost: ${invocation.memberName} is not faked');
+}
+
+/// A 30 s vertical reference with every optional measure missing (nothing found yet).
+StyleMeasurement fakeStyleMeasurement({
+  double durationS = 30,
+  String shapeClass = 'vertical',
+  bool tooFewShotBoundaries = true,
+}) => StyleMeasurement(
+  durationS: durationS,
+  shapeClass: shapeClass,
+  shotCount: 0,
+  avgShotLengthS: 0,
+  framingClass: 'fill',
+  hasSubtitles: false,
+  hasHeadline: false,
+  hasKeyPointText: false,
+  pictureRatePerMin: 0,
+  hasMusic: false,
+  brightness: 0,
+  contrast: 0,
+  saturation: 0,
+  warmth: 0,
+  notMatchedKinds: const [],
+  noFaceFound: true,
+  noSpeechFound: true,
+  noAudioTrack: true,
+  tooFewShotBoundaries: tooFewShotBoundaries,
+  transitions: const [],
+);

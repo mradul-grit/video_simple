@@ -1,0 +1,109 @@
+package dev.storyforge.media_engine
+
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
+
+/**
+ * Measures a reference video on the phone. This first version only probes the file (length and
+ * shape); the measurers for shots, faces, sound, text, pictures and look are added in later tasks
+ * and fill the remaining fields. Nothing about the video (name, Uri, pictures, text) is logged.
+ */
+internal object ReferenceAnalyzer {
+    suspend fun run(
+        context: Context,
+        uri: Uri,
+        taskId: String,
+        tasks: TaskRegistry,
+        onProgress: (stage: String, progress: Double) -> Unit,
+    ): StyleMeasurement = coroutineScope {
+        // The registry is touched on the calling (main) thread only; the work runs on IO.
+        val work = async(Dispatchers.IO) { measure(context, uri, onProgress) }
+        tasks.put(taskId) { work.cancel() }
+        try {
+            work.await()
+        } catch (e: CancellationException) {
+            // A cancel() call stops only the work, not the caller: report it like the other tasks.
+            if (work.isCancelled && coroutineContext[Job]?.isActive != false) {
+                throw FlutterError("CANCELLED", "Cancelled.", null)
+            }
+            throw e
+        } finally {
+            tasks.remove(taskId)
+        }
+    }
+
+    private suspend fun measure(
+        context: Context,
+        uri: Uri,
+        onProgress: (stage: String, progress: Double) -> Unit,
+    ): StyleMeasurement {
+        val mmr = MediaMetadataRetriever()
+        try {
+            onProgress("Opening the video", 0.0)
+            try {
+                mmr.setDataSource(context, uri)
+            } catch (e: Exception) {
+                throw FlutterError("REF_UNREADABLE", "This video can't be read.", null)
+            }
+            if (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != "yes") {
+                throw FlutterError("REF_NO_VIDEO_TRACK", "This file has no picture.", null)
+            }
+            coroutineContext.ensureActive()
+            val durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val width = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val height = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val rotation = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val hasAudio = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+            val turned = rotation == 90 || rotation == 270
+            val shown = if (turned) height to width else width to height
+            onProgress("Opening the video", 1.0)
+
+            val durationS = durationMs / 1000.0
+            return StyleMeasurement(
+                durationS = durationS,
+                shapeClass = shapeClass(shown.first, shown.second),
+                shotCount = 0,
+                avgShotLengthS = 0.0,
+                framingClass = "fill",
+                hasSubtitles = false,
+                hasHeadline = false,
+                hasKeyPointText = false,
+                pictureRatePerMin = 0.0,
+                hasMusic = false,
+                brightness = 0.0,
+                contrast = 0.0,
+                saturation = 0.0,
+                warmth = 0.0,
+                notMatchedKinds = emptyList(),
+                noFaceFound = true,
+                noSpeechFound = true,
+                noAudioTrack = !hasAudio,
+                tooFewShotBoundaries = true,
+                transitions = emptyList(),
+            )
+        } finally {
+            mmr.release()
+        }
+    }
+
+    /** vertical (9:16 or taller), portrait (4:5 style), square, landscape, or other. */
+    internal fun shapeClass(width: Int, height: Int): String {
+        if (width <= 0 || height <= 0) return "other"
+        val ratio = width.toDouble() / height
+        return when {
+            ratio in 0.50..0.60 -> "vertical"
+            ratio in 0.75..0.85 -> "portrait"
+            ratio in 0.95..1.05 -> "square"
+            ratio in 1.60..1.90 -> "landscape"
+            else -> "other"
+        }
+    }
+}

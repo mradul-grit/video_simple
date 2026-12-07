@@ -117,6 +117,12 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
     override suspend fun detectFace(uri: String, samples: Long): FaceInfo =
         FaceFinder.run(context, Uris.parse(uri), samples.toInt())
 
+    override suspend fun analyzeReference(uri: String, taskId: String): StyleMeasurement =
+        ReferenceAnalyzer.run(context, Uris.parse(uri), taskId, tasks) { _, p ->
+            // Only a fraction leaves this call; never the video's Uri or name.
+            progress(taskId, p)
+        }
+
     override suspend fun createPreview(width: Long, height: Long): Long {
         preview?.dispose()
         val controller = PreviewController(

@@ -7,7 +7,13 @@ import 'dart:async';
 import 'src/messages.g.dart';
 
 export 'src/messages.g.dart'
-    show ClipInfo, DeviceProfile, FaceInfo, VideoCutResult;
+    show
+        ClipInfo,
+        DeviceProfile,
+        FaceInfo,
+        StyleMeasurement,
+        TransitionMeasurement,
+        VideoCutResult;
 
 /// What the live preview is doing. [positionMs] and [durationMs] are on the output timeline.
 class PreviewState {
@@ -92,6 +98,18 @@ class MediaEngine {
   /// Median face position over [samples] frames (fractions of the displayed frame).
   Future<FaceInfo> detectFace(String uri, {int samples = 8}) =>
       _api.detectFace(uri, samples);
+
+  /// Measures a reference video on the phone. Pass [taskId] to be able to [cancel] it. Throws a
+  /// PlatformException with code REF_UNREADABLE, REF_NO_VIDEO_TRACK, REF_OUT_OF_MEMORY or CANCELLED.
+  Future<StyleMeasurement> analyzeReference(
+    String uri, {
+    String? taskId,
+    void Function(double)? onProgress,
+  }) => _withProgress(
+    taskId ?? newTaskId(),
+    (id) => _api.analyzeReference(uri, id),
+    onProgress,
+  );
 
   // ---- Preview ----
 
