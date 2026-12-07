@@ -71,13 +71,20 @@ internal object ReferenceAnalyzer {
             // One decode pass; later measurers join the consumer list instead of decoding again.
             val shotDetector = ShotDetector()
             val faceMeter = FaceMeter(FrameSampler.sampleCount(durationS))
+            val textDetector = TextRegionDetector(FrameSampler.sampleCount(durationS), FrameSampler.stepFor(durationS))
             val (sampleW, sampleH) = FrameSampler.sampleSize(shown.first, shown.second)
+            val text: TextResult
             try {
-                FrameSampler.run(mmr, durationS, sampleW, sampleH, listOf(shotDetector, faceMeter)) {
-                    onProgress("Finding the cuts and faces", it)
+                FrameSampler.run(mmr, durationS, sampleW, sampleH, listOf(shotDetector, faceMeter, textDetector)) {
+                    onProgress("Finding the cuts, faces and text", it)
                 }
+                // A few targeted high-resolution frames for the subtitle colours (bounded).
+                onProgress("Reading the subtitle look", 0.0)
+                text = textDetector.finish(mmr, shown.first, shown.second)
+                onProgress("Reading the subtitle look", 1.0)
             } finally {
                 faceMeter.close()
+                textDetector.close()
             }
             val shots = shotDetector.result(durationS)
             val faces = faceMeter.result(shots.boundaries)
@@ -102,6 +109,7 @@ internal object ReferenceAnalyzer {
                 if (shots.hasSplitScreen) add("split_screen")
                 addAll(TransitionDetector.notMatchedKinds(transitions))
                 if (audio.hasSoundEffects) add("sound_effect")
+                if (text.hasAnimatedText) add("animated_text")
             }
 
             return StyleMeasurement(
@@ -114,9 +122,29 @@ internal object ReferenceAnalyzer {
                 punchInStrength = faces.punchInStrength,
                 faceX = faces.faceX,
                 faceY = faces.faceY,
-                hasSubtitles = false,
-                hasHeadline = false,
-                hasKeyPointText = false,
+                hasSubtitles = text.hasSubtitles,
+                subtitleWordsPerChunk = text.wordsAtOnce?.toLong(),
+                subtitleUppercase = text.uppercase,
+                subtitleBox = text.box,
+                subtitleHasOutline = text.hasOutline,
+                subtitleHighlightMode = text.highlightMode,
+                subtitleEffect = text.effect,
+                subtitleHasGradient = text.hasGradient,
+                subtitleHas3dDepth = text.has3dDepth,
+                subtitleHasSpeakerName = text.hasSpeakerName,
+                subtitleHasEmoji = text.hasEmoji,
+                subtitleTwoLanguageLines = text.twoLanguageLines,
+                subtitleFontClass = text.fontClass,
+                subtitleTextColor = text.textColor?.toLong()?.and(0xFFFFFFFFL),
+                subtitleHighlightColor = text.highlightColor?.toLong()?.and(0xFFFFFFFFL),
+                subtitleBackColor = text.backColor?.toLong()?.and(0xFFFFFFFFL),
+                subtitleCentreX = text.centreX,
+                subtitleCentreY = text.centreY,
+                subtitleTextHeightFrac = text.textHeightFrac,
+                subtitleScript = text.script,
+                hasHeadline = text.hasHeadline,
+                headlineDurationS = text.headlineDurationS,
+                hasKeyPointText = text.hasKeyPointText,
                 pictureRatePerMin = 0.0,
                 medianKeptPauseS = audio.medianKeptPauseS,
                 hasMusic = audio.hasMusic,

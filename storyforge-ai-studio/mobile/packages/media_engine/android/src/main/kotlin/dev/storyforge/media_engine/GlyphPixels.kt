@@ -1,0 +1,402 @@
+package dev.storyforge.media_engine
+
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** A picture as ARGB ints, row by row. Pure data, so the measures below run in plain JVM tests. */
+internal class Raster(val w: Int, val h: Int, val px: IntArray) {
+    fun at(x: Int, y: Int): Int = px[y * w + x]
+}
+
+/** A pixel rectangle; [r] and [b] are exclusive. */
+internal class PxRect(val l: Int, val t: Int, val r: Int, val b: Int) {
+    val w: Int get() = r - l
+    val h: Int get() = b - t
+
+    fun clipTo(raster: Raster) = PxRect(max(0, l), max(0, t), min(raster.w, r), min(raster.h, b))
+    fun grow(by: Int) = PxRect(l - by, t - by, r + by, b + by)
+}
+
+/**
+ * What the pixels under one subtitle say about its look. Colours are opaque ARGB; the recognised
+ * words themselves are never needed here, only where the glyphs are.
+ */
+internal class GlyphLook(
+    /** none | block | bubble */
+    val boxKind: String,
+    val boxColor: Int?,
+    /** Outline colour, or null when the glyphs have no outline. */
+    val outlineColor: Int?,
+    /** Colour of the extruded layers, or null when the glyphs are flat. */
+    val depthColor: Int?,
+    val gradient: Boolean,
+    /** Fill colour (the top colour when there is a gradient). */
+    val textColor: Int?,
+    /** Share of the text rectangle covered by the glyph fill, 0..1. */
+    val fillRatio: Double,
+)
+
+/**
+ * Pixel measures for the Subtitle_Features that need colour: text colour, outline, box (block or
+ * bubble), gradient and 3D depth. All pure functions over a [Raster]. They are heuristics tuned
+ * for the 19 StoryForge presets and look at one frame at a time.
+ */
+internal object GlyphPixels {
+    /** A pixel counts as glyph when its colour is this far (sum of channel differences) from the background. */
+    const val FG_DIST = 90
+
+    /** Pixels closer than this to a cluster centre belong to the cluster. */
+    const val CLUSTER_DIST = 70
+
+    /** Fewer glyph pixels than this and no colour is reported. */
+    const val MIN_FG = 12
+
+    /** A luma step this big between two rows (or columns) counts towards a box edge. */
+    const val EDGE_STEP = 14
+
+    /** Share of the strip that must step the same way for the line to be a box edge. */
+    const val EDGE_CONSISTENCY = 0.8
+
+    /** Colour of the glyph fill under [text], or null when it cannot be told. Used per word. */
+    fun fillColour(r: Raster, text: PxRect): Int? = analyse(r, text).textColor
+
+    /** Everything measurable under [text], including the box behind it. */
+    fun measure(r: Raster, text: PxRect): GlyphLook {
+        val rect = text.clipTo(r)
+        if (rect.w < 4 || rect.h < 4) return empty()
+        val box = detectBox(r, rect)
+        val look = analyse(r, rect)
+        return GlyphLook(
+            boxKind = box?.kind ?: "none",
+            boxColor = box?.color,
+            outlineColor = look.outlineColor,
+            depthColor = look.depthColor,
+            gradient = look.gradient,
+            textColor = look.textColor,
+            fillRatio = look.fillRatio,
+        )
+    }
+
+    private fun empty() = GlyphLook("none", null, null, null, false, null, 0.0)
+
+    // ---------------------------------------------------------------- colour helpers
+
+    fun l1(a: Int, b: Int): Int =
+        abs(((a shr 16) and 255) - ((b shr 16) and 255)) +
+            abs(((a shr 8) and 255) - ((b shr 8) and 255)) +
+            abs((a and 255) - (b and 255))
+
+    fun luma(c: Int): Int = (299 * ((c shr 16) and 255) + 587 * ((c shr 8) and 255) + 114 * (c and 255)) / 1000
+
+    private fun rgb(r: Int, g: Int, b: Int): Int = (0xFF shl 24) or (r.coerceIn(0, 255) shl 16) or
+        (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
+
+    /** Per-channel median of [colours]; null when empty. */
+    fun medianColour(colours: List<Int>): Int? {
+        if (colours.isEmpty()) return null
+        fun ch(shift: Int) = colours.map { (it shr shift) and 255 }.sorted()[colours.size / 2]
+        return rgb(ch(16), ch(8), ch(0))
+    }
+
+    // ---------------------------------------------------------------- box
+
+    internal class BoxFind(val kind: String, val color: Int)
+
+    /**
+     * A box is a straight edge, parallel to the text, on both the top and the bottom side (or on
+     * one side when the text sits against the frame edge), at similar distances. Edges are found
+     * from luma steps shared by most of the strip, so a see-through box over video counts too.
+     */
+    fun detectBox(r: Raster, t: PxRect): BoxFind? {
+        val h = t.h
+        val maxExt = max(6, h)
+        val top = edgeOffset(r, t, TOP, maxExt)
+        val bottom = edgeOffset(r, t, BOTTOM, maxExt)
+        val roomAbove = t.t - maxExt - 2 >= 0
+        val roomBelow = t.b + maxExt + 2 <= r.h
+        val ok = (top >= 0 && bottom >= 0 && abs(top - bottom) <= max(4, (0.6 * h).roundToInt())) ||
+            (top >= 0 && !roomBelow) || (bottom >= 0 && !roomAbove)
+        if (!ok) return null
+        val kTop = if (top >= 0) top else bottom
+        val kBottom = if (bottom >= 0) bottom else top
+
+        // Colour of the band between the text and the edges (rows only, text width).
+        val band = ArrayList<Int>()
+        val xs = max(0, t.l)
+        val xe = min(r.w, t.r)
+        for (k in 2..kTop) {
+            val y = t.t - k
+            if (y < 0) break
+            for (x in xs until xe step 2) band += r.at(x, y)
+        }
+        for (k in 2..kBottom) {
+            val y = t.b - 1 + k
+            if (y >= r.h) break
+            for (x in xs until xe step 2) band += r.at(x, y)
+        }
+        val colour = medianColour(band) ?: return null
+        val uniform = band.count { l1(it, colour) <= 45 } >= 0.8 * band.size
+        val boxColor = if (uniform) colour else ((0xB8 shl 24) or (colour and 0xFFFFFF))
+
+        // Corners: a bubble is round, so the corner pixels of the box rectangle are outside it.
+        val left = edgeOffset(r, t, LEFT, max(8, 2 * h))
+        val right = edgeOffset(r, t, RIGHT, max(8, 2 * h))
+        var kind = "block"
+        if (left >= 0 && right >= 0) {
+            val x0 = t.l - left + 1
+            val x1 = t.r - 1 + right - 1
+            val y0 = t.t - kTop + 1
+            val y1 = t.b - 1 + kBottom - 1
+            val inset = 2
+            var inside = 0
+            for ((cx, cy) in listOf(x0 + inset to y0 + inset, x1 - inset to y0 + inset, x0 + inset to y1 - inset, x1 - inset to y1 - inset)) {
+                if (cx in 0 until r.w && cy in 0 until r.h && l1(r.at(cx, cy), colour) <= 60) inside++
+            }
+            if (inside < 3) kind = "bubble"
+        }
+        return BoxFind(kind, boxColor)
+    }
+
+    private const val TOP = 0
+    private const val BOTTOM = 1
+    private const val LEFT = 2
+    private const val RIGHT = 3
+
+    /**
+     * Distance in pixels from the text edge to the first line of luma steps shared by at least
+     * [EDGE_CONSISTENCY] of the strip beside the text, or -1.
+     */
+    private fun edgeOffset(r: Raster, t: PxRect, side: Int, maxExt: Int): Int {
+        for (k in 2..maxExt) {
+            var pos = 0
+            var neg = 0
+            var n = 0
+            val horizontal = side == TOP || side == BOTTOM
+            // Side edges use the middle half of the text height, so rounded corners do not hide them.
+            val from = if (horizontal) max(0, t.l) else max(0, t.t + t.h / 4)
+            val to = if (horizontal) min(r.w, t.r) else min(r.h, t.b - t.h / 4)
+            if (to <= from) return -1
+            for (i in from until to) {
+                val inX: Int
+                val inY: Int
+                val outX: Int
+                val outY: Int
+                when (side) {
+                    TOP -> { inX = i; inY = t.t - k; outX = i; outY = t.t - k - 1 }
+                    BOTTOM -> { inX = i; inY = t.b - 1 + k; outX = i; outY = t.b + k }
+                    LEFT -> { inX = t.l - k; inY = i; outX = t.l - k - 1; outY = i }
+                    else -> { inX = t.r - 1 + k; inY = i; outX = t.r + k; outY = i }
+                }
+                if (outX !in 0 until r.w || outY !in 0 until r.h || inX !in 0 until r.w || inY !in 0 until r.h) return -1
+                val d = luma(r.at(outX, outY)) - luma(r.at(inX, inY))
+                n++
+                if (d >= EDGE_STEP) pos++ else if (d <= -EDGE_STEP) neg++
+            }
+            if (max(pos, neg) >= EDGE_CONSISTENCY * n) return k
+        }
+        return -1
+    }
+
+    // ---------------------------------------------------------------- glyph colours
+
+    private class Cluster(val index: Int, val centre: Int) {
+        var count = 0
+        var sumY = 0L
+        val open = IntArray(4) // pixels with background D px away: up, down, left, right
+        val meanY: Double get() = if (count == 0) 0.0 else sumY.toDouble() / count
+        fun exposure(dir: Int): Double = if (count == 0) 0.0 else open[dir].toDouble() / count
+        val totalExposure: Double get() = (0 until 4).sumOf { exposure(it) } / 4.0
+    }
+
+    private class Analysis(
+        val textColor: Int?,
+        val outlineColor: Int?,
+        val depthColor: Int?,
+        val gradient: Boolean,
+        val fillRatio: Double,
+    )
+
+    private fun analyse(r: Raster, text: PxRect): Analysis {
+        val none = Analysis(null, null, null, false, 0.0)
+        val rect = text.clipTo(r)
+        if (rect.w < 2 || rect.h < 2) return none
+        val grow = max(2, (0.10 * rect.h).roundToInt())
+        val region = rect.grow(grow).clipTo(r)
+        val rw = region.w
+        val rh = region.h
+
+        // Background: median of a thin ring a little outside the glyph rectangle.
+        val off = max(3, (0.12 * rect.h).roundToInt())
+        val ring = ArrayList<Int>()
+        val outer = rect.grow(off + 2)
+        val inner = rect.grow(off)
+        val ox0 = max(0, outer.l)
+        val oy0 = max(0, outer.t)
+        val ox1 = min(r.w, outer.r)
+        val oy1 = min(r.h, outer.b)
+        for (y in oy0 until oy1) {
+            for (x in ox0 until ox1) {
+                if (x in inner.l until inner.r && y in inner.t until inner.b) continue
+                if (((x + y) and 1) == 0) ring += r.at(x, y)
+            }
+        }
+        val bg = medianColour(ring) ?: r.at(rect.l, rect.t)
+
+        val fg = BooleanArray(rw * rh)
+        var fgCount = 0
+        for (y in 0 until rh) {
+            for (x in 0 until rw) {
+                if (l1(r.at(region.l + x, region.t + y), bg) > FG_DIST) {
+                    fg[y * rw + x] = true
+                    fgCount++
+                }
+            }
+        }
+        if (fgCount < MIN_FG) return none
+
+        val clusterOf = IntArray(rw * rh) { -1 }
+        val clusters = ArrayList<Cluster>()
+        for (round in 0 until 3) {
+            val bins = IntArray(4096)
+            val sums = LongArray(4096 * 3)
+            var left = 0
+            for (i in fg.indices) {
+                if (!fg[i] || clusterOf[i] >= 0) continue
+                val c = r.at(region.l + i % rw, region.t + i / rw)
+                val bin = (((c shr 20) and 15) shl 8) or (((c shr 12) and 15) shl 4) or ((c shr 4) and 15)
+                bins[bin]++
+                sums[bin * 3] += ((c shr 16) and 255).toLong()
+                sums[bin * 3 + 1] += ((c shr 8) and 255).toLong()
+                sums[bin * 3 + 2] += (c and 255).toLong()
+                left++
+            }
+            var best = 0
+            for (b in bins.indices) if (bins[b] > bins[best]) best = b
+            if (bins[best] < max(MIN_FG, (0.08 * fgCount).toInt())) break
+            val centre = rgb(
+                (sums[best * 3] / bins[best]).toInt(),
+                (sums[best * 3 + 1] / bins[best]).toInt(),
+                (sums[best * 3 + 2] / bins[best]).toInt(),
+            )
+            val cl = Cluster(round, centre)
+            for (i in fg.indices) {
+                if (!fg[i] || clusterOf[i] >= 0) continue
+                if (l1(r.at(region.l + i % rw, region.t + i / rw), centre) <= CLUSTER_DIST) clusterOf[i] = round
+            }
+            clusters += cl
+            if (left <= 0) break
+        }
+        if (clusters.isEmpty()) return none
+
+        // How exposed each cluster is to the background, in each direction, D pixels away.
+        val d = max(2, ceil(0.10 * rect.h).toInt())
+        fun open(x: Int, y: Int): Boolean = x !in 0 until rw || y !in 0 until rh || !fg[y * rw + x]
+        for (y in 0 until rh) {
+            for (x in 0 until rw) {
+                val ci = clusterOf[y * rw + x]
+                if (ci < 0) continue
+                val c = clusters[ci]
+                c.count++
+                c.sumY += y
+                if (open(x, y - d)) c.open[0]++
+                if (open(x, y + d)) c.open[1]++
+                if (open(x - d, y)) c.open[2]++
+                if (open(x + d, y)) c.open[3]++
+            }
+        }
+        val used = clusters.filter { it.count > 0 }
+        if (used.isEmpty()) return none
+
+        // The fill is the biggest cluster, unless a nearly-as-big cluster is much less exposed
+        // above and below (then the biggest is a thick outline around it).
+        fun vertical(c: Cluster) = (c.exposure(0) + c.exposure(1)) / 2.0
+        var main = used.maxByOrNull { it.count }!!
+        val shielded = used.filter { it !== main && it.count >= 0.4 * main.count && vertical(it) + 0.08 < vertical(main) }
+            .minByOrNull { vertical(it) }
+        if (shielded != null) main = shielded
+        var outline: Cluster? = null
+        var depth: Cluster? = null
+        val fillLike = ArrayList<Cluster>()
+        fillLike += main
+        for (c in used) {
+            if (c === main) continue
+            if (c.exposure(0) >= 0.12 && c.exposure(1) >= 0.12 &&
+                c.exposure(0) + c.exposure(1) >= main.exposure(0) + main.exposure(1) + 0.15
+            ) {
+                if (outline == null || c.count > outline.count) outline = c
+            } else if (c.exposure(1) >= 0.25 && c.exposure(0) < 0.1 && c.meanY > main.meanY &&
+                c.count >= 0.15 * main.count && depthThickness(clusterOf, rw, rh, c.index, main.index) >= 0.06 * rect.h
+            ) {
+                if (depth == null || c.count > depth.count) depth = c
+            } else if (abs(vertical(c) - vertical(main)) < 0.15) {
+                fillLike += c
+            }
+        }
+
+        // Gradient: the fill colour changes from the top of the glyphs to the bottom, and not from left to right.
+        val fillIdx = fillLike.map { it.index }.toSet()
+        val topBand = ArrayList<Int>()
+        val bottomBand = ArrayList<Int>()
+        val leftHalf = ArrayList<Int>()
+        val rightHalf = ArrayList<Int>()
+        var fillPixels = 0
+        for (y in 0 until rh) {
+            for (x in 0 until rw) {
+                val ci = clusterOf[y * rw + x]
+                if (ci < 0 || ci !in fillIdx) continue
+                fillPixels++
+                val c = r.at(region.l + x, region.t + y)
+                if (y < 0.4 * rh) topBand += c else if (y >= 0.6 * rh) bottomBand += c
+                if (x < rw / 2) leftHalf += c else rightHalf += c
+            }
+        }
+        var gradient = false
+        var textColour: Int = main.centre
+        if (topBand.size >= MIN_FG && bottomBand.size >= MIN_FG) {
+            val top = medianColour(topBand)!!
+            val bottom = medianColour(bottomBand)!!
+            val l = medianColour(leftHalf)
+            val rr = medianColour(rightHalf)
+            val sideways = if (l != null && rr != null) l1(l, rr) else 0
+            if (l1(top, bottom) > 60 && sideways < 70) {
+                gradient = true
+                textColour = top
+            }
+        }
+        return Analysis(
+            textColor = textColour,
+            outlineColor = outline?.centre,
+            depthColor = depth?.centre,
+            gradient = gradient,
+            fillRatio = fillPixels.toDouble() / (rect.w.toDouble() * rect.h),
+        )
+    }
+
+    /** Mean height, in pixels, of the depth cluster's vertical runs under fill pixels. */
+    private fun depthThickness(clusterOf: IntArray, w: Int, h: Int, depth: Int, fill: Int): Double {
+        var runs = 0
+        var total = 0
+        for (x in 0 until w) {
+            var y = 0
+            while (y < h) {
+                if (clusterOf[y * w + x] == fill) {
+                    var yy = y
+                    while (yy < h && clusterOf[yy * w + x] == fill) yy++
+                    var run = 0
+                    while (yy + run < h && clusterOf[(yy + run) * w + x] == depth) run++
+                    if (run > 0) {
+                        runs++
+                        total += run
+                    }
+                    y = yy + run
+                } else {
+                    y++
+                }
+            }
+        }
+        return if (runs == 0) 0.0 else total.toDouble() / runs
+    }
+}

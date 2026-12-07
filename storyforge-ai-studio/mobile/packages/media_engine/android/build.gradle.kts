@@ -80,6 +80,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // Face position for framing, zoom and light. Bundled model: works offline, ~7 MB.
     implementation("com.google.mlkit:face-detection:16.1.7")
+    // On-screen text in a reference video (Latin and Devanagari), measured then discarded.
+    // Bundled models, work offline: about 4 MB per script per CPU architecture in the APK.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.2")
 }
