@@ -7,8 +7,11 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../edit/edit_settings.dart';
+import '../edit/subtitle_look.dart';
+import '../edit/suggestions.dart' show EditItem, itemOn;
 import '../projects/output_format.dart';
 import 'style_profile.dart';
+import 'subtitle_matcher.dart';
 
 /// Close-framing zoom limits (Requirement 5.6).
 const double kPunchInMin = 1.05;
@@ -224,4 +227,306 @@ String? lengthOverrunNote({required StyleProfile profile, required double editDu
   if (editDurationS <= ref * (1 + kLengthOverrunRatio)) return null;
   return 'Your edit is ${_fmt(editDurationS)} s; the reference is ${_fmt(ref)} s. '
       'To shorten it, switch on Structure, Pace, retakes or off-topic asides.';
+}
+
+// ---------------------------------------------------------------------------
+// Subtitle_Look (Requirements 6.11 to 6.15, 6.17, 6.19)
+// ---------------------------------------------------------------------------
+
+/// Words shown at once (Requirement 6.13).
+const int kSubtitleWordsMin = 1;
+const int kSubtitleWordsMax = 6;
+
+/// Subtitle position limits, as fractions of the frame (Requirement 6.15).
+const double kSubtitleXMin = 0.2;
+const double kSubtitleXMax = 0.8;
+const double kSubtitleYMin = 0.1;
+const double kSubtitleYMax = 0.95;
+
+/// Subtitle size limits, times the standard size (Requirement 6.15).
+const double kSubtitleScaleMin = 0.6;
+const double kSubtitleScaleMax = 1.8;
+
+/// Text height, as a fraction of the frame height, of a subtitle at the standard size and a
+/// preset size of 1 (a 76 px font with 1.15 line height on the 1920 px canvas).
+const double kStandardSubtitleHeightFrac = 0.045;
+
+SubtitleStyle _subtitleStyleFor(SubtitleLookStyle d) {
+  final named = SubtitleStyle.values.where((s) => s.name == d.styleCategory).firstOrNull;
+  if (named != null) return named;
+  final match = nearestSubtitleStyle(d).styleCategory;
+  return SubtitleStyle.values.firstWhere((s) => s.name == match, orElse: () => SubtitleStyle.values.first);
+}
+
+/// A colour with no opacity is "none" in the measurement; it never replaces a style colour.
+bool _visible(int? argb) => argb != null && (argb >>> 24) != 0;
+
+/// Turns subtitles on or off as the reference does and, when it has them, sets the matched
+/// [SubtitleStyle], words per chunk (1 to 6), the three colour slots, Uppercase, position and
+/// size. A value outside the limits is limited and the dimension becomes Partly_Matched with the
+/// reference's value and the applied one (Requirement 6.19). The words per chunk reach original and
+/// dubbed subtitles alike because both chunkers read `subtitleWordsPerChunk` (Requirement 6.17).
+DimensionResult applySubtitleLook(StyleProfile profile, EditSettings old) {
+  final d = profile.subtitleLook;
+  if (d.status.isNotMeasured) return DimensionResult(old, d.status);
+  final has = d.hasSubtitles;
+  if (has == null) return DimensionResult(old, d.status);
+  if (!has) return DimensionResult(old.copyWith(subtitles: false), d.status);
+
+  final style = _subtitleStyleFor(d);
+  final look = presetLook(style);
+  var next = old.copyWith(subtitles: true, subtitleStyle: style);
+  final reasons = <String>[];
+
+  final words = d.wordsPerChunk;
+  if (words != null) {
+    final applied = words.clamp(kSubtitleWordsMin, kSubtitleWordsMax);
+    next = next.copyWith(subtitleWordsPerChunk: applied);
+    if (applied != words) {
+      reasons.add('The reference shows $words words at once; the app shows $applied.');
+    }
+  }
+
+  // The three slots: text, highlight and the style's own back colour (outline, box or 3D depth).
+  // Slots the reference did not give go back to the style's own colour.
+  next = next.copyWith(clearSubtitleColors: true);
+  next = next.copyWith(
+    subtitleTextColor: _visible(d.textColor) ? d.textColor : null,
+    subtitleHighlightColor: _visible(d.highlightColor) ? d.highlightColor : null,
+    subtitleBoxColor: look.backSlot != 'none' && _visible(d.boxColor) ? d.boxColor : null,
+  );
+
+  next = next.copyWith(subtitleUppercase: d.uppercase ?? look.uppercase);
+
+  final cx = d.centreX;
+  if (cx != null) {
+    final applied = cx.clamp(kSubtitleXMin, kSubtitleXMax).toDouble();
+    next = next.copyWith(subtitleX: applied);
+    if (applied != cx) {
+      reasons.add('The reference puts subtitles at ${_fmt(cx)} of the width; the app uses ${_fmt(applied)}.');
+    }
+  }
+  final cy = d.centreY;
+  if (cy != null) {
+    final applied = cy.clamp(kSubtitleYMin, kSubtitleYMax).toDouble();
+    next = next.copyWith(subtitleY: applied);
+    if (applied != cy) {
+      reasons.add('The reference puts subtitles at ${_fmt(cy)} of the height; the app uses ${_fmt(applied)}.');
+    }
+  }
+  final h = d.textHeightFrac;
+  if (h != null) {
+    final wanted = h / (kStandardSubtitleHeightFrac * look.sizeScale);
+    final applied = wanted.clamp(kSubtitleScaleMin, kSubtitleScaleMax).toDouble();
+    next = next.copyWith(subtitleScale: applied);
+    if (applied != wanted) {
+      reasons.add('The reference text is ${_fmt(wanted)}x the standard size; the app uses ${_fmt(applied)}x.');
+    }
+  }
+
+  if (reasons.isEmpty) return DimensionResult(next, d.status);
+  return DimensionResult(next, DimensionStatus.partlyMatched(reasons.join(' ')), reasons);
+}
+
+// ---------------------------------------------------------------------------
+// Headline (Requirements 7.4 to 7.7)
+// ---------------------------------------------------------------------------
+
+/// How long the Hook_Caption stays up (Requirement 7.4).
+const double kHookCaptionMinS = 1.5;
+const double kHookCaptionMaxS = 6;
+
+/// The reason shown when the project has no Hook_Caption and none was given (Requirement 7.7).
+const String kNoHookCaptionReason =
+    'Your project has no hook caption yet: the AI pass has not run, failed, is offline or found no hook.';
+
+/// The Headline result: [hookDurationS] is how long the Hook_Caption stays up from the start of the
+/// edit, null when the reference shows no Headline or its length is unknown. There is no settings
+/// field for it; the caller sets the hook caption item's end to start + [hookDurationS].
+class HeadlineResult extends DimensionResult {
+  const HeadlineResult(super.settings, super.status, [super.notes, this.hookDurationS]);
+
+  final double? hookDurationS;
+}
+
+bool _isHook(EditItem i) => i.payload['hook'] == true;
+
+/// Sets the Hook_Caption and the key-point captions. [captionItems] are the project's caption items
+/// (kind `caption`, `payload['hook'] == true` for the Hook_Caption); other kinds are ignored.
+/// [noHookReason] says why the project has no Hook_Caption (AI pass not run, failed, offline or no
+/// hook found) and is shown when the reference has a Headline but the project has no hook.
+HeadlineResult applyHeadline(
+  StyleProfile profile,
+  EditSettings old, {
+  List<EditItem> captionItems = const [],
+  String noHookReason = kNoHookCaptionReason,
+}) {
+  final d = profile.headline;
+  if (d.status.isNotMeasured) return HeadlineResult(old, d.status);
+  final hookWant = d.hasHeadline;
+  final keyWant = d.hasKeyPointText;
+  if (hookWant == null && keyWant == null) return HeadlineResult(old, d.status);
+
+  final items = [
+    for (final i in captionItems)
+      if (i.kind == 'caption') i,
+  ];
+  bool wantOf(EditItem i) => (_isHook(i) ? hookWant : keyWant) ?? itemOn(i, old);
+  final wants = {for (final i in items) i.id: wantOf(i)};
+
+  // The master switch is on when any caption is wanted; with no items yet it follows the reference.
+  final master = items.isEmpty ? (keyWant ?? hookWant ?? old.captions) : wants.values.any((w) => w);
+  final overrides = {...old.overrides};
+  for (final i in items) {
+    overrides.remove(i.id);
+    final want = wants[i.id]!;
+    if (master && want != i.defaultOn) overrides[i.id] = want;
+  }
+  var next = old.copyWith(captions: master, overrides: overrides);
+
+  final reasons = <String>[];
+  double? hookDuration;
+  if (hookWant == true) {
+    final dur = d.durationS;
+    if (dur != null) {
+      hookDuration = dur.clamp(kHookCaptionMinS, kHookCaptionMaxS).toDouble();
+      if (hookDuration != dur) {
+        reasons.add(
+          'The reference headline stays ${_fmt(dur)} s; the app shows the hook caption for ${_fmt(hookDuration)} s.',
+        );
+      }
+    }
+    if (!items.any(_isHook)) reasons.add(noHookReason);
+  }
+
+  if (reasons.isEmpty) return HeadlineResult(next, d.status, const [], hookDuration);
+  return HeadlineResult(next, DimensionStatus.partlyMatched(reasons.join(' ')), reasons, hookDuration);
+}
+
+// ---------------------------------------------------------------------------
+// Pictures (Requirements 8.4 to 8.9)
+// ---------------------------------------------------------------------------
+
+/// The number of picture moments to switch on: the Picture_Rate times the edit's minutes, rounded
+/// to the nearest whole number (Requirement 8.4).
+int pictureCount(double ratePerMin, double editDurationS) {
+  if (ratePerMin <= 0 || editDurationS <= 0) return 0;
+  return (ratePerMin * editDurationS / 60).round();
+}
+
+/// Picks [count] of [times] (ascending) so the shortest gap between two picked times is as long as
+/// possible (Requirement 8.5). Returns the picked indexes in ascending order. Ties go to the
+/// earliest moments, so the same input always gives the same pick.
+List<int> pickSpacedMoments(List<double> times, int count) {
+  final n = times.length;
+  if (count <= 0 || n == 0) return const [];
+  if (count >= n) return [for (var i = 0; i < n; i++) i];
+  if (count == 1) return const [0];
+
+  List<int> greedy(double gap) {
+    final picked = [0];
+    for (var i = 1; i < n; i++) {
+      if (times[i] - times[picked.last] >= gap) picked.add(i);
+    }
+    return picked;
+  }
+
+  // The best shortest gap is one of the differences between two times.
+  final gaps =
+      <double>{
+          for (var i = 0; i < n; i++)
+            for (var j = i + 1; j < n; j++) times[j] - times[i],
+        }.toList()
+        ..sort();
+  var lo = 0, hi = gaps.length - 1;
+  while (lo < hi) {
+    final mid = (lo + hi + 1) ~/ 2;
+    if (greedy(gaps[mid]).length >= count) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return greedy(gaps[lo]).take(count).toList();
+}
+
+/// A picture's time on screen: the reference's median limited to the layout's range, 2.5 to 3.5 s
+/// full screen and 3 to 5 s card (Requirement 8.7).
+double pictureOnScreenS(double medianS, ImageLayout layout) => medianS.clamp(layout.minS, layout.maxS).toDouble();
+
+/// The Pictures result: [onScreenS] is each picture's time on screen, null when unknown or when
+/// pictures are off. `imageEnd` in suggestions.dart already limits a picture to the layout's range,
+/// so the caller uses [onScreenS] as the picture's length where the spoken line is longer or
+/// shorter.
+class PicturesResult extends DimensionResult {
+  const PicturesResult(super.settings, super.status, [super.notes, this.onScreenS, this.applied = const []]);
+
+  final double? onScreenS;
+
+  /// The ids of the picture moments that were switched on.
+  final List<String> applied;
+}
+
+/// Switches pictures on or off and picks the moments. [imageItems] are the project's suggested
+/// picture moments (kind `image`), [editDurationS] the styled edit's length and [clipStartS] where
+/// each clip begins in the edit (a missing clip counts as 0), so moments from different clips are
+/// spaced on the edit's own timeline.
+PicturesResult applyPictures(
+  StyleProfile profile,
+  EditSettings old, {
+  List<EditItem> imageItems = const [],
+  required double editDurationS,
+  Map<String, double> clipStartS = const {},
+}) {
+  final d = profile.pictures;
+  if (d.status.isNotMeasured) return PicturesResult(old, d.status);
+  final rate = d.ratePerMin;
+  if (rate == null) return PicturesResult(old, d.status);
+  if (rate <= 0) return PicturesResult(old.copyWith(images: false), d.status);
+
+  final moments = [
+    for (final i in imageItems)
+      if (i.kind == 'image') i,
+  ];
+  double timeOf(EditItem i) => (clipStartS[i.clipId] ?? 0) + i.start;
+  moments.sort((a, b) {
+    final c = timeOf(a).compareTo(timeOf(b));
+    return c != 0 ? c : a.id.compareTo(b.id);
+  });
+
+  final wanted = pictureCount(rate, editDurationS);
+  final picked = pickSpacedMoments([for (final m in moments) timeOf(m)], wanted);
+  final chosen = {for (final i in picked) moments[i].id};
+
+  final overrides = {...old.overrides};
+  for (final m in moments) {
+    overrides.remove(m.id);
+    final want = chosen.contains(m.id);
+    if (want != m.defaultOn) overrides[m.id] = want;
+  }
+
+  final layout = switch (d.layout) {
+    'full' => ImageLayout.full,
+    'card' => ImageLayout.card,
+    _ => null,
+  };
+  final picks = {...old.imagePicks};
+  if (layout != null) {
+    for (final id in chosen) {
+      picks[id] = (picks[id] ?? const ImagePick()).copyWith(layout: layout);
+    }
+  }
+
+  final next = old.copyWith(images: true, overrides: overrides, imagePicks: picks);
+  final median = d.medianOnScreenS;
+  final onScreen = median == null || layout == null ? null : pictureOnScreenS(median, layout);
+
+  if (chosen.length < wanted) {
+    final minutes = editDurationS / 60;
+    final reason =
+        'The reference shows ${_fmt(rate)} pictures per minute; your edit has room for '
+        '${_fmt(chosen.length / minutes)} per minute.';
+    return PicturesResult(next, DimensionStatus.partlyMatched(reason), [reason], onScreen, [...chosen]);
+  }
+  return PicturesResult(next, d.status, const [], onScreen, [...chosen]);
 }
