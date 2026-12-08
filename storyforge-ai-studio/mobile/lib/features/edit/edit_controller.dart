@@ -14,6 +14,10 @@ import '../enhance/enhance_models.dart';
 import '../projects/clip_importer.dart';
 import '../projects/output_format.dart';
 import '../editor/render_plan.dart';
+import '../style/structure_planner.dart';
+import '../style/style_applier.dart' as applier;
+import '../style/style_profile.dart';
+import '../style/transition_planner.dart';
 import 'clip_stats.dart';
 import 'edit_settings.dart';
 import 'subtitle_extras.dart';
@@ -112,7 +116,8 @@ class EditorController extends Notifier<EditorState> {
       final a = next.value;
       if (a != null) {
         _analysis = a;
-        _rebuild();
+        // New analysis or AI results: the applied style is worked out again, in place (no undo step).
+        if (!_reapplyStyle()) _rebuild();
       }
     });
     ref.listen(localProjectProvider(projectId), (_, next) {
@@ -205,8 +210,7 @@ class EditorController extends Notifier<EditorState> {
 
   void _rebuild({bool? loaded}) {
     final s = _history.current;
-    final order = [for (final c in _clips) c.id];
-    final items = _withDub(allItems(_analysis.results, order, s, ai: _analysis.ai), s);
+    final items = [..._baseItems(s), ..._styleItems(s)];
     // Comparing: the same edit with the original pictures (no enhancement, no AI pictures).
     final shown = _compare ? s.copyWith(enhance: EnhanceLevel.off, aiEnhance: false) : s;
     final plan = _clips.isEmpty ? null : _plan(shown, items);
@@ -225,6 +229,21 @@ class EditorController extends Notifier<EditorState> {
     if (s.images) Future.microtask(() => _syncImages(s, items));
     if (s.subtitles && s.subtitleStyle == SubtitleStyle.bilingual) Future.microtask(() => _syncSecond(s, items));
   }
+
+  /// Every suggestion item of the project for [s], without the items of an applied style.
+  List<EditItem> _baseItems(EditSettings s) {
+    final order = [for (final c in _clips) c.id];
+    return _withDub(allItems(_analysis.results, order, s, ai: _analysis.ai), s);
+  }
+
+  /// The `cut.trim` and `zoom.step` items of the applied style (none without one).
+  List<EditItem> _styleItems(EditSettings s) {
+    final a = s.appliedStyle;
+    if (a == null) return const [];
+    return structureItems(a.structure, lines: _lines());
+  }
+
+  List<TranscriptLine> _lines() => transcriptLines(_analysis.results, [for (final c in _clips) c.id]);
 
   /// The dub chosen in [s], when it is on this phone.
   LanguageDub? _activeDub(EditSettings s) {
@@ -290,7 +309,23 @@ class EditorController extends Notifier<EditorState> {
   /// The AI picture's length; older records (before it was measured) use the part it covers.
   static double _aiDuration(EnhancedClip c) => c.durationS > 0 ? c.durationS : c.endS - c.offsetS + 0.1;
 
-  RenderPlan _planWith(EditSettings s, List<EditItem> items, Map<String, EnhancedClip> ai) {
+  /// A picture's end in clip time: its layout's range, or the applied style's picture time.
+  static double _imageEnd(EditItem i, ImageLayout layout, AppliedStyle? a) {
+    final t = a != null && a.onDimensions.contains('pictures') ? a.pictureOnScreenS : null;
+    return t == null ? imageEnd(i, layout) : i.start + t.clamp(layout.minS, layout.maxS).toDouble();
+  }
+
+  static bool _isHookCaption(PlanSuggestion g) => g.kind == 'caption' && g.payload['hook'] == true;
+
+  /// [lead] is for the style planner, which asks for plans with its own lead spans; otherwise the
+  /// applied style's Hook_Line move is used.
+  RenderPlan _planWith(EditSettings s, List<EditItem> items, Map<String, EnhancedClip> ai, {List<LeadSpan>? lead}) {
+    final applied = s.appliedStyle;
+    final leadSpans = lead ?? (applied == null ? const <LeadSpan>[] : hookLeadSpans(applied.structure, _lines()));
+    final transitions =
+        applied == null
+            ? const <String, PlanTransitionSpec>{}
+            : transitionSpecs(applied.structure.transitions, transitionsOn: s.transitionsOn);
     final subtitleStyle = {'style': s.subtitleStyle.name, 'x': s.subtitleX, 'y': s.subtitleY, 'scale': s.subtitleScale};
     final look = resolveLook(s);
     // Speakers get colours in the order their names first appear in the clip list.
@@ -318,7 +353,7 @@ class EditorController extends Notifier<EditorState> {
           kind: i.kind,
           clipId: i.clipId,
           start: i.start,
-          end: i.kind == 'image' ? imageEnd(i, layoutOf(i)) : i.end,
+          end: i.kind == 'image' ? _imageEnd(i, layoutOf(i), applied) : i.end,
           // A picture that is not on the phone yet is left out until it arrives.
           status:
               itemOn(i, s) && (i.kind != 'image' || _images.fileFor(i.id, s.imagePicks[i.id]) != null) ? 'on' : 'off',
@@ -343,8 +378,10 @@ class EditorController extends Notifier<EditorState> {
           },
         ),
     ];
-    return buildRenderPlan(
+    RenderPlan build(List<PlanSuggestion> sg) => buildRenderPlan(
       projectId: projectId,
+      leadSpans: leadSpans,
+      transitions: transitions,
       clips: [
         for (final c in _clips)
           PlanClip(
@@ -364,7 +401,7 @@ class EditorController extends Notifier<EditorState> {
             videoDurationS: ai[c.id] == null ? 0 : _aiDuration(ai[c.id]!),
           ),
       ],
-      suggestions: suggestions,
+      suggestions: sg,
       media: [
         for (final m in s.userMedia)
           PlanMedia(
@@ -423,6 +460,27 @@ class EditorController extends Notifier<EditorState> {
                 : {for (final e in _analysis.results.entries) e.key: e.value.speech},
       ),
     );
+
+    final plan = build(suggestions);
+    // The Hook_Caption is shown from the start of the edit for the style's duration: it is placed
+    // on the first piece that plays (captions do not change the timeline, so one pass is enough).
+    final hookS = applied != null && applied.onDimensions.contains('headline') ? applied.hookDurationS : null;
+    if (hookS == null || plan.timeline.segments.isEmpty || !suggestions.any(_isHookCaption)) return plan;
+    final first = plan.timeline.segments.first;
+    return build([
+      for (final g in suggestions)
+        _isHookCaption(g)
+            ? PlanSuggestion(
+              id: g.id,
+              kind: g.kind,
+              clipId: first.clipId,
+              start: first.srcStart,
+              end: first.srcStart + hookS,
+              status: g.status,
+              payload: g.payload,
+            )
+            : g,
+    ]);
   }
 
   /// The applied style's warmth, contrast and saturation change scaled by the strength; null when
@@ -593,16 +651,177 @@ class EditorController extends Notifier<EditorState> {
 
   void undo() {
     if (!_history.canUndo) return;
+    final before = _history.current.appliedStyle;
     _history.undo();
+    _followStylePreset(before, _history.current.appliedStyle);
     _rebuild();
     _schedulePersist();
   }
 
   void redo() {
     if (!_history.canRedo) return;
+    final before = _history.current.appliedStyle;
     _history.redo();
+    _followStylePreset(before, _history.current.appliedStyle);
     _rebuild();
     _schedulePersist();
+  }
+
+  // ---- Applied style (reference style) ----
+
+  StyleProfile? _styleProfile;
+  Map<int, double>? _priorities;
+  String? _prioritiesMissingReason;
+  applier.StyleApplication? _application;
+
+  /// The outcome of the last apply, dimension switch or re-apply in this session (null after
+  /// reopening the project until the style is derived again): statuses and notes per dimension.
+  applier.StyleApplication? get styleApplication => _application;
+
+  /// The profile the applied style comes from, while this session knows it.
+  StyleProfile? get styleProfile => _styleProfile;
+
+  /// Tells the controller which profile the stored applied style comes from (after reopening a
+  /// project), so new analysis, AI results and priorities can re-apply it. Changes nothing itself.
+  void bindStyleProfile(StyleProfile? profile, {Map<int, double>? priorities, String? prioritiesMissingReason}) {
+    _styleProfile = profile;
+    _priorities = priorities;
+    _prioritiesMissingReason = prioritiesMissingReason;
+    if (profile == null) _application = null;
+  }
+
+  /// New Line_Priorities (or the reason they are missing): the applied style is worked out again
+  /// in place, without a new undo step.
+  void setLinePriorities(Map<int, double>? priorities, {String? missingReason}) {
+    _priorities = priorities;
+    _prioritiesMissingReason = missingReason;
+    _reapplyStyle();
+  }
+
+  /// Applies [profile] with the dimensions in [onDimensions] as one undo step. The output preset,
+  /// when the style changes it, goes through the project's preset setter. Replaces a style that is
+  /// already applied. Returns the statuses and notes for the Style_Summary.
+  applier.StyleApplication applyStyleProfile(
+    StyleProfile profile,
+    Set<String> onDimensions, {
+    Map<int, double>? priorities,
+    String? prioritiesMissingReason,
+  }) {
+    _styleProfile = profile;
+    _priorities = priorities;
+    _prioritiesMissingReason = prioritiesMissingReason;
+    final s = _history.current;
+    final app = applier.applyStyle(profile, s, onDimensions: onDimensions, preset: _preset, inputs: _styleInputs(s));
+    _commitStyle(app);
+    return app;
+  }
+
+  /// Removes the applied style as one undo step: what the user changed since stays, the rest and the
+  /// output preset go back to before the style. Does nothing without an applied style.
+  void removeAppliedStyle() {
+    final s = _history.current;
+    if (s.appliedStyle == null) return;
+    final r = applier.removeStyle(s, preset: _preset);
+    _styleProfile = null;
+    _application = null;
+    _storePreset(r.preset);
+    update((_) => r.settings);
+  }
+
+  /// Switches one dimension of the applied style off or on as one undo step. Returns null when the
+  /// controller does not know the profile (see [bindStyleProfile]); a switch that changes nothing
+  /// adds no undo step.
+  applier.StyleApplication? setStyleDimension(String dimension, {required bool on}) {
+    final profile = _styleProfile;
+    final s = _history.current;
+    if (profile == null || s.appliedStyle == null) return null;
+    final app = applier.setStyleDimension(profile, s, dimension, on: on, preset: _preset, inputs: _styleInputs(s));
+    if (_sameSettings(app.settings, s) && app.preset == _preset) {
+      _application = app;
+      return app;
+    }
+    _commitStyle(app);
+    return app;
+  }
+
+  static bool _sameSettings(EditSettings a, EditSettings b) => jsonEncode(a.toJson()) == jsonEncode(b.toJson());
+
+  void _commitStyle(applier.StyleApplication app) {
+    _application = app;
+    _storePreset(app.preset);
+    update((_) => app.settings);
+  }
+
+  /// Stores the project's output preset through the preset setter when it changed.
+  void _storePreset(String preset) {
+    if (preset == _preset) return;
+    _preset = preset;
+    unawaited(ref.read(localProjectsRepoProvider).setOutputPreset(projectId, preset));
+  }
+
+  /// Undo and redo move the style's preset change with them, unless the user changed the preset
+  /// since (it is then left alone).
+  void _followStylePreset(AppliedStyle? before, AppliedStyle? after) {
+    final String? from = before?.appliedPreset ?? after?.prePreset;
+    final String? to = after != null ? after.appliedPreset : before?.prePreset;
+    if (to != null && from == _preset) _storePreset(to);
+  }
+
+  /// Works the applied style out again with the data now available (analysis, AI results,
+  /// priorities) and replaces the current settings in place: no undo step. False when nothing
+  /// changed (or there is no style or profile), so the caller still rebuilds.
+  bool _reapplyStyle() {
+    final profile = _styleProfile;
+    final s = _history.current;
+    final a = s.appliedStyle;
+    if (profile == null || a == null || _clips.isEmpty || !state.loaded) return false;
+    final app = applier.applyStyle(profile, s, onDimensions: a.onDimensions, preset: _preset, inputs: _styleInputs(s));
+    _application = app;
+    if (_sameSettings(app.settings, s) && app.preset == _preset) return false;
+    _storePreset(app.preset);
+    _history.replaceCurrent(app.settings);
+    _rebuild();
+    _schedulePersist();
+    return true;
+  }
+
+  /// What the style applier needs to know about this project.
+  applier.StyleInputs _styleInputs(EditSettings s) {
+    final order = [for (final c in _clips) c.id];
+    final firstVideo = _clips.where((c) => !c.isImage).firstOrNull;
+    final turned = firstVideo != null && firstVideo.rotation % 180 == 90;
+    final plan = state.plan;
+    final starts = <String, double>{};
+    for (final seg in plan?.timeline.segments ?? const <PlanSegment>[]) {
+      starts.putIfAbsent(seg.clipId, () => seg.outStart - seg.srcStart);
+    }
+    return applier.StyleInputs(
+      items: _baseItems(s),
+      firstClipShape:
+          firstVideo == null
+              ? null
+              : turned
+              ? applier.classifyShape(firstVideo.height, firstVideo.width)
+              : applier.classifyShape(firstVideo.width, firstVideo.height),
+      clipStartS: starts,
+      clips: [
+        for (final c in _clips)
+          if (_stats[c.id] case final st?) applier.ClipLook.fromStats(st),
+      ],
+      results: _analysis.results,
+      clipOrder: order,
+      // The same plan the preview uses, so the lengths the style works with are the real ones.
+      buildPlan: (settings, items, lead) {
+        final extra = [
+          for (final i in items)
+            if (i.kind == 'cut.trim' || i.kind == 'zoom.step') i,
+        ];
+        return _planWith(settings, [..._baseItems(settings), ...extra], const {}, lead: lead);
+      },
+      priorities: _priorities,
+      prioritiesMissingReason: _prioritiesMissingReason,
+      hook: _analysis.ai?.hook,
+    );
   }
 
   void _schedulePersist() {
