@@ -40,6 +40,23 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="dev.storyforge.storyforge" android:host="login-callback"/>
             </intent-filter>
+            <!-- "Share to StoryForge": a reference video (one or several; the app explains that only
+                 one works) or a link (the app explains that links cannot be used). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="video/*"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="video/*"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
             <!-- The sign-in link is not an app route: keep it away from the router. -->
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity>
