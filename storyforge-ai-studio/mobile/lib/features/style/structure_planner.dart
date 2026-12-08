@@ -276,6 +276,17 @@ class StructureResult extends DimensionResult {
   final double? referenceDurationS;
 }
 
+/// Longest run of the trimmed words shown on a trim row before the ellipsis.
+const int kTrimWordsMaxChars = 80;
+
+/// The words a trim removes, as the row label: the lines' text joined, cut at
+/// [kTrimWordsMaxChars] with an ellipsis, or 'Trimmed line' when the transcript is not at hand.
+String _trimWords(Iterable<String> lineTexts) {
+  final words = lineTexts.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (words.isEmpty) return 'Trimmed line';
+  return words.length <= kTrimWordsMaxChars ? words : '${words.substring(0, kTrimWordsMaxChars).trimRight()}\u2026';
+}
+
 /// The `cut.trim` and `zoom.step` [EditItem]s of [structure], so they fold into the cuts category
 /// and the per-item switches. [lines] gives each trim its words as the label.
 List<EditItem> structureItems(StructurePlan structure, {List<TranscriptLine> lines = const []}) {
@@ -288,10 +299,7 @@ List<EditItem> structureItems(StructurePlan structure, {List<TranscriptLine> lin
         clipId: t.clipId,
         start: t.start,
         end: t.end,
-        label:
-            t.lineIndices.map((i) => byIndex[i]?.text).whereType<String>().join(' ').trim().isEmpty
-                ? 'Trimmed line'
-                : t.lineIndices.map((i) => byIndex[i]?.text).whereType<String>().join(' ').trim(),
+        label: _trimWords([for (final i in t.lineIndices) byIndex[i]?.text].whereType<String>()),
         defaultOn: t.on,
         payload: {'lines': t.lineIndices},
       ),

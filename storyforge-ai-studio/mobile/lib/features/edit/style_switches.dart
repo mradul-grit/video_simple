@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../editor/render_plan.dart' show kMaxTransitionS, kMinTransitionS;
 import '../style/style_profile.dart';
+import '../style/transition_planner.dart' show eligibleBoundaryCount, shotBoundaries, transitionMixOf;
 import 'edit_controller.dart';
 
 /// Plain-words name of a transition kind.
@@ -55,14 +56,44 @@ class TransitionControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final planned = st.settings.appliedStyle?.structure.transitions ?? const <PlanTransition>[];
-    if (planned.isEmpty || !st.settings.transitionsOn) return const SizedBox.shrink();
+    final userMix = st.settings.appliedStyle?.userTransitions.mix;
+    if ((planned.isEmpty && userMix == null) || !st.settings.transitionsOn) return const SizedBox.shrink();
     final t = Theme.of(context).textTheme;
+    final boundaries = eligibleBoundaryCount(shotBoundaries(st.plan?.timeline.segments ?? const []));
+    final mix = userMix ?? transitionMixOf(planned, boundaries);
+    final hardCuts = (1 - mix.values.fold(0.0, (a, b) => a + b)).clamp(0.0, 1.0);
+    final mixControls = <Widget>[
+      Padding(
+        padding: const EdgeInsets.fromLTRB(SfSpace.lg, SfSpace.sm, SfSpace.lg, 0),
+        child: Row(
+          children: [
+            Expanded(child: Text('Transition mix', style: t.bodyLarge)),
+            Text('Hard cuts ${(hardCuts * 100).round()}%', key: const Key('mix-hard-cuts')),
+          ],
+        ),
+      ),
+      for (final k in TransitionKind.values)
+        ListTile(
+          dense: true,
+          title: Text(transitionKindName(k)),
+          subtitle: Slider(
+            key: Key('mix-${k.key}'),
+            value: (mix[k] ?? 0).clamp(0.0, 1.0).toDouble(),
+            divisions: 20,
+            label: '${((mix[k] ?? 0) * 100).round()}%',
+            onChanged: (v) => ctl.setTransitionShare(k, v),
+          ),
+          trailing: Text('${((mix[k] ?? 0) * 100).round()}%'),
+        ),
+    ];
+    if (planned.isEmpty) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: mixControls);
     final ends = {for (final seg in st.plan?.timeline.segments ?? const []) seg.id: seg.outEnd as double};
     final shown = [for (final p in planned) (p, ends[p.boundaryId])]..sort((a, b) => (a.$2 ?? 0).compareTo(b.$2 ?? 0));
     final duration = planned.first.durationS.clamp(kMinTransitionS, kMaxTransitionS).toDouble();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ...mixControls,
         Padding(
           padding: const EdgeInsets.fromLTRB(SfSpace.lg, SfSpace.sm, SfSpace.lg, 0),
           child: Row(

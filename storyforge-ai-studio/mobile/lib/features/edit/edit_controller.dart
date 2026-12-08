@@ -745,7 +745,14 @@ class EditorController extends Notifier<EditorState> {
     final profile = _styleProfile;
     final s = _history.current;
     if (profile == null || s.appliedStyle == null) return null;
-    final app = applier.setStyleDimension(profile, s, dimension, on: on, preset: _preset, inputs: _styleInputs(s));
+    final app = applier.setStyleDimension(
+      profile,
+      s,
+      dimension,
+      on: on,
+      preset: _preset,
+      inputs: _styleInputs(s, user: s.appliedStyle!.userTransitions),
+    );
     if (_sameSettings(app.settings, s) && app.preset == _preset) {
       _application = app;
       return app;
@@ -766,11 +773,16 @@ class EditorController extends Notifier<EditorState> {
   );
 
   /// Sets the kind of the planned transition [id], as one undo step.
-  void setTransitionKind(String id, TransitionKind kind) => _updateStructure(
-    (p) =>
-        p.transitions.any((t) => t.id == id && t.kind != kind)
-            ? p.copyWith(transitions: [for (final t in p.transitions) t.id == id ? t.copyWith(kind: kind) : t])
-            : p,
+  void setTransitionKind(String id, TransitionKind kind) => _updateApplied(
+    (a) =>
+        a.structure.transitions.any((t) => t.id == id && t.kind != kind)
+            ? a.copyWith(
+              structure: a.structure.copyWith(
+                transitions: [for (final t in a.structure.transitions) t.id == id ? t.copyWith(kind: kind) : t],
+              ),
+              userTransitions: a.userTransitions.copyWith(kinds: {...a.userTransitions.kinds, id: kind}),
+            )
+            : a,
     coalesce: 'transitionKind:$id',
   );
 
@@ -779,11 +791,16 @@ class EditorController extends Notifier<EditorState> {
   /// Dragging the control is one undo step.
   void setTransitionDuration(double seconds) {
     final d = double.parse(seconds.clamp(kMinTransitionS, kMaxTransitionS).toStringAsFixed(2));
-    _updateStructure(
-      (p) =>
-          p.transitions.any((t) => t.durationS != d)
-              ? p.copyWith(transitions: [for (final t in p.transitions) t.copyWith(durationS: d)])
-              : p,
+    _updateApplied(
+      (a) =>
+          a.structure.transitions.any((t) => t.durationS != d) || a.userTransitions.durationS != d
+              ? a.copyWith(
+                structure: a.structure.copyWith(
+                  transitions: [for (final t in a.structure.transitions) t.copyWith(durationS: d)],
+                ),
+                userTransitions: a.userTransitions.copyWith(durationS: d),
+              )
+              : a,
       coalesce: 'transitionDuration',
     );
   }
@@ -794,13 +811,44 @@ class EditorController extends Notifier<EditorState> {
   void setHookMoveOn(bool on) =>
       _updateStructure((p) => p.hookLineId != null && p.hookMoveOn != on ? p.copyWith(hookMoveOn: on) : p);
 
-  void _updateStructure(StructurePlan Function(StructurePlan p) change, {String? coalesce}) {
-    final s = _history.current;
-    final a = s.appliedStyle;
-    if (a == null) return;
+  /// Sets the share of [kind] among the edit's transitions (0 to 1; the other kinds give way when
+  /// the total would pass 1, the rest is hard cuts) and plans the transitions again over the edit's
+  /// shot boundaries, as one undo step per drag. A transition the user switched off by id stays
+  /// off. The mix is kept in the applied style, so a re-apply keeps it. Kinds picked one by one
+  /// give way to the new mix; the chosen duration stays.
+  void setTransitionShare(TransitionKind kind, double share) {
+    final a = _history.current.appliedStyle;
+    final segments = state.plan?.timeline.segments;
+    if (a == null || segments == null) return;
+    final boundaries = shotBoundaries(segments);
+    final n = eligibleBoundaryCount(boundaries);
+    final was = a.userTransitions.mix ?? transitionMixOf(a.structure.transitions, n);
+    final mix = mixWithShare(was, kind, share);
+    final user = a.userTransitions.copyWith(mix: mix, clearKinds: true);
+    final medians = _styleProfile?.transitions.medianDurationS ?? const <TransitionKind, double>{};
+    final planned = assignTransitions(boundaries, mix, medians).transitions;
+    final off = {
+      for (final t in a.structure.transitions)
+        if (!t.on) t.id,
+    };
+    final next = [for (final t in applyUserTransitions(planned, user)) off.contains(t.id) ? t.copyWith(on: false) : t];
+    _updateApplied(
+      (a) => a.copyWith(structure: a.structure.copyWith(transitions: next), userTransitions: user),
+      coalesce: 'transitionMix:${kind.key}',
+    );
+  }
+
+  void _updateStructure(StructurePlan Function(StructurePlan p) change, {String? coalesce}) => _updateApplied((a) {
     final next = change(a.structure);
-    if (next == a.structure) return;
-    update((s) => s.copyWith(appliedStyle: a.copyWith(structure: next)), coalesce: coalesce);
+    return next == a.structure ? a : a.copyWith(structure: next);
+  }, coalesce: coalesce);
+
+  void _updateApplied(AppliedStyle Function(AppliedStyle a) change, {String? coalesce}) {
+    final a = _history.current.appliedStyle;
+    if (a == null) return;
+    final next = change(a);
+    if (next == a) return;
+    update((s) => s.copyWith(appliedStyle: next), coalesce: coalesce);
   }
 
   static bool _sameSettings(EditSettings a, EditSettings b) => jsonEncode(a.toJson()) == jsonEncode(b.toJson());
@@ -835,7 +883,13 @@ class EditorController extends Notifier<EditorState> {
     final a = s.appliedStyle;
     if (profile == null || a == null || _clips.isEmpty || !state.loaded) return false;
     final app = applier.withCarriedSwitches(
-      applier.applyStyle(profile, s, onDimensions: a.onDimensions, preset: _preset, inputs: _styleInputs(s)),
+      applier.applyStyle(
+        profile,
+        s,
+        onDimensions: a.onDimensions,
+        preset: _preset,
+        inputs: _styleInputs(s, user: a.userTransitions),
+      ),
       a.structure,
     );
     _application = app;
@@ -848,7 +902,7 @@ class EditorController extends Notifier<EditorState> {
   }
 
   /// What the style applier needs to know about this project.
-  applier.StyleInputs _styleInputs(EditSettings s) {
+  applier.StyleInputs _styleInputs(EditSettings s, {UserTransitions user = UserTransitions.empty}) {
     final order = [for (final c in _clips) c.id];
     final firstVideo = _clips.where((c) => !c.isImage).firstOrNull;
     final turned = firstVideo != null && firstVideo.rotation % 180 == 90;
@@ -858,6 +912,7 @@ class EditorController extends Notifier<EditorState> {
       starts.putIfAbsent(seg.clipId, () => seg.outStart - seg.srcStart);
     }
     return applier.StyleInputs(
+      userTransitions: user,
       items: _baseItems(s),
       firstClipShape:
           firstVideo == null

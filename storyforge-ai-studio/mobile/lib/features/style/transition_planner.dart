@@ -287,25 +287,70 @@ TransitionPlan assignTransitions(
 /// whose Transitions dimension was not measured changes nothing (Requirement 15.6); one with only
 /// hard cuts switches transitions off (Requirement 12.15). [structure] is the current structure
 /// plan; its `transitions` are replaced.
+///
+/// [user] is what the user chose by hand (Requirement 15.8): its mix replaces the reference's
+/// shares, its kinds replace the planned kind of those transitions, and its duration replaces the
+/// planned duration of every transition. With a mix set the status is Matched and there are no
+/// notes: the user, not the reference, decides the shares.
 TransitionsResult applyTransitions(
   StyleProfile profile,
   EditSettings old,
   List<ShotBoundary> boundaries, {
   StructurePlan structure = StructurePlan.empty,
   bool drawFramingChanges = true,
+  UserTransitions user = UserTransitions.empty,
 }) {
   final d = profile.transitions;
   if (d.status.isNotMeasured) return TransitionsResult(old, d.status, const [], structure, null);
-  final plan = assignTransitions(boundaries, d.rates, d.medianDurationS, drawFramingChanges: drawFramingChanges);
+  final mix = user.mix;
+  final plan = assignTransitions(boundaries, mix ?? d.rates, d.medianDurationS, drawFramingChanges: drawFramingChanges);
   return TransitionsResult(
-    old.copyWith(transitionsOn: plan.transitionsOn),
+    old.copyWith(transitionsOn: mix != null ? true : plan.transitionsOn),
     // A status the analyzer already lowered stays lowered.
-    d.status.isPartlyMatched && plan.status.isMatched ? d.status : plan.status,
-    plan.notes,
-    structure.copyWith(transitions: plan.transitions),
+    mix != null
+        ? const DimensionStatus.matched()
+        : d.status.isPartlyMatched && plan.status.isMatched
+        ? d.status
+        : plan.status,
+    mix != null ? const [] : plan.notes,
+    structure.copyWith(transitions: applyUserTransitions(plan.transitions, user)),
     plan,
   );
 }
+
+/// [planned] with the user's per-transition kinds and duration put on. A user mix gives its own
+/// kinds, so the caller drops the per-transition kinds when it sets a new mix.
+List<PlanTransition> applyUserTransitions(List<PlanTransition> planned, UserTransitions user) {
+  if (user.isEmpty) return planned;
+  final dur = user.durationS?.clamp(kMinTransitionS, kMaxTransitionS).toDouble();
+  return [for (final t in planned) t.copyWith(kind: user.kinds[t.id], durationS: dur)];
+}
+
+/// Share of each kind among [boundaryCount] eligible boundaries, as the planned [transitions]
+/// have it (0 to 1). The rest is hard cuts.
+Map<TransitionKind, double> transitionMixOf(List<PlanTransition> transitions, int boundaryCount) => {
+  for (final k in TransitionKind.values)
+    k: boundaryCount <= 0 ? 0.0 : transitions.where((t) => t.kind == k).length / boundaryCount,
+};
+
+/// [mix] with the share of [kind] set to [share] (0 to 1). The other kinds are scaled down
+/// together when the total would pass 1, so the shares plus the hard cuts always sum to 1.
+Map<TransitionKind, double> mixWithShare(Map<TransitionKind, double> mix, TransitionKind kind, double share) {
+  final s = share.clamp(0.0, 1.0).toDouble();
+  final others = {
+    for (final k in TransitionKind.values)
+      if (k != kind) k: math.max(0.0, mix[k] ?? 0.0),
+  };
+  final sum = others.values.fold(0.0, (a, b) => a + b);
+  final scale = sum + s > 1 && sum > 0 ? (1 - s) / sum : 1.0;
+  return {for (final k in TransitionKind.values) k: k == kind ? s : others[k]! * scale};
+}
+
+/// Number of boundaries [assignTransitions] spreads the shares over.
+int eligibleBoundaryCount(List<ShotBoundary> boundaries, {bool drawFramingChanges = true}) =>
+    boundaries
+        .where((b) => b.shorterShotS > 0 && (drawFramingChanges || b.kind == ShotBoundaryKind.segmentJoin))
+        .length;
 
 /// The `transitions` argument of `buildRenderPlan`: the planned transitions that are switched on,
 /// keyed by the outgoing segment id. Empty when [transitionsOn] is false, so the plan is then the
