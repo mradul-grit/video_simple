@@ -559,6 +559,19 @@ class _LookSheet extends ConsumerWidget {
 
 // ---------------------------------------------------------------- Music
 
+/// Lets the user choose a music track from the phone, copies it into the project and switches
+/// music on. Used by the music sheet and the style summary.
+Future<void> pickMusicTrack(WidgetRef ref, EditorController ctl, String projectId) async {
+  final picked = await FilePicker.pickFile(type: FileType.audio);
+  final path = picked?.path;
+  if (path == null) return;
+  final dir = Directory('${(await ref.read(projectsDirProvider)()).path}/$projectId/music')
+    ..createSync(recursive: true);
+  final name = path.split(RegExp(r'[\\/]')).last;
+  final copy = await File(path).copy('${dir.path}/$name');
+  ctl.update((s) => s.copyWith(musicTrack: copy.path, music: true));
+}
+
 class _MusicSheet extends ConsumerWidget {
   const _MusicSheet({required this.st, required this.ctl, required this.scroll, required this.projectId});
 
@@ -567,16 +580,7 @@ class _MusicSheet extends ConsumerWidget {
   final ScrollController scroll;
   final String projectId;
 
-  Future<void> _pick(WidgetRef ref) async {
-    final picked = await FilePicker.pickFile(type: FileType.audio);
-    final path = picked?.path;
-    if (path == null) return;
-    final dir = Directory('${(await ref.read(projectsDirProvider)()).path}/$projectId/music')
-      ..createSync(recursive: true);
-    final name = path.split(RegExp(r'[\\/]')).last;
-    final copy = await File(path).copy('${dir.path}/$name');
-    ctl.update((s) => s.copyWith(musicTrack: copy.path, music: true));
-  }
+  Future<void> _pick(WidgetRef ref) => pickMusicTrack(ref, ctl, projectId);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
