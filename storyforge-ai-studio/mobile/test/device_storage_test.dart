@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:storyforge_mobile/core/db/app_database.dart';
 import 'package:storyforge_mobile/core/db/local_projects.dart';
 import 'package:storyforge_mobile/core/device_storage.dart';
+import 'package:storyforge_mobile/features/style/saved_styles.dart';
+import 'package:storyforge_mobile/features/style/style_profile.dart';
 
 import 'fakes.dart';
 
@@ -70,11 +72,13 @@ void main() {
         preset: 'reel',
         clips: [const ClipDraft(id: 'c1', uri: 'content://x/1', durationMs: 5000, width: 1080, height: 1920)],
       );
+      await SavedStylesStore(db).save('Mine', StyleProfile(name: 'ref', analyzedAt: DateTime.utc(2025)));
       await write('${support.path}/projects/p1/a.jpg', 1000);
       await write('${support.path}/exports/p1_1.mp4', 4000);
       await write('${support.path}/crash.log', 99);
       await write('${temp.path}/x.tmp', 5);
       await storage.removeAllProjects();
+      expect(await db.select(db.savedStyles).get(), isEmpty);
       expect(await db.select(db.projects).get(), isEmpty);
       expect(await db.select(db.clips).get(), isEmpty);
       expect(Directory('${support.path}/projects').existsSync(), isFalse);

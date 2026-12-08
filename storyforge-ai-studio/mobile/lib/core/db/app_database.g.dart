@@ -2909,6 +2909,273 @@ class ExportsCompanion extends UpdateCompanion<ExportRow> {
   }
 }
 
+class $SavedStylesTable extends SavedStyles with TableInfo<$SavedStylesTable, SavedStyleRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SavedStylesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(minTextLength: 1, maxTextLength: 40),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _profileJsonMeta = const VerificationMeta('profileJson');
+  @override
+  late final GeneratedColumn<String> profileJson = GeneratedColumn<String>(
+    'profile_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, profileJson, createdAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'saved_styles';
+  @override
+  VerificationContext validateIntegrity(Insertable<SavedStyleRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(_nameMeta, name.isAcceptableOrUnknown(data['name']!, _nameMeta));
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('profile_json')) {
+      context.handle(_profileJsonMeta, profileJson.isAcceptableOrUnknown(data['profile_json']!, _profileJsonMeta));
+    } else if (isInserting) {
+      context.missing(_profileJsonMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta, createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SavedStyleRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SavedStyleRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      name: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}name'])!,
+      profileJson: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}profile_json'])!,
+      createdAt: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
+    );
+  }
+
+  @override
+  $SavedStylesTable createAlias(String alias) {
+    return $SavedStylesTable(attachedDatabase, alias);
+  }
+}
+
+class SavedStyleRow extends DataClass implements Insertable<SavedStyleRow> {
+  final String id;
+  final String name;
+  final String profileJson;
+  final DateTime createdAt;
+  const SavedStyleRow({required this.id, required this.name, required this.profileJson, required this.createdAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['profile_json'] = Variable<String>(profileJson);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  SavedStylesCompanion toCompanion(bool nullToAbsent) {
+    return SavedStylesCompanion(
+      id: Value(id),
+      name: Value(name),
+      profileJson: Value(profileJson),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory SavedStyleRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SavedStyleRow(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      profileJson: serializer.fromJson<String>(json['profileJson']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'profileJson': serializer.toJson<String>(profileJson),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  SavedStyleRow copyWith({String? id, String? name, String? profileJson, DateTime? createdAt}) => SavedStyleRow(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    profileJson: profileJson ?? this.profileJson,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  SavedStyleRow copyWithCompanion(SavedStylesCompanion data) {
+    return SavedStyleRow(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      profileJson: data.profileJson.present ? data.profileJson.value : this.profileJson,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SavedStyleRow(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('profileJson: $profileJson, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, name, profileJson, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SavedStyleRow &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.profileJson == this.profileJson &&
+          other.createdAt == this.createdAt);
+}
+
+class SavedStylesCompanion extends UpdateCompanion<SavedStyleRow> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String> profileJson;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const SavedStylesCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.profileJson = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SavedStylesCompanion.insert({
+    required String id,
+    required String name,
+    required String profileJson,
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       profileJson = Value(profileJson),
+       createdAt = Value(createdAt);
+  static Insertable<SavedStyleRow> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? profileJson,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (profileJson != null) 'profile_json': profileJson,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SavedStylesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String>? profileJson,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return SavedStylesCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      profileJson: profileJson ?? this.profileJson,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (profileJson.present) {
+      map['profile_json'] = Variable<String>(profileJson.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SavedStylesCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('profileJson: $profileJson, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2918,6 +3185,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SuggestionsTable suggestions = $SuggestionsTable(this);
   late final $EditDocsTable editDocs = $EditDocsTable(this);
   late final $ExportsTable exports = $ExportsTable(this);
+  late final $SavedStylesTable savedStyles = $SavedStylesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
@@ -2928,6 +3196,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     suggestions,
     editDocs,
     exports,
+    savedStyles,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -5239,6 +5508,160 @@ typedef $$ExportsTableProcessedTableManager =
       ExportRow,
       PrefetchHooks Function({bool projectId})
     >;
+typedef $$SavedStylesTableCreateCompanionBuilder =
+    SavedStylesCompanion Function({
+      required String id,
+      required String name,
+      required String profileJson,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$SavedStylesTableUpdateCompanionBuilder =
+    SavedStylesCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String> profileJson,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$SavedStylesTableFilterComposer extends Composer<_$AppDatabase, $SavedStylesTable> {
+  $$SavedStylesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get name => $composableBuilder(column: $table.name, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get profileJson =>
+      $composableBuilder(column: $table.profileJson, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnFilters(column));
+}
+
+class $$SavedStylesTableOrderingComposer extends Composer<_$AppDatabase, $SavedStylesTable> {
+  $$SavedStylesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get profileJson =>
+      $composableBuilder(column: $table.profileJson, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+}
+
+class $$SavedStylesTableAnnotationComposer extends Composer<_$AppDatabase, $SavedStylesTable> {
+  $$SavedStylesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name => $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get profileJson =>
+      $composableBuilder(column: $table.profileJson, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt => $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$SavedStylesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SavedStylesTable,
+          SavedStyleRow,
+          $$SavedStylesTableFilterComposer,
+          $$SavedStylesTableOrderingComposer,
+          $$SavedStylesTableAnnotationComposer,
+          $$SavedStylesTableCreateCompanionBuilder,
+          $$SavedStylesTableUpdateCompanionBuilder,
+          (SavedStyleRow, BaseReferences<_$AppDatabase, $SavedStylesTable, SavedStyleRow>),
+          SavedStyleRow,
+          PrefetchHooks Function()
+        > {
+  $$SavedStylesTableTableManager(_$AppDatabase db, $SavedStylesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$SavedStylesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$SavedStylesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$SavedStylesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> profileJson = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SavedStylesCompanion(
+                id: id,
+                name: name,
+                profileJson: profileJson,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                required String profileJson,
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SavedStylesCompanion.insert(
+                id: id,
+                name: name,
+                profileJson: profileJson,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper:
+              (p0) =>
+                  p0
+                      .map(
+                        (e) => (
+                          e.readTable<$SavedStylesTable, SavedStyleRow>(table),
+                          BaseReferences<_$AppDatabase, $SavedStylesTable, SavedStyleRow>(db, table, e),
+                        ),
+                      )
+                      .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SavedStylesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SavedStylesTable,
+      SavedStyleRow,
+      $$SavedStylesTableFilterComposer,
+      $$SavedStylesTableOrderingComposer,
+      $$SavedStylesTableAnnotationComposer,
+      $$SavedStylesTableCreateCompanionBuilder,
+      $$SavedStylesTableUpdateCompanionBuilder,
+      (SavedStyleRow, BaseReferences<_$AppDatabase, $SavedStylesTable, SavedStyleRow>),
+      SavedStyleRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -5250,4 +5673,5 @@ class $AppDatabaseManager {
   $$SuggestionsTableTableManager get suggestions => $$SuggestionsTableTableManager(_db, _db.suggestions);
   $$EditDocsTableTableManager get editDocs => $$EditDocsTableTableManager(_db, _db.editDocs);
   $$ExportsTableTableManager get exports => $$ExportsTableTableManager(_db, _db.exports);
+  $$SavedStylesTableTableManager get savedStyles => $$SavedStylesTableTableManager(_db, _db.savedStyles);
 }
