@@ -8,13 +8,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../analysis/clip_result.dart' show ClipResult;
 import '../edit/clip_stats.dart' show ClipStats;
 import '../edit/edit_settings.dart';
 import '../edit/subtitle_look.dart';
 import '../edit/suggestions.dart' show EditItem, itemOn;
+import '../editor/render_plan.dart' show LeadSpan;
 import '../projects/output_format.dart';
+import 'structure_planner.dart';
 import 'style_profile.dart';
 import 'subtitle_matcher.dart';
+import 'transition_planner.dart';
 
 /// Close-framing zoom limits (Requirement 5.6).
 const double kPunchInMin = 1.05;
@@ -859,3 +863,431 @@ ColourResult applyColourLook(StyleProfile profile, EditSettings old, {required L
 /// A Colour_Look result that changes nothing; the same [old] instance, so a Not_Measured
 /// dimension is visibly untouched.
 ColourResult _unchanged(EditSettings old, DimensionStatus status) => ColourResult(old, status);
+
+// ---------------------------------------------------------------------------
+// Composition: applyStyle, removeStyle and the dimension switches
+// (Requirements 15.1, 15.5, 15.6, 16.2, 16.3, 16.5, 16.6, 17.2 to 17.4)
+// ---------------------------------------------------------------------------
+
+/// The output preset a project starts with.
+const String kDefaultOutputPreset = 'reels';
+
+/// What [applyStyle] needs to know about the project besides the settings. Everything is optional:
+/// a dimension that lacks its input is applied as far as it can be (no clips: Colour_Look is left
+/// as it is; no [buildPlan]: no Structure and no planned transitions).
+@immutable
+class StyleInputs {
+  const StyleInputs({
+    this.items = const [],
+    this.firstClipShape,
+    this.editDurationS,
+    this.clipStartS = const {},
+    this.clips = const [],
+    this.noHookReason = kNoHookCaptionReason,
+    this.results = const {},
+    this.clipOrder = const [],
+    this.buildPlan,
+    this.priorities,
+    this.prioritiesMissingReason,
+    this.hook,
+    this.boundaries = const [],
+  });
+
+  /// Every suggestion item of the project (captions, pictures, cuts), without the `cut.trim` and
+  /// `zoom.step` items of a style (those are left out whatever is passed).
+  final List<EditItem> items;
+
+  /// Shape class of the first video clip (see [classifyShape]), for the Format dimension.
+  final String? firstClipShape;
+
+  /// The edit's length for the picture count; when null it is measured with [buildPlan], else 0.
+  final double? editDurationS;
+  final Map<String, double> clipStartS;
+
+  /// Look of each clip, for Colour_Look.
+  final List<ClipLook> clips;
+  final String noHookReason;
+
+  /// For Structure: clip results, clip order, the plan builder, Line_Priorities (null when missing),
+  /// why they are missing, and the editorial AI pass's hook span.
+  final Map<String, ClipResult> results;
+  final List<String> clipOrder;
+  final StructurePlanBuilder? buildPlan;
+  final Map<int, double>? priorities;
+  final String? prioritiesMissingReason;
+  final Map<String, dynamic>? hook;
+
+  /// Shot_Boundaries for Transitions when there is no [buildPlan] to read them from.
+  final List<ShotBoundary> boundaries;
+}
+
+/// The outcome of [applyStyle] and [setStyleDimension].
+@immutable
+class StyleApplication {
+  const StyleApplication({
+    required this.settings,
+    required this.preset,
+    required this.statuses,
+    required this.notes,
+    this.structureItems = const [],
+    this.leadSpans = const [],
+  });
+
+  /// The new settings. [EditSettings.appliedStyle] holds the record: the structure plan, the
+  /// Hook_Caption duration (`hookDurationS`), the picture on-screen time (`pictureOnScreenS`) and
+  /// the snapshots [removeStyle] needs.
+  final EditSettings settings;
+
+  /// The project's output preset after the style. The caller stores it through the project's
+  /// preset setter when it differs from the one it passed in.
+  final String preset;
+
+  /// The Dimension_Status of every dimension by key, with the reasons in [notes].
+  final Map<String, DimensionStatus> statuses;
+  final Map<String, List<String>> notes;
+
+  /// The `cut.trim` and `zoom.step` items of the plan, to add to the project's items for
+  /// `buildRenderPlan`.
+  final List<EditItem> structureItems;
+
+  /// `buildRenderPlan`'s `leadSpans` (the Hook_Line move).
+  final List<LeadSpan> leadSpans;
+}
+
+/// The outcome of [removeStyle].
+@immutable
+class StyleRemoval {
+  const StyleRemoval(this.settings, this.preset);
+
+  final EditSettings settings;
+
+  /// The project's output preset after the removal.
+  final String preset;
+}
+
+const Object _absent = Object();
+
+bool _deepEq(Object? a, Object? b) {
+  if (a is num && b is num) return a == b;
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final k in a.keys) {
+      if (!b.containsKey(k) || !_deepEq(a[k], b[k])) return false;
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_deepEq(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
+}
+
+Object? _at(Map<String, dynamic> m, String k) => m.containsKey(k) ? m[k] : _absent;
+
+/// Settings fields that hold one entry per item: merged entry by entry, so one switch the user set
+/// does not hold back the others.
+const _perEntryKeys = {'overrides', 'image_picks'};
+
+/// Field-wise 3-way merge of settings JSON. A field the user left as the style set it
+/// (`current == base`) takes the [target]'s value; a field the user changed keeps the current one.
+Map<String, dynamic> _merge3(Map<String, dynamic> base, Map<String, dynamic> current, Map<String, dynamic> target) {
+  final out = <String, dynamic>{};
+  for (final k in {...current.keys, ...target.keys}) {
+    final b = _at(base, k), c = _at(current, k), t = _at(target, k);
+    if (_perEntryKeys.contains(k)) {
+      out[k] = _merge3(
+        ((b is Map ? b : const {})).cast<String, dynamic>(),
+        ((c is Map ? c : const {})).cast<String, dynamic>(),
+        ((t is Map ? t : const {})).cast<String, dynamic>(),
+      );
+      continue;
+    }
+    final pick = _deepEq(b, c) ? t : c;
+    if (!identical(pick, _absent)) out[k] = pick;
+  }
+  return out;
+}
+
+Map<String, dynamic> _settingsJson(EditSettings s) => s.toJson()..remove('applied_style');
+
+/// Removes the style: every setting the style changed and the user has not changed since goes back
+/// to its Pre_Style_Settings value, every field the user changed since is kept (Requirement 17.3),
+/// and the structure plan, transitions, Hook_Caption duration and picture time go with the record
+/// (they live in [EditSettings.appliedStyle]). The output preset follows the same rule: it goes
+/// back to its pre-style value unless the user changed it since. [preset] is the project's current
+/// output preset; the caller stores the returned one through the preset setter.
+///
+/// Right after [applyStyle] this returns exactly the settings and preset that were passed to it
+/// (Requirement 17.5). Without an applied style it returns its input.
+StyleRemoval removeStyle(EditSettings current, {required String preset}) {
+  final a = current.appliedStyle;
+  if (a == null) return StyleRemoval(current, preset);
+  final merged =
+      a.appliedSettings.isEmpty
+          ? {...a.preStyleSettings}
+          : _merge3(a.appliedSettings, _settingsJson(current), a.preStyleSettings);
+  merged['applied_style'] = null;
+  final applied = a.appliedPreset, pre = a.prePreset;
+  final restoredPreset = applied != null && pre != null && preset == applied ? pre : preset;
+  return StyleRemoval(EditSettings.fromJson(merged), restoredPreset);
+}
+
+/// Applies [profile] to [old] as one new settings value, so the caller makes one undo step.
+///
+/// Every dimension in [onDimensions] that was measured is applied by its own function; a
+/// Not_Measured dimension changes nothing (Requirement 15.6) and is left out of the stored set.
+/// The per-item switches the user set before applying are kept (Requirement 15.5). When [old]
+/// already has a style it is replaced: the earlier one is removed first (see [removeStyle]), so the
+/// result starts from the earlier Pre_Style_Settings (Requirement 17.4), and applying the same
+/// profile twice gives the same settings as once (Requirement 17.6).
+///
+/// [preset] is the project's output preset; the Format dimension may change it and the new value
+/// is [StyleApplication.preset]. The record stored in [EditSettings.appliedStyle] keeps the
+/// Pre_Style_Settings, the settings as applied, the structure plan, the Hook_Caption duration and
+/// the picture on-screen time.
+StyleApplication applyStyle(
+  StyleProfile profile,
+  EditSettings old, {
+  required Set<String> onDimensions,
+  String preset = kDefaultOutputPreset,
+  StyleInputs inputs = const StyleInputs(),
+}) {
+  var base = old;
+  var basePreset = preset;
+  if (old.appliedStyle != null) {
+    final r = removeStyle(old, preset: preset);
+    base = r.settings;
+    basePreset = r.preset;
+  }
+  return _derive(
+    profile,
+    base,
+    basePreset,
+    _measuredOnly(profile, onDimensions),
+    inputs,
+    pre: base.toJson(),
+    prePreset: basePreset,
+  );
+}
+
+Set<String> _measuredOnly(StyleProfile profile, Set<String> keys) => {
+  for (final k in keys)
+    if (profile.dimensions[k] case final d? when !d.status.isNotMeasured) k,
+};
+
+/// Switches one dimension of an applied style off or on as one new settings value. Off puts the
+/// dimension's settings back to their Pre_Style_Settings values; on sets them from [profile]
+/// again. Fields the user changed since the style was applied are kept. Off then on gives back the
+/// same settings (Requirement 17.7). Without an applied style, or for a Not_Measured dimension, or
+/// when nothing changes, the settings come back as they were.
+StyleApplication setStyleDimension(
+  StyleProfile profile,
+  EditSettings current,
+  String dimension, {
+  required bool on,
+  String preset = kDefaultOutputPreset,
+  StyleInputs inputs = const StyleInputs(),
+}) {
+  final a = current.appliedStyle;
+  final d = profile.dimensions[dimension];
+  final unchanged = StyleApplication(
+    settings: current,
+    preset: preset,
+    statuses: {for (final e in profile.dimensions.entries) e.key: e.value.status},
+    notes: const {},
+    structureItems: structureItems(a?.structure ?? StructurePlan.empty),
+  );
+  if (a == null || d == null || d.status.isNotMeasured) return unchanged;
+  final nextOn = {...a.onDimensions};
+  if (on ? !nextOn.add(dimension) : !nextOn.remove(dimension)) return unchanged;
+
+  // The same derivation as a fresh apply, from the settings with the style taken off.
+  final removal = removeStyle(current, preset: preset);
+  final fresh = _derive(
+    profile,
+    removal.settings,
+    removal.preset,
+    nextOn,
+    inputs,
+    pre: a.preStyleSettings,
+    prePreset: a.prePreset ?? removal.preset,
+  );
+  final fa = fresh.settings.appliedStyle!;
+
+  // What the user changed since stays; everything else takes the new derivation.
+  final freshJson = _settingsJson(fresh.settings);
+  final merged = a.appliedSettings.isEmpty ? freshJson : _merge3(a.appliedSettings, _settingsJson(current), freshJson);
+  merged['applied_style'] = null;
+
+  // A transition, trim or framing change the user switched off stays off.
+  final was = a.structure;
+  bool offBefore(Iterable<({String id, bool on})> items, String id) => items.any((i) => i.id == id && !i.on);
+  final plan = fa.structure;
+  final carried = plan.copyWith(
+    trims: [
+      for (final t in plan.trims)
+        offBefore([for (final o in was.trims) (id: o.id, on: o.on)], t.id) ? t.copyWith(on: false) : t,
+    ],
+    framingChanges: [
+      for (final f in plan.framingChanges)
+        offBefore([for (final o in was.framingChanges) (id: o.id, on: o.on)], f.id) ? f.copyWith(on: false) : f,
+    ],
+    transitions: [
+      for (final t in plan.transitions)
+        offBefore([for (final o in was.transitions) (id: o.id, on: o.on)], t.id) ? t.copyWith(on: false) : t,
+    ],
+  );
+
+  final appliedPreset = a.appliedPreset;
+  final outPreset = appliedPreset != null && preset != appliedPreset ? preset : fresh.preset;
+  final settings = EditSettings.fromJson(merged).copyWith(appliedStyle: fa.copyWith(structure: carried));
+  return StyleApplication(
+    settings: settings,
+    preset: outPreset,
+    statuses: fresh.statuses,
+    notes: fresh.notes,
+    structureItems: structureItems(carried),
+    leadSpans: fresh.leadSpans,
+  );
+}
+
+StyleApplication _derive(
+  StyleProfile profile,
+  EditSettings base,
+  String basePreset,
+  Set<String> on,
+  StyleInputs inputs, {
+  required Map<String, dynamic> pre,
+  required String prePreset,
+}) {
+  final statuses = {for (final e in profile.dimensions.entries) e.key: e.value.status};
+  final notes = <String, List<String>>{};
+  void record(String key, DimensionResult r) {
+    statuses[key] = r.status;
+    if (r.notes.isEmpty) {
+      notes.remove(key);
+    } else {
+      notes[key] = r.notes;
+    }
+  }
+
+  final items = [
+    for (final i in inputs.items)
+      if (i.kind != 'cut.trim' && i.kind != 'zoom.step') i,
+  ];
+  final build = inputs.buildPlan;
+  var next = base;
+  var preset = basePreset;
+  double? hookDurationS, pictureOnScreenS;
+
+  if (on.contains('format')) {
+    final r = applyFormat(profile, preset, firstClipShape: inputs.firstClipShape);
+    preset = r.preset;
+    record('format', DimensionResult(next, r.status, r.notes));
+  }
+  if (on.contains('pacing')) {
+    final r = applyPacing(profile, next);
+    next = r.settings;
+    record('pacing', r);
+  }
+  if (on.contains('zoom_framing')) {
+    final r = applyZoomFraming(profile, next, preset: preset);
+    next = r.settings;
+    record('zoom_framing', r);
+  }
+  if (on.contains('subtitle_look')) {
+    final r = applySubtitleLook(profile, next);
+    next = r.settings;
+    record('subtitle_look', r);
+  }
+  if (on.contains('headline')) {
+    final r = applyHeadline(profile, next, captionItems: items, noHookReason: inputs.noHookReason);
+    next = r.settings;
+    hookDurationS = r.hookDurationS;
+    record('headline', r);
+  }
+  if (on.contains('pictures')) {
+    final duration = inputs.editDurationS ?? build?.call(next, items, const []).durationS ?? 0;
+    final r = applyPictures(profile, next, imageItems: items, editDurationS: duration, clipStartS: inputs.clipStartS);
+    next = r.settings;
+    pictureOnScreenS = r.onScreenS;
+    record('pictures', r);
+  }
+  // A switch the user set by hand always wins over the style (Requirement 15.5).
+  next = next.copyWith(overrides: {...next.overrides, ...base.overrides});
+  if (on.contains('music')) {
+    final r = applyMusic(profile, next);
+    next = r.settings;
+    record('music', r);
+  }
+
+  // The colour adjustment is stored in the record, so the record exists before Colour_Look runs.
+  next = next.copyWith(appliedStyle: AppliedStyle(profileName: profile.name, onDimensions: on, preStyleSettings: pre));
+  if (on.contains('colour_look')) {
+    final r = applyColourLook(profile, next, clips: inputs.clips);
+    next = r.settings;
+    record('colour_look', r);
+  }
+
+  var plan = StructurePlan.empty;
+  var structureOut = const <EditItem>[];
+  var lead = const <LeadSpan>[];
+  final structureOn = on.contains('structure');
+  if (build != null && (structureOn || (on.contains('pacing') && on.contains('zoom_framing')))) {
+    final r = planStructure(
+      profile: profile,
+      settings: next,
+      onDimensions: on,
+      results: inputs.results,
+      clipOrder: inputs.clipOrder,
+      items: items,
+      buildPlan: build,
+      priorities: inputs.priorities,
+      prioritiesMissingReason: inputs.prioritiesMissingReason,
+      hook: inputs.hook,
+    );
+    next = r.settings;
+    plan = r.structure;
+    structureOut = r.items;
+    lead = r.leadSpans;
+    if (structureOn) record('structure', r);
+    final avg = r.framing?.avgShotAfterS;
+    if (on.contains('pacing') && avg != null) {
+      record('pacing', applyPacing(profile, next, styledAvgShotLengthS: avg));
+    }
+  }
+
+  if (on.contains('transitions')) {
+    final boundaries =
+        build == null
+            ? inputs.boundaries
+            : shotBoundaries(build(next, [...items, ...structureOut], lead).timeline.segments);
+    final r = applyTransitions(profile, next, boundaries, structure: plan);
+    next = r.settings;
+    plan = r.structure;
+    record('transitions', r);
+  }
+
+  final applied = next.appliedStyle!;
+  final snapshot = _settingsJson(next);
+  final record0 = applied.copyWith(
+    structure: plan,
+    appliedSettings: snapshot,
+    prePreset: prePreset,
+    appliedPreset: preset,
+    hookDurationS: hookDurationS,
+    pictureOnScreenS: pictureOnScreenS,
+  );
+  return StyleApplication(
+    settings: next.copyWith(appliedStyle: record0),
+    preset: preset,
+    statuses: statuses,
+    notes: notes,
+    structureItems: structureOut,
+    leadSpans: lead,
+  );
+}

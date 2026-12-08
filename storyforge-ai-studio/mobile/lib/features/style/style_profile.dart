@@ -1164,6 +1164,12 @@ class StructurePlan {
 /// The record of an applied style, kept in the edit settings so it survives undo, redo
 /// and saving. [preStyleSettings] is the `EditSettings.toJson()` snapshot from just before
 /// the style was applied.
+///
+/// Beyond the settings fields, the style stores here what has no `EditSettings` field of its own:
+/// the structure plan (trims, Framing_Changes, transitions and the Hook_Line move; the derived
+/// `cut.trim` and `zoom.step` items are rebuilt from it, so dropping the style drops them), the
+/// Hook_Caption duration, the picture on-screen time, the colour adjustment and the project's
+/// output preset before and after the style.
 @immutable
 class AppliedStyle {
   const AppliedStyle({
@@ -1174,6 +1180,11 @@ class AppliedStyle {
     this.colourWarmth = 0,
     this.colourContrast = 0,
     this.colourSaturation = 0,
+    this.appliedSettings = const {},
+    this.prePreset,
+    this.appliedPreset,
+    this.hookDurationS,
+    this.pictureOnScreenS,
   });
 
   factory AppliedStyle.fromJson(Map<String, dynamic> j) => AppliedStyle(
@@ -1184,6 +1195,11 @@ class AppliedStyle {
     colourWarmth: (j['colour_warmth'] as num?)?.toDouble() ?? 0,
     colourContrast: (j['colour_contrast'] as num?)?.toDouble() ?? 0,
     colourSaturation: (j['colour_saturation'] as num?)?.toDouble() ?? 0,
+    appliedSettings: ((j['applied_settings'] as Map?) ?? const {}).cast<String, dynamic>(),
+    prePreset: j['pre_preset'] as String?,
+    appliedPreset: j['applied_preset'] as String?,
+    hookDurationS: (j['hook_duration_s'] as num?)?.toDouble(),
+    pictureOnScreenS: (j['picture_on_screen_s'] as num?)?.toDouble(),
   );
 
   final String profileName;
@@ -1199,6 +1215,24 @@ class AppliedStyle {
   final double colourContrast;
   final double colourSaturation;
 
+  /// The `EditSettings.toJson()` of the edit exactly as the style left it (without
+  /// `applied_style`). "Remove style" and the dimension switches compare the current settings with
+  /// it to tell what the user changed since. Empty on a record that has none.
+  final Map<String, dynamic> appliedSettings;
+
+  /// The project's output preset before the style and as the style left it, null when unknown.
+  /// The preset is project-level, so the caller restores it through the project's preset setter.
+  final String? prePreset;
+  final String? appliedPreset;
+
+  /// How long the Hook_Caption stays up from the start of the edit (1.5 to 6 s), null when the
+  /// style does not set it.
+  final double? hookDurationS;
+
+  /// A picture's time on screen (2.5 to 3.5 s full screen, 3 to 5 s card), null when the style
+  /// does not set it.
+  final double? pictureOnScreenS;
+
   AppliedStyle copyWith({
     String? profileName,
     Set<String>? onDimensions,
@@ -1207,6 +1241,13 @@ class AppliedStyle {
     double? colourWarmth,
     double? colourContrast,
     double? colourSaturation,
+    Map<String, dynamic>? appliedSettings,
+    String? prePreset,
+    String? appliedPreset,
+    double? hookDurationS,
+    double? pictureOnScreenS,
+    bool clearHookDuration = false,
+    bool clearPictureOnScreen = false,
   }) => AppliedStyle(
     profileName: profileName ?? this.profileName,
     onDimensions: onDimensions ?? this.onDimensions,
@@ -1215,6 +1256,11 @@ class AppliedStyle {
     colourWarmth: colourWarmth ?? this.colourWarmth,
     colourContrast: colourContrast ?? this.colourContrast,
     colourSaturation: colourSaturation ?? this.colourSaturation,
+    appliedSettings: appliedSettings ?? this.appliedSettings,
+    prePreset: prePreset ?? this.prePreset,
+    appliedPreset: appliedPreset ?? this.appliedPreset,
+    hookDurationS: clearHookDuration ? null : (hookDurationS ?? this.hookDurationS),
+    pictureOnScreenS: clearPictureOnScreen ? null : (pictureOnScreenS ?? this.pictureOnScreenS),
   );
 
   Map<String, dynamic> toJson() => {
@@ -1225,6 +1271,11 @@ class AppliedStyle {
     if (colourWarmth != 0) 'colour_warmth': colourWarmth,
     if (colourContrast != 0) 'colour_contrast': colourContrast,
     if (colourSaturation != 0) 'colour_saturation': colourSaturation,
+    if (appliedSettings.isNotEmpty) 'applied_settings': appliedSettings,
+    if (prePreset != null) 'pre_preset': prePreset,
+    if (appliedPreset != null) 'applied_preset': appliedPreset,
+    if (hookDurationS != null) 'hook_duration_s': hookDurationS,
+    if (pictureOnScreenS != null) 'picture_on_screen_s': pictureOnScreenS,
   };
 
   @override
