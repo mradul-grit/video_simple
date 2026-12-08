@@ -10,6 +10,14 @@ import '../dub/dub_section.dart';
 import '../enhance/ai_enhance_sheet.dart';
 import '../enhance/enhance_models.dart';
 import '../projects/clip_importer.dart';
+import '../style/style_analyzer.dart'
+    show
+        kMaxDuckDepthDb,
+        kMaxPunchInStrength,
+        kMaxWordsPerChunk,
+        kMinDuckDepthDb,
+        kMinPunchInStrength,
+        kMinWordsPerChunk;
 import 'edit_controller.dart';
 import 'edit_settings.dart';
 import 'images_sheet.dart';
@@ -299,6 +307,24 @@ class _SubtitlesSheet extends StatelessWidget {
             onChanged: (v) => ctl.update((s) => s.copyWith(subtitleScale: v), coalesce: 'subtitleScale'),
           ),
         ),
+        _LabelledSlider(
+          key: const Key('subtitle-words'),
+          title: 'Words at a time',
+          valueLabel: '${s.subtitleWordsPerChunk}',
+          value: s.subtitleWordsPerChunk.clamp(kMinWordsPerChunk, kMaxWordsPerChunk).toDouble(),
+          min: kMinWordsPerChunk.toDouble(),
+          max: kMaxWordsPerChunk.toDouble(),
+          divisions: kMaxWordsPerChunk - kMinWordsPerChunk,
+          onChanged: (v) => ctl.update((s) => s.copyWith(subtitleWordsPerChunk: v.round()), coalesce: 'subtitleWords'),
+        ),
+        if (s.appliedStyle?.onDimensions.contains('subtitle_look') ?? false)
+          SwitchListTile(
+            key: const Key('subtitle-uppercase'),
+            title: const Text('Capital letters'),
+            subtitle: const Text('Shows Latin letters in capitals'),
+            value: s.subtitleUppercase,
+            onChanged: (v) => ctl.update((s) => s.copyWith(subtitleUppercase: v), coalesce: 'subtitleUppercase'),
+          ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
           child: SegmentedButton<double>(
@@ -546,6 +572,39 @@ class _LookSheet extends ConsumerWidget {
           value: s.autoZoom,
           onChanged: (v) => ctl.update((s) => s.copyWith(autoZoom: v)),
         ),
+        if (s.autoZoom)
+          _LabelledSlider(
+            key: const Key('punch-in-strength'),
+            title: 'Zoom strength',
+            valueLabel: '${s.punchInStrength.toStringAsFixed(2)}x',
+            value: s.punchInStrength.clamp(kMinPunchInStrength, kMaxPunchInStrength).toDouble(),
+            min: kMinPunchInStrength,
+            max: kMaxPunchInStrength,
+            divisions: 7,
+            onChanged:
+                (v) => ctl.update(
+                  (s) => s.copyWith(punchInStrength: double.parse(v.toStringAsFixed(2))),
+                  coalesce: 'punchInStrength',
+                ),
+          ),
+        if (s.appliedStyle?.onDimensions.contains('colour_look') ?? false)
+          _LabelledSlider(
+            key: const Key('colour-adjust-strength'),
+            title: 'Colour match strength',
+            valueLabel: '${(s.colourAdjustStrength * 100).round()}%',
+            value: s.colourAdjustStrength.clamp(0.0, 1.0).toDouble(),
+            min: 0,
+            max: 1,
+            onChanged: (v) => ctl.update((s) => s.copyWith(colourAdjustStrength: v), coalesce: 'colourAdjustStrength'),
+          ),
+        if (s.appliedStyle?.structure.transitions.isNotEmpty ?? false)
+          SwitchListTile(
+            key: const Key('transitions-on'),
+            title: const Text('Transitions between shots'),
+            subtitle: const Text('Off gives hard cuts'),
+            value: s.transitionsOn,
+            onChanged: (v) => ctl.update((s) => s.copyWith(transitionsOn: v), coalesce: 'transitionsOn'),
+          ),
         SwitchListTile(
           title: const Text('Fill the frame'),
           subtitle: const Text('Crop landscape clips to vertical around you'),
@@ -621,6 +680,18 @@ class _MusicSheet extends ConsumerWidget {
             max: 1,
             onChanged: (v) => ctl.update((s) => s.copyWith(musicVolume: v), coalesce: 'musicVolume'),
           ),
+        if (name != null)
+          _LabelledSlider(
+            key: const Key('music-duck-depth'),
+            title: 'Dip under speech',
+            valueLabel: '${s.musicDuckDepthDb.round()} dB',
+            value: s.musicDuckDepthDb.clamp(kMinDuckDepthDb, kMaxDuckDepthDb).toDouble(),
+            min: kMinDuckDepthDb,
+            max: kMaxDuckDepthDb,
+            divisions: (kMaxDuckDepthDb - kMinDuckDepthDb).round(),
+            onChanged:
+                (v) => ctl.update((s) => s.copyWith(musicDuckDepthDb: v.roundToDouble()), coalesce: 'musicDuckDepth'),
+          ),
       ],
     );
   }
@@ -663,6 +734,43 @@ class _VolumeTile extends StatelessWidget {
           ),
           Slider(value: value.clamp(0.0, max).toDouble(), max: max, onChanged: onChanged),
           Text(subtitle, style: t.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
+/// A titled slider with its value shown on the right, for the settings a reference style changes.
+class _LabelledSlider extends StatelessWidget {
+  const _LabelledSlider({
+    super.key,
+    required this.title,
+    required this.valueLabel,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.onChanged,
+    this.divisions,
+  });
+
+  final String title;
+  final String valueLabel;
+  final double value;
+  final double min;
+  final double max;
+  final int? divisions;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(SfSpace.lg, SfSpace.sm, SfSpace.lg, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [Expanded(child: Text(title, style: t.bodyLarge)), Text(valueLabel, style: t.bodyLarge)]),
+          Slider(value: value, min: min, max: max, divisions: divisions, onChanged: onChanged),
         ],
       ),
     );

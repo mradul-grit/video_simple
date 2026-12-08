@@ -558,6 +558,47 @@ class StyleController extends Notifier<StyleFlowState> {
     );
   }
 
+  // ---- reopened project ----
+
+  /// Makes a style that is already applied to the project (stored in the edit settings) usable
+  /// after the project was reopened or the app restarted: the profile comes from the record
+  /// ([AppliedStyle.profileJson]), is bound to the editor, and the flow goes to [StylePhase.applied]
+  /// so the summary switches and "Remove style" work. Does nothing before the editor has loaded,
+  /// without an applied style, while an analysis runs, or while a new reference waits for Apply.
+  /// Returns true when the style is usable.
+  bool restoreApplied() {
+    final editorState = ref.read(editorProvider(projectId));
+    final a = editorState.settings.appliedStyle;
+    if (!editorState.loaded || a == null || state.busy) return false;
+    final editor = ref.read(editorProvider(projectId).notifier);
+    if (editor.styleProfile != null && state.phase == StylePhase.applied) return true;
+    StyleProfile? profile = editor.styleProfile;
+    final text = a.profileJson;
+    if (profile == null && text != null) {
+      try {
+        profile = StyleProfileParser.parse(text);
+      } on ParseError {
+        profile = null;
+      }
+    }
+    profile ??= state.phase == StylePhase.applied ? state.profile : null;
+    if (profile == null) return false;
+    final app = editor.restoreStyle(profile);
+    if (state.phase != StylePhase.ready) {
+      state = state.copyWith(
+        phase: StylePhase.applied,
+        profile: profile,
+        onDimensions: {...a.onDimensions},
+        application: app ?? state.application,
+        structure: const StructureInfo(),
+        problem: null,
+        notice: null,
+      );
+      unawaited(requestPriorities());
+    }
+    return true;
+  }
+
   // ---- Line_Priorities ----
 
   /// The finished clip analysis ids in clip order, or null when a video clip has none yet.

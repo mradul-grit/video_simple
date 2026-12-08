@@ -690,6 +690,16 @@ class EditorController extends Notifier<EditorState> {
     if (profile == null) _application = null;
   }
 
+  /// Binds [profile] to the stored applied style of a reopened project and works the style out
+  /// again in place (no undo step), so the statuses and notes of the Style_Summary are known.
+  /// Returns them, or null when there is no applied style or the project is not loaded yet.
+  applier.StyleApplication? restoreStyle(StyleProfile profile) {
+    bindStyleProfile(profile);
+    if (_history.current.appliedStyle == null || !state.loaded) return null;
+    _reapplyStyle();
+    return _application;
+  }
+
   /// New Line_Priorities (or the reason they are missing): the applied style is worked out again
   /// in place, without a new undo step.
   void setLinePriorities(Map<int, double>? priorities, {String? missingReason}) {

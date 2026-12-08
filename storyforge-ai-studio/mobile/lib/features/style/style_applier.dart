@@ -1226,7 +1226,14 @@ StyleApplication _derive(
   }
 
   // The colour adjustment is stored in the record, so the record exists before Colour_Look runs.
-  next = next.copyWith(appliedStyle: AppliedStyle(profileName: profile.name, onDimensions: on, preStyleSettings: pre));
+  next = next.copyWith(
+    appliedStyle: AppliedStyle(
+      profileName: profile.name,
+      onDimensions: on,
+      preStyleSettings: pre,
+      profileJson: StyleProfilePrinter.print(profile),
+    ),
+  );
   if (on.contains('colour_look')) {
     final r = applyColourLook(profile, next, clips: inputs.clips);
     next = r.settings;

@@ -19,15 +19,23 @@ import 'edit_controller.dart';
 import 'edit_settings.dart';
 import 'export_flow.dart';
 import 'image_overlay_preview.dart';
+import '../style/reference_picker_flow.dart';
+import '../style/reference_style_chip.dart';
+import '../style/style_controller.dart';
+import '../style/style_summary_sheet.dart';
 import 'sheets.dart';
 import 'subtitle_overlay.dart';
 import 'suggestions.dart';
 
 /// The editor: the suggested edit plays at once; category chips switch things on and off.
 class EditorV2Screen extends ConsumerStatefulWidget {
-  const EditorV2Screen({super.key, required this.projectId});
+  const EditorV2Screen({super.key, required this.projectId, this.openStyleSummary = false});
 
   final String projectId;
+
+  /// Opens the Style_Summary once the editor is on screen (used when a style was just matched,
+  /// for example from a shared reference video).
+  final bool openStyleSummary;
 
   @override
   ConsumerState<EditorV2Screen> createState() => _EditorV2ScreenState();
@@ -63,9 +71,35 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen>
     unawaited(_startPreview());
     // Analysis runs in the background as soon as the editor opens (after a one-time consent).
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_startAnalysis()));
+    if (widget.openStyleSummary) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(showStyleSummary(context, widget.projectId));
+      });
+    }
+  }
+
+  /// "Match a reference": the picker flow, then the summary when a profile is ready. After Apply
+  /// the flow screen closes and the editor shows the styled edit.
+  Future<void> _matchReference() => showReferencePickerFlow(
+    context,
+    projectId: widget.projectId,
+    onProfileReady: (flow) async {
+      await showStyleSummary(flow, widget.projectId);
+      if (flow.mounted && ref.read(styleControllerProvider(widget.projectId)).phase == StylePhase.applied) {
+        Navigator.of(flow).pop();
+      }
+    },
+  );
+
+  /// The applied-style chip: makes sure the stored style is bound to the editor (after a restart the
+  /// controller knows nothing of it), then opens the summary.
+  Future<void> _openStyleSummary() {
+    ref.read(styleControllerProvider(widget.projectId).notifier).restoreApplied();
+    return showStyleSummary(context, widget.projectId);
   }
 
   bool _consentDeclined = false;
+  bool _styleRestored = false;
 
   Future<void> _startAnalysis() async {
     if (!mounted) return;
@@ -260,6 +294,14 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen>
     final project = ref.watch(localProjectProvider(widget.projectId)).value;
     final ctl = ref.read(editorProvider(widget.projectId).notifier);
 
+    // A reopened project: hand the stored style to the style flow once, so its summary is correct.
+    if (!_styleRestored && st.loaded && st.settings.appliedStyle != null) {
+      _styleRestored = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(styleControllerProvider(widget.projectId).notifier).restoreApplied();
+      });
+    }
+
     ref.listen(editorProvider(widget.projectId), (prev, next) {
       _sendPlan(next.plan);
       if (next.plan != null && !identical(prev?.plan, next.plan)) {
@@ -436,6 +478,8 @@ class _EditorV2ScreenState extends ConsumerState<EditorV2Screen>
               ),
             _ChipRow(
               st: st,
+              onMatchReference: _matchReference,
+              onOpenStyle: _openStyleSummary,
               onOpen:
                   (category) => showCategorySheet(
                     context,
@@ -576,10 +620,12 @@ class _StatusLine extends StatelessWidget {
 }
 
 class _ChipRow extends StatelessWidget {
-  const _ChipRow({required this.st, required this.onOpen});
+  const _ChipRow({required this.st, required this.onOpen, required this.onMatchReference, required this.onOpenStyle});
 
   final EditorState st;
   final void Function(String category) onOpen;
+  final VoidCallback onMatchReference;
+  final VoidCallback onOpenStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -593,14 +639,24 @@ class _ChipRow extends StatelessWidget {
       ('captions', Icons.title_rounded, 'Captions', s.captions && st.ofKind('caption').isNotEmpty),
       ('images', Icons.image_outlined, 'Images', (s.images && st.ofKind('image').isNotEmpty) || s.userMedia.isNotEmpty),
     ];
+    // "Match a reference" needs a video clip to style (a project of photos only has none).
+    final hasVideo = st.clips.any((c) => !c.isImage);
+    final applied = s.appliedStyle;
     return SizedBox(
       height: 76,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: SfSpace.md, vertical: SfSpace.xs),
-        itemCount: chips.length,
+        itemCount: chips.length + (hasVideo ? 1 : 0),
         separatorBuilder: (_, _) => const SizedBox(width: SfSpace.sm),
-        itemBuilder: (context, i) {
+        itemBuilder: (context, index) {
+          if (hasVideo && index == 0) {
+            return ReferenceStyleChip(
+              appliedName: applied?.profileName,
+              onTap: applied == null ? onMatchReference : onOpenStyle,
+            );
+          }
+          final i = hasVideo ? index - 1 : index;
           final (id, icon, label, on) = chips[i];
           return _CategoryChip(icon: icon, label: label, on: on, onTap: () => onOpen(id));
         },

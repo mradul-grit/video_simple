@@ -1185,6 +1185,7 @@ class AppliedStyle {
     this.appliedPreset,
     this.hookDurationS,
     this.pictureOnScreenS,
+    this.profileJson,
   });
 
   factory AppliedStyle.fromJson(Map<String, dynamic> j) => AppliedStyle(
@@ -1200,6 +1201,7 @@ class AppliedStyle {
     appliedPreset: j['applied_preset'] as String?,
     hookDurationS: (j['hook_duration_s'] as num?)?.toDouble(),
     pictureOnScreenS: (j['picture_on_screen_s'] as num?)?.toDouble(),
+    profileJson: j['profile_json'] as String?,
   );
 
   final String profileName;
@@ -1233,6 +1235,11 @@ class AppliedStyle {
   /// does not set it.
   final double? pictureOnScreenS;
 
+  /// The style profile this record comes from, as `StyleProfilePrinter.print` text. It lets a
+  /// reopened project show the summary and re-derive the style without the reference video. Null
+  /// on a record made before it was stored.
+  final String? profileJson;
+
   AppliedStyle copyWith({
     String? profileName,
     Set<String>? onDimensions,
@@ -1246,6 +1253,7 @@ class AppliedStyle {
     String? appliedPreset,
     double? hookDurationS,
     double? pictureOnScreenS,
+    String? profileJson,
     bool clearHookDuration = false,
     bool clearPictureOnScreen = false,
   }) => AppliedStyle(
@@ -1261,6 +1269,7 @@ class AppliedStyle {
     appliedPreset: appliedPreset ?? this.appliedPreset,
     hookDurationS: clearHookDuration ? null : (hookDurationS ?? this.hookDurationS),
     pictureOnScreenS: clearPictureOnScreen ? null : (pictureOnScreenS ?? this.pictureOnScreenS),
+    profileJson: profileJson ?? this.profileJson,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1276,6 +1285,7 @@ class AppliedStyle {
     if (appliedPreset != null) 'applied_preset': appliedPreset,
     if (hookDurationS != null) 'hook_duration_s': hookDurationS,
     if (pictureOnScreenS != null) 'picture_on_screen_s': pictureOnScreenS,
+    if (profileJson != null) 'profile_json': profileJson,
   };
 
   @override

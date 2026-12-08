@@ -20,6 +20,7 @@ import '../edit/sheets.dart' show pickMusicTrack;
 import '../projects/output_format.dart';
 import 'style_applier.dart' show musicLevelForVolume;
 import 'style_controller.dart';
+import 'style_flags.dart';
 import 'style_profile.dart';
 
 /// Opens the Style_Summary of [projectId]'s style flow.
@@ -328,7 +329,7 @@ class _StyleSummaryViewState extends State<StyleSummaryView> {
         Row(
           children: [
             Expanded(child: Text('Style summary', style: t.titleLarge)),
-            const StatusPill('Beta', tone: PillTone.progress),
+            if (kReferenceStyleBeta) const StatusPill('Beta', key: Key('style-beta'), tone: PillTone.progress),
           ],
         ),
         const SizedBox(height: SfSpace.xs),

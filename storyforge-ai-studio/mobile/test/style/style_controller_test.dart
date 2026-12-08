@@ -179,6 +179,36 @@ void main() {
     expect(c.read(editorProvider('p1')).settings.appliedStyle, isNull);
   });
 
+  test('a reopened project gets its applied style back from the stored record', () async {
+    final c = await open();
+    c.listen(editorProvider('p1'), (_, _) {});
+    await _until(() => c.read(editorProvider('p1')).plan != null);
+    await c.read(styleControllerProvider('p1').notifier).start('content://ref', styleName: 'Mine');
+    c.read(styleControllerProvider('p1').notifier).apply();
+    final stored = c.read(editorProvider('p1')).settings.appliedStyle!;
+    expect(stored.profileJson, isNotNull);
+    await Future<void>.delayed(const Duration(milliseconds: 600)); // the edit is saved
+
+    // "Restart": the editor and the style flow start from nothing.
+    c.invalidate(editorProvider('p1'));
+    c.invalidate(styleControllerProvider('p1'));
+    await _until(() => c.read(editorProvider('p1')).loaded);
+    expect(c.read(styleControllerProvider('p1')).phase, StylePhase.idle);
+    expect(c.read(editorProvider('p1')).settings.appliedStyle, isNotNull);
+
+    expect(c.read(styleControllerProvider('p1').notifier).restoreApplied(), isTrue);
+    final s = c.read(styleControllerProvider('p1'));
+    expect(s.phase, StylePhase.applied);
+    expect(s.profile!.name, 'Mine');
+    expect(s.onDimensions, stored.onDimensions);
+    expect(c.read(editorProvider('p1').notifier).styleProfile, isNotNull);
+    await _until(() => c.read(styleControllerProvider('p1')).structure.phase != StructurePhase.loading);
+
+    // The switches work again: one undo step in the editor.
+    c.read(styleControllerProvider('p1').notifier).remove();
+    expect(c.read(editorProvider('p1')).settings.appliedStyle, isNull);
+  });
+
   test('save rejects an empty name with a plain message', () async {
     final c = await open();
     final ctl = c.read(styleControllerProvider('p1').notifier);
