@@ -14,10 +14,7 @@ import '../editor/render_plan.dart';
 import '../exports/local_exports.dart';
 import '../projects/clip_importer.dart';
 import '../projects/clip_list.dart';
-
-/// Renders [plan] on the phone, records the export and shows Save / Share.
-/// The progress sheet can be closed: the export keeps running (foreground service).
-var _exportRunning = false;
+import 'export_state.dart';
 
 /// Why an export could not start; the message is shown to the user.
 class ExportRefused implements Exception {
@@ -27,19 +24,22 @@ class ExportRefused implements Exception {
   String toString() => message;
 }
 
+/// Renders [plan] on the phone, records the export and shows Save / Share.
+/// The progress sheet can be closed: the export keeps running (foreground service).
+/// [exportRunningNotifier] is true while it runs.
 Future<ExportRow?> runExport(
   BuildContext context,
   WidgetRef ref, {
   required String projectId,
   required RenderPlan plan,
 }) async {
-  if (_exportRunning) {
+  if (exportRunningNotifier.value) {
     ScaffoldMessenger.maybeOf(
       context,
     )?.showSnackBar(const SnackBar(content: Text('An export is already running. Wait for it to finish.')));
     return null;
   }
-  _exportRunning = true;
+  exportRunningNotifier.value = true;
   // Everything the finished export needs is read now: the editor may be closed by then, and a
   // WidgetRef from a closed screen cannot be used.
   final engine = ref.read(mediaEngineProvider);
@@ -91,7 +91,7 @@ Future<ExportRow?> runExport(
       error = e;
       result.complete(null);
     } finally {
-      _exportRunning = false;
+      exportRunningNotifier.value = false;
     }
   }
 
