@@ -1,8 +1,15 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/crash_reporter.dart';
+import '../core/db/db_providers.dart';
+import '../core/db/local_projects.dart';
 import '../core/providers.dart';
+import '../features/style/share_entry_screen.dart';
+import '../features/style/share_intent.dart';
 import '../features/auth/sign_in_screen.dart';
 import '../features/editor/editor_screen.dart';
 import '../features/dub/my_voice_screen.dart';
@@ -28,7 +35,46 @@ final routerProvider = Provider<GoRouter>((ref) {
   final refresh = _SessionListenable(ref);
   ref.onDispose(refresh.dispose);
 
-  return GoRouter(
+  late final GoRouter router;
+  var draining = false;
+
+  // Shares wait in a queue until the user is signed in, then are routed one at a time, so a
+  // share that arrives while signed out (or during start-up) is kept, not lost.
+  Future<void> drainShares() async {
+    if (draining) return;
+    draining = true;
+    try {
+      while (ref.read(sessionProvider).value != null && ref.read(pendingSharesProvider).isNotEmpty) {
+        final share = ref.read(pendingSharesProvider.notifier).take();
+        if (share == null) break;
+        final eligible =
+            share.videoUris.length == 1
+                ? await eligibleShareProjects(ref.read(localProjectsRepoProvider))
+                : const <ProjectSummary>[];
+        // Signed out while the projects loaded: put it back for after the next sign-in.
+        if (ref.read(sessionProvider).value == null) {
+          ref.read(pendingSharesProvider.notifier).add(share);
+          break;
+        }
+        unawaited(router.push<void>('/share', extra: decideShare(share, eligible)));
+      }
+    } on Object catch (e, s) {
+      CrashReporter.instance.report(e, s, where: 'share');
+    } finally {
+      draining = false;
+    }
+  }
+
+  // The share stream starts here, once, with the router: cold-start and onNewIntent shares
+  // both land in the same queue.
+  ref.listen(shareStreamProvider, (_, next) {
+    final share = next.value;
+    if (share != null) ref.read(pendingSharesProvider.notifier).add(share);
+  }, fireImmediately: true);
+  ref.listen(pendingSharesProvider, (_, _) => unawaited(drainShares()));
+  ref.listen(sessionProvider, (_, _) => unawaited(drainShares()));
+
+  router = GoRouter(
     initialLocation: '/',
     refreshListenable: refresh,
     redirect: (context, state) {
@@ -45,6 +91,15 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/sign-in', builder: (_, _) => const SignInScreen()),
       GoRoute(path: '/voice', builder: (_, _) => const MyVoiceScreen()),
       GoRoute(path: '/report', builder: (_, _) => const ReportProblemScreen()),
+      GoRoute(
+        path: '/share',
+        builder: (_, s) {
+          final d = s.extra;
+          // Lost on a process restore: nothing to show, so go home.
+          if (d is! ShareDecision) return const HomeScreen();
+          return ShareEntryScreen(decision: d);
+        },
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),
         branches: [
@@ -69,6 +124,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  return router;
 });
 
 class _Splash extends StatelessWidget {
