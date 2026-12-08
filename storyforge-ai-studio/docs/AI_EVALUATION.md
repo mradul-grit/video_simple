@@ -21,5 +21,70 @@ Synthetic_References with known style values (Requirement 23) are built by
 video. See `scripts/README_style_fixtures.md` for the fixture list and its limits (drawn face,
 tone "speech", flat-colour subtitles).
 
+## Style accuracy on the device (reference-style-edit, Requirement 23)
+
+Run: 2026-12-09, Galaxy Z Flip 4 (R3CW30GYB4E), `scripts/run-style-accuracy.ps1`, all 45 fixtures.
+The test `mobile/integration_test/style_accuracy_test.dart` runs the real `StyleAnalyzer` on the
+phone; `scripts/compare_style_accuracy.py` compares the results with `known.json`. Full report:
+`D:\storyforge\style_accuracy\report.md` (and `report.json`).
+
+Result: **Requirement 23 not met.** 45 of 45 fixtures analysed without error. Judged fields: 367
+pass, 60 fail (86.0%); 31 n/a, 36 recorded only. Analysis time per reference: median 38 s, mean
+43 s, slowest 213 s (`pictures_full`).
+
+| Dimension | pass | fail | n/a | recorded |
+|---|---|---|---|---|
+| pacing | 3 | 1 | 0 | 2 |
+| zoom and framing | 0 | 0 | 6 | 0 |
+| subtitle look | 222 | 39 | 21 | 21 |
+| headline | 3 | 0 | 0 | 0 |
+| pictures | 0 | 0 | 4 | 2 |
+| music | 2 | 2 | 0 | 3 |
+| colour look | 0 | 0 | 0 | 4 |
+| format (shape, duration) | 90 | 0 | 0 | 0 |
+| transitions | 44 | 17 | 0 | 0 |
+| Not matched items | 3 | 1 | 0 | 4 |
+
+Main failures:
+
+- Subtitle text height: measured 0.031 (Latin) or 0.053 against a drawn font size of 0.0448 of the
+  frame height, outside ±15% on every subtitle fixture. Glyph height and font size are different
+  measures, so the fixture's known value or the measure's definition needs to be settled first.
+- Chosen subtitle style: wrong features for bounce, bubbleBox, gradient, hormozi, karaoke, kinetic,
+  minimalClean, mrBeast and the two Devanagari fixtures (highlight, bilingual). Boxes on
+  bubbleBox and minimalClean were not detected.
+- Transitions: hard cuts are never misread (0 of 5), but single-kind fixtures read most boundaries
+  as hard cuts or another kind (rates 0.25 against 1.0); zoom is never detected; dissolve
+  durations come out near 0.2 s against 0.5 s. `transition_mix`: 3 of 6 boundaries correct (needs 90%).
+- Music ducked/steady class: no value measured. Pace on `pacing_tight`: no value measured.
+- Camera move was not listed as Not matched on `not_matched_camera_move`.
+- Zoom, framing and pictures are n/a: ML Kit does not find the drawn stand-in face. These need
+  fixtures built with `-FaceSource` and a real face clip.
+- Colour look and music level are recorded only (known.json holds ffmpeg settings and an
+  uncalibrated level, not measures).
+
+Apply-and-export check (at least 5 references on 2 clip sets, export, re-measure): **not run**. The
+test for it is not written yet: it needs two consented real speaker clip sets on the PC and a test
+that drives the editor's own plan building (`EditorController`), not a hand-built plan.
+
 ## Release gate
 Do not market a language or automatic feature as reliable until it passes an agreed human evaluation threshold. Publish limitations and provide easy correction controls.
+
+## Line priorities load test (reference-style-edit, Requirement 21)
+
+Status: **load test not run** (2026-12-09).
+
+No staging server and no real Gemini key were available. The harness `scripts/run-line-priorities-load-test.py` is ready, and it refuses to run against the production host. No numbers are recorded here because none were measured.
+
+To run it, the owner provides:
+
+1. A staging instance of production size (one 2 GB instance with the API and both Celery workers), reachable over HTTPS and ssh, with the compose files on the host.
+2. A real `GEMINI_API_KEY` set in the staging environment.
+
+Then run, from `storyforge-ai-studio`:
+
+```
+python scripts/run-line-priorities-load-test.py --base-url https://<staging-host> --ssh "ssh <user>@<staging-host>" --compose-dir <path> --server-size "1 x 2 GB (API + Celery workers)"
+```
+
+Pass criteria: at least 95% of requests within 60 s, every request within 120 s or flagged retryable, no lost request, memory at most 1.6 GB, health check within 1 s. Paste the harness markdown block here.

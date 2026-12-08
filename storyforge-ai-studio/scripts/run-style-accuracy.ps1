@@ -164,20 +164,25 @@ $runOk = $false
 $drive = $null
 try {
     # Test files only, in the app's own b1 folder. Never the app's real data.
-    [void](Adb shell "rm -rf $remote/style_fixtures $remote/style_results $remote/ready $remote/pulled")
-    [void](Adb shell "mkdir -p $remote/style_fixtures $remote/style_results")
-    Say "Pushing $($names.Count) fixtures..." 'Cyan'
-    foreach ($n in $names) {
-        [void](Adb shell "mkdir -p $remote/style_fixtures/$n")
-        foreach ($f in 'ref.mp4', 'known.json') {
-            $src = Join-Path (Join-Path $fixtures $n) $f
-            if (Test-Path $src) {
-                $out = Adb push $src "$remote/style_fixtures/$n/$f"
-                if ($script:AdbExit -ne 0) { throw "adb push failed for $n/$f : $out" }
-            }
-        }
+    # If adb (not the app) created the app's external folder, it belongs to "shell" and the app cannot
+    # read it. Such a folder only ever holds this script's files/b1, so it is removed and the app
+    # creates it again itself. A folder that holds anything else is left alone.
+    $appDir = "/sdcard/Android/data/$pkg"
+    $owner = (Adb shell "stat -c %U $appDir").Trim()
+    if ($script:AdbExit -eq 0 -and $owner -eq 'shell') {
+        $other = (Adb shell "ls -A $appDir; ls -A $appDir/files") -split "`n" | ForEach-Object { $_.Trim() } |
+            Where-Object { $_ -and $_ -ne 'files' -and $_ -ne 'b1' }
+        if ($other) { throw "$appDir belongs to shell and holds other files ($($other -join ', ')); not touching it." }
+        [void](Adb shell "rm -rf $appDir")
+        Say "Removed the adb-created $appDir (test files only); the app creates it again." 'Yellow'
     }
-    [void](Adb shell "touch $remote/ready")
+    [void](Adb shell "rm -rf $remote/style_fixtures $remote/style_results $remote/ready $remote/pulled $remote/waiting")
+    # The same for b1 itself (test files only): if adb made it, the app could not write into it.
+    if ((Adb shell "stat -c %U $remote").Trim() -eq 'shell') {
+        $other = (Adb shell "ls -A $remote") -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+        if ($other) { throw "$remote belongs to shell and holds other files ($($other -join ', ')); not touching it." }
+        [void](Adb shell "rmdir $remote")
+    }
 
     $touched = $true
     $installOut = Adb install -r -t $builtApk
@@ -189,8 +194,34 @@ try {
     New-Item -ItemType Directory -Force $resultsDir | Out-Null
     $driveCmd = "`"$flutter`" drive --profile --driver test_driver/integration_test.dart --target integration_test/style_accuracy_test.dart " +
         "-d $Serial --use-application-binary `"$builtApk`" --keep-app-running > `"$log`" 2>&1"
-    $drive = Start-Process -FilePath cmd.exe -WorkingDirectory $mobile -PassThru -WindowStyle Hidden -ArgumentList @('/c', $driveCmd)
+    $drive = Start-Process -FilePath cmd.exe -WorkingDirectory $mobile -PassThru -WindowStyle Hidden -ArgumentList @('/s', '/c', "`"$driveCmd`"")
     Say "Test started. Log: $log" 'Cyan'
+
+    # The test creates the app's folder and writes "waiting"; only then are the fixtures pushed.
+    # (ls would print "...waiting: No such file", so test -f is used.)
+    $waitUntil = (Get-Date).AddSeconds(600)
+    while ((Get-Date) -lt $waitUntil -and (Adb shell "test -f $remote/waiting && echo HAVE_WAITING") -notmatch 'HAVE_WAITING') {
+        if ($drive.HasExited) { throw 'the test ended before it created its folder (see the log)' }
+        Start-Sleep -Seconds 3
+    }
+    if ((Adb shell "test -f $remote/waiting && echo HAVE_WAITING") -notmatch 'HAVE_WAITING') { throw 'the test did not create its folder within 10 minutes' }
+    # style_results is made by the test. Folders and files adb makes belong to shell (mode 770), so
+    # after the push they are opened for reading (chmod 755), or the app could not see them.
+    [void](Adb shell "mkdir -p $remote/style_fixtures")
+    Say "Pushing $($names.Count) fixtures..." 'Cyan'
+    foreach ($n in $names) {
+        [void](Adb shell "mkdir -p $remote/style_fixtures/$n")
+        foreach ($f in 'ref.mp4', 'known.json') {
+            $src = Join-Path (Join-Path $fixtures $n) $f
+            if (Test-Path $src) {
+                $out = Adb push $src "$remote/style_fixtures/$n/$f"
+                if ($script:AdbExit -ne 0) { throw "adb push failed for $n/$f : $out" }
+            }
+        }
+    }
+    $out = Adb shell "chmod -R 755 $remote/style_fixtures"
+    if ($script:AdbExit -ne 0) { throw "chmod of the fixtures failed: $out" }
+    [void](Adb shell "touch $remote/ready")
 
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $done = $false

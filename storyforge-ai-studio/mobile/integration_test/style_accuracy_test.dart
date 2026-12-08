@@ -6,6 +6,7 @@
 //
 // Files live in the app's own folder on shared storage, not in files/b1: the run script installs a
 // release-signed build over the owner's app, and run-as does not work on non-debuggable builds.
+//   <dir>/waiting                    written here once the app has created its folder
 //   <dir>/ready                      touched by the script once the fixtures are pushed
 //   <dir>/style_fixtures/<name>/ref.mp4 and known.json
 //   <dir>/style_results/<name>.json  written here; <dir>/style_results/_done.json when all are done
@@ -16,6 +17,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_engine/media_engine.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:storyforge_mobile/features/edit/edit_settings.dart' show SubtitleStyle;
 import 'package:storyforge_mobile/features/edit/subtitle_look.dart' show presetLook;
 import 'package:storyforge_mobile/features/style/style_analyzer.dart';
@@ -112,8 +114,14 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('style accuracy: analyzer on synthetic references', (tester) async {
+    // The app must create its own external folder: one made by adb belongs to "shell" and the app
+    // cannot read it. "waiting" tells the script it may push now.
+    final ext = await getExternalStorageDirectory();
+    expect(ext?.path, '/storage/emulated/0/Android/data/dev.storyforge.storyforge_mobile/files');
+    Directory(_dir).createSync(recursive: true);
+    File('$_dir/waiting').writeAsStringSync('1');
     final ready = File('$_dir/ready');
-    for (var i = 0; i < 300 && !ready.existsSync(); i++) {
+    for (var i = 0; i < 1200 && !ready.existsSync(); i++) {
       await Future<void>.delayed(const Duration(seconds: 1));
     }
     expect(ready.existsSync(), isTrue, reason: 'the fixtures were not pushed');
