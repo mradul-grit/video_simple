@@ -1,0 +1,17 @@
+# Load test only (scripts/run-line-priorities-load-test.py). Never use on the production server.
+# Lets the harness switch the editorial AI provider of the Celery workers between real Gemini and
+# the stand-in that sleeps for the waiting times measured on Gemini:
+#   EDIT_LLM_PROVIDER=stand_in STAND_IN_LATENCIES_SECONDS=2.1,3.4 \
+#     docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.loadtest.yml \
+#     up -d --force-recreate worker clips-worker
+services:
+  worker:
+    environment:
+      EDIT_LLM_PROVIDER: ${EDIT_LLM_PROVIDER:-}
+      STAND_IN_LATENCIES_SECONDS: ${STAND_IN_LATENCIES_SECONDS:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  clips-worker:
+    environment:
+      EDIT_LLM_PROVIDER: ${EDIT_LLM_PROVIDER:-}
+      STAND_IN_LATENCIES_SECONDS: ${STAND_IN_LATENCIES_SECONDS:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
