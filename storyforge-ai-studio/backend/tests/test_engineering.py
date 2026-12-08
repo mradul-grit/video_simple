@@ -168,6 +168,7 @@ def test_reaper_fails_jobs_stuck_longer_than_any_real_run(session_factory, clien
     assert out == {
         "clip_jobs": 1,
         "project_ai_jobs": 1,
+        "line_priority_jobs": 0,
         "dub_jobs": 1,
         "voices": 1,
         "enhance_jobs": 0,

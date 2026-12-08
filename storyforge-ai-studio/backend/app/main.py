@@ -16,6 +16,7 @@ from app.api.v1.enhance import router as enhance_router
 from app.api.v1.feedback import router as feedback_router
 from app.api.v1.images import router as images_router
 from app.api.v1.jobs import router as jobs_router
+from app.api.v1.line_priorities import router as line_priorities_router
 from app.api.v1.manifest import router as manifest_router
 from app.api.v1.media import router as media_router
 from app.api.v1.project_ai import router as project_ai_router
@@ -95,6 +96,7 @@ if settings.legacy_enabled:  # v1 server-side editing: heavy, unused by the app,
     app.include_router(jobs_router, prefix=_V1)
 app.include_router(clip_jobs_router, prefix=_V1)
 app.include_router(project_ai_router, prefix=_V1)
+app.include_router(line_priorities_router, prefix=_V1)
 app.include_router(account_router, prefix=_V1)
 app.include_router(images_router, prefix=_V1)
 app.include_router(dubbing_router, prefix=_V1)

@@ -20,7 +20,8 @@ class EditItem {
 
   final String id;
 
-  /// cut.silence | cut.filler | cut.retake | cut.offtopic | subtitle | caption | image
+  /// cut.silence | cut.filler | cut.retake | cut.offtopic | cut.trim | zoom.step | subtitle | caption | image.
+  /// `zoom.step` is a Framing_Change at [start] ([end] equals it): no time is removed.
   final String kind;
   final String clipId;
   final double start;
@@ -42,6 +43,9 @@ bool itemOn(EditItem item, EditSettings s) {
     'cut.filler' => s.cuts && s.cutFillers,
     'cut.retake' => s.cuts && s.cutRetakes,
     'cut.offtopic' => s.cuts && s.cutOfftopic,
+    // Length_Trims and Framing_Changes added by a style: in the cuts category, each with its own
+    // switch (the item's `defaultOn`, or the user's override).
+    'cut.trim' || 'zoom.step' => s.cuts,
     'subtitle' => s.subtitles,
     'caption' => s.captions,
     'image' => s.images,
@@ -54,7 +58,7 @@ bool itemOn(EditItem item, EditSettings s) {
 
 /// The master switch an item belongs to (overrides never beat a switched-off category).
 bool categoryOn(String kind, EditSettings s) => switch (kind) {
-  'cut.silence' || 'cut.filler' || 'cut.retake' || 'cut.offtopic' => s.cuts,
+  'cut.silence' || 'cut.filler' || 'cut.retake' || 'cut.offtopic' || 'cut.trim' || 'zoom.step' => s.cuts,
   'subtitle' => s.subtitles,
   'caption' => s.captions,
   'image' => s.images,
@@ -111,6 +115,9 @@ List<EditItem> fillerCuts(String clipId, ClipResult r) => [
       defaultOn: f.confidence >= 0.8,
     ),
 ];
+
+/// Longest chunk in letters for [words] words per chunk: 18 as before up to 3 words, 6 per word above.
+int chunkMaxChars(int words) => words * 6 > 18 ? words * 6 : 18;
 
 /// Word-by-word subtitle chunks: 1-3 words, a new chunk at punctuation, at a gap in speech
 /// and when the line would get long. Each chunk keeps its words for the highlight.
@@ -311,7 +318,12 @@ List<EditItem> allItems(Map<String, ClipResult> results, List<String> clipOrder,
     if (results[id] != null) ...[
       ...silenceCuts(id, results[id]!, s.pace),
       ...fillerCuts(id, results[id]!),
-      ...subtitleChunks(id, results[id]!),
+      ...subtitleChunks(
+        id,
+        results[id]!,
+        maxWords: s.subtitleWordsPerChunk,
+        maxChars: chunkMaxChars(s.subtitleWordsPerChunk),
+      ),
     ],
   if (ai != null) ...aiItems(ai, clipOrder.toSet()),
 ];

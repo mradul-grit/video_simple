@@ -42,7 +42,89 @@ internal data class PlanSegment(
     val srcStartMs: Long,
     val srcEndMs: Long,
     val crop: PlanCrop,
+    /** The transition at the join after this segment; null = a hard cut (and for older plans). */
+    val transitionOut: PlanTransitionSpec? = null,
 )
+
+/**
+ * [segments] with every run of neighbours that is one unbroken stretch of the same clip joined
+ * into one segment (the next starts in the clip exactly where the previous ends). The planner
+ * splits a kept range at a Framing_Change into such neighbours, so the picture can change framing
+ * there while the voice plays through: building the voice from the joined runs means no fade at
+ * the split, so no dip or click in the middle of a word. A plan without such neighbours comes back
+ * unchanged.
+ */
+internal fun audioRuns(segments: List<PlanSegment>): List<PlanSegment> {
+    val out = ArrayList<PlanSegment>(segments.size)
+    for (s in segments) {
+        val last = out.lastOrNull()
+        if (last != null && last.clipId == s.clipId && last.srcEndMs == s.srcStartMs) {
+            out[out.size - 1] = last.copy(srcEndMs = s.srcEndMs, transitionOut = null)
+        } else {
+            out += s
+        }
+    }
+    return out
+}
+
+/** The five transition kinds; [key] is the name in the plan. */
+internal enum class PlanTransitionKind(val key: String) {
+    CROSS_DISSOLVE("cross_dissolve"),
+    FADE_COLOUR("fade_colour"),
+    ZOOM("zoom"),
+    SLIDE_PUSH("slide_push"),
+    FLASH("flash");
+
+    companion object {
+        fun of(key: String?): PlanTransitionKind? = values().firstOrNull { it.key == key }
+    }
+}
+
+/**
+ * A transition centred on the join after a segment: it covers [boundaryTimeUs] +- [durationUs] / 2
+ * on the output timeline. [durationUs] is already within 0.1-0.6 s and the shorter adjoining shot.
+ */
+internal data class PlanTransitionSpec(
+    val kind: PlanTransitionKind,
+    val boundaryTimeUs: Long,
+    val durationUs: Long,
+) {
+    val startUs get() = boundaryTimeUs - durationUs / 2
+    val endUs get() = boundaryTimeUs + durationUs / 2
+}
+
+internal const val MIN_TRANSITION_US = 100_000L
+internal const val MAX_TRANSITION_US = 600_000L
+
+/** One entry of the plan's `transitions` array, as written. Times are microseconds. */
+internal data class RawTransition(
+    val outSegment: String,
+    val inSegment: String,
+    val kind: String,
+    val boundaryTimeUs: Long,
+    val durationUs: Long,
+)
+
+/**
+ * Gives each segment its [PlanSegment.transitionOut]. An entry is dropped (that join stays a hard
+ * cut) when its kind is unknown, it is not between two segments that play one after the other, or
+ * nothing is left of it. The duration is limited to 0.1-0.6 s and then to the shorter adjoining
+ * shot, so a hand-edited or older plan cannot ask for more than the shots can give.
+ */
+internal fun attachTransitions(segments: List<PlanSegment>, raw: List<RawTransition>): List<PlanSegment> {
+    if (raw.isEmpty()) return segments
+    val byOut = HashMap<String, PlanTransitionSpec>()
+    for (r in raw) {
+        val i = segments.indexOfFirst { it.id == r.outSegment }
+        if (i < 0 || i + 1 >= segments.size || segments[i + 1].id != r.inSegment) continue
+        val kind = PlanTransitionKind.of(r.kind) ?: continue
+        val shorterUs = minOf(segments[i].srcEndMs - segments[i].srcStartMs, segments[i + 1].srcEndMs - segments[i + 1].srcStartMs) * 1000
+        val d = minOf(r.durationUs.coerceIn(MIN_TRANSITION_US, MAX_TRANSITION_US), shorterUs)
+        if (d <= 0 || r.boundaryTimeUs < 0) continue
+        byOut[r.outSegment] = PlanTransitionSpec(kind, r.boundaryTimeUs, d)
+    }
+    return segments.map { s -> byOut[s.id]?.let { s.copy(transitionOut = it) } ?: s }
+}
 
 /** A video added by the user (plan overlays.videos). Times are on the output timeline. */
 internal data class PlanVideoOverlay(
@@ -85,6 +167,9 @@ internal fun overlayBox(layout: String, aspect: Double, w: Int, h: Int): Pair<Do
 /** Where a clip's voice comes from: its own audio or a cleaned file aligned with the clip. */
 internal data class VoiceSource(val path: String?)
 
+/** Colour change of a matched reference style: warmth (+-0.10), contrast and saturation (fractions). */
+internal data class ColourAdjust(val warmth: Double, val contrast: Double, val saturation: Double)
+
 internal data class Plan(
     val width: Int,
     val height: Int,
@@ -108,6 +193,8 @@ internal data class Plan(
     val music: PlanMusic? = null,
     /** On-phone enhancement for clips without an AI picture: "natural" or "strong". */
     val enhance: EnhanceLevel? = null,
+    /** Warmth, contrast and saturation change for every clip; null = none (older plans). */
+    val colourAdjust: ColourAdjust? = null,
 ) {
     val hasHdr get() = sources.values.any { it.isHdr && it.videoUri == null }
 }
@@ -161,6 +248,17 @@ internal object PlanParser {
                     )
                 }
             }
+            val rawTransitions = root.optJSONArray("transitions")?.let { arr ->
+                (0 until arr.length()).map { arr.getJSONObject(it) }.map { t ->
+                    RawTransition(
+                        outSegment = t.getString("out_segment"),
+                        inSegment = t.getString("in_segment"),
+                        kind = t.getString("kind"),
+                        boundaryTimeUs = us(t.getDouble("time_s")),
+                        durationUs = us(t.getDouble("duration_s")),
+                    )
+                }
+            } ?: emptyList()
             if (segments.isEmpty()) {
                 throw FlutterError("PLAN_EMPTY", "Everything in this video is cut. Turn some cuts off.", null)
             }
@@ -249,7 +347,7 @@ internal object PlanParser {
                 fps = out.getDouble("fps"),
                 durationMs = (root.getDouble("duration_s") * 1000).roundToLong(),
                 sources = sources,
-                segments = segments,
+                segments = attachTransitions(segments, rawTransitions),
                 voice = voiceSources,
                 fadeMs = voice.getInt("fade_ms"),
                 subtitles = subtitles,
@@ -260,6 +358,13 @@ internal object PlanParser {
                 voiceGain = voice.optDouble("volume", 1.0),
                 light = root.optJSONObject("light")?.let { it.getString("preset") to it.getDouble("strength") },
                 enhance = root.optJSONObject("enhance")?.let { EnhanceLevel.of(it.optString("level")) },
+                colourAdjust = root.optJSONObject("colour_adjust")?.let {
+                    ColourAdjust(
+                        warmth = it.optDouble("warmth", 0.0).coerceIn(-0.10, 0.10),
+                        contrast = it.optDouble("contrast", 0.0).coerceIn(-0.25, 0.25),
+                        saturation = it.optDouble("saturation", 0.0).coerceIn(-0.30, 0.30),
+                    )
+                },
                 music = root.optJSONObject("music")?.let { m ->
                     val sp = m.getJSONArray("speech")
                     PlanMusic(

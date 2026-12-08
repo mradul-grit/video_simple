@@ -11,6 +11,8 @@ _DEV_SECRETS = {
     "",
 }
 
+LINE_PRIORITIES_PER_DAY_FLOOR = 3
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
@@ -68,7 +70,7 @@ class Settings(BaseSettings):
     ollama_num_ctx: int = 4096  # prompts are ~500-1,500 tokens; output ~600
     story_window_segments: int = 60  # transcript segments per model call (long videos)
     # Editorial pass over a whole project (retakes, captions, images). Empty: use llm_provider.
-    edit_llm_provider: str = ""  # gemini | ollama | mock
+    edit_llm_provider: str = ""  # gemini | ollama | mock | stand_in
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
     # Cloud speech-to-text for Indian languages (TRANSCRIPTION_PROVIDER=sarvam).
@@ -95,6 +97,22 @@ class Settings(BaseSettings):
     max_project_ai_per_day: int = 60
     max_active_dubs: int = 2
     max_dubs_per_day: int = 20
+    # Line_Priorities (style matching): its own per-user bucket, apart from max_project_ai_*.
+    max_active_line_priorities: int = 2
+    max_line_priorities_per_day: int = 5  # never below LINE_PRIORITIES_PER_DAY_FLOOR
+    # Server-wide daily budget for editorial AI calls (ProjectAiJob + LinePriorityJob) and the
+    # flat per-call estimate used to count against it. 0 disables the cap.
+    ai_daily_spend_cap_usd: float = 5.0
+    gemini_cost_per_call_usd: float = 0.002
+    # Back-pressure for Line_Priorities (AI_BUSY). The wait is estimated from the database as
+    # (queued + running jobs, all users) x the seconds one job holds the worker. Above the
+    # limit the API answers 429 AI_BUSY instead of queueing. Defaults: 5 s x 13 jobs = 65 s > 60 s,
+    # so a request is refused when 13 or more jobs are already ahead of it (12 ahead = 60 s, ok).
+    line_priorities_seconds_per_job: float = 5.0
+    line_priorities_busy_wait_seconds: int = 60
+    # EDIT_LLM_PROVIDER=stand_in (load test only): comma-separated seconds, the waiting times
+    # measured on real Gemini calls. Each stand-in call sleeps for one value picked at random.
+    stand_in_latencies_seconds: str = ""
     # AI video sharpening (docs/ENHANCEMENT.md). "gpu" = the GPU service, "demo" = a labelled
     # stand-in (classical scaling) for development, "off" = not offered.
     enhance_provider: str = "off"
@@ -110,6 +128,7 @@ class Settings(BaseSettings):
     # A job still queued/running after this long is failed by the reaper.
     stuck_clip_job_minutes: int = 45
     stuck_project_ai_minutes: int = 30
+    stuck_line_priorities_minutes: int = 30
     stuck_dub_minutes: int = 60
     stuck_voice_minutes: int = 15
     # Operations
@@ -154,6 +173,13 @@ class Settings(BaseSettings):
                 raise ValueError(
                     f"APP_ENV={self.app_env} needs strong values for: {', '.join(weak).upper()}"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _keep_line_priorities_above_floor(self) -> Settings:
+        """A tester must always get at least 3 style matches a day (Req 21.2)."""
+        if self.max_line_priorities_per_day < LINE_PRIORITIES_PER_DAY_FLOOR:
+            self.max_line_priorities_per_day = LINE_PRIORITIES_PER_DAY_FLOOR
         return self
 
     @property

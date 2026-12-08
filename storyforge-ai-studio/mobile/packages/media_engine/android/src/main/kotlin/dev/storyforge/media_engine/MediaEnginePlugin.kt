@@ -95,6 +95,8 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
 
     override fun deviceProfile(): DeviceProfile = DeviceInfo.profile(context)
 
+    override fun batteryState(): BatteryState = DeviceInfo.batteryState(context)
+
     override suspend fun cutVideoTrack(uri: String, startMs: Long, endMs: Long, outPath: String): VideoCutResult =
         VideoCut.run(context, Uris.parse(uri), startMs, endMs, outPath)
 
@@ -116,6 +118,13 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
 
     override suspend fun detectFace(uri: String, samples: Long): FaceInfo =
         FaceFinder.run(context, Uris.parse(uri), samples.toInt())
+
+    override suspend fun analyzeReference(uri: String, taskId: String): StyleMeasurement =
+        ReferenceAnalyzer.run(context, Uris.parse(uri), taskId, tasks) { stage, p ->
+            // Only the fixed stage name and a fraction leave this call; never the video's Uri or name.
+            progress(taskId, p)
+            referenceProgress(taskId, stage, p)
+        }
 
     override suspend fun createPreview(width: Long, height: Long): Long {
         preview?.dispose()
@@ -170,6 +179,10 @@ class MediaEnginePlugin : FlutterPlugin, ActivityAware, MediaEngineHostApi {
     override fun canShareToReels(): Boolean = Sharing.canShareToReels(context)
 
     override fun shareToReels(uri: String, appId: String) = Sharing.shareToReels(context, activity, uri, appId)
+
+    private fun referenceProgress(taskId: String, stage: String, value: Double) {
+        scope.launch { runCatching { flutterApi.onReferenceProgress(taskId, stage, value) } }
+    }
 
     private fun progress(taskId: String, value: Double) {
         scope.launch { runCatching { flutterApi.onProgress(taskId, value) } }

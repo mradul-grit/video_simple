@@ -306,6 +306,54 @@ class DeviceProfile {
   }
 }
 
+/// The phone's battery right now (see [MediaEngineHostApi.batteryState]).
+class BatteryState {
+  BatteryState({required this.percent, required this.charging});
+
+  /// 0 to 100, or -1 when the phone does not say.
+  int percent;
+
+  bool charging;
+
+  List<Object?> _toList() {
+    return <Object?>[percent, charging];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static BatteryState decode(Object result) {
+    result as List<Object?>;
+    return BatteryState(
+      percent: result[0]! as int,
+      charging: result[1]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! BatteryState || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(percent, other.percent) &&
+        _deepEquals(charging, other.charging);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'BatteryState(percent: $percent, charging: $charging)';
+  }
+}
+
 /// A lossless copy of a clip's video track (see [MediaEngineHostApi.cutVideoTrack]).
 class VideoCutResult {
   VideoCutResult({
@@ -454,6 +502,425 @@ class FaceInfo {
   }
 }
 
+/// One Shot_Boundary found in a reference video (see [MediaEngineHostApi.analyzeReference]).
+class TransitionMeasurement {
+  TransitionMeasurement({
+    required this.boundaryTimeS,
+    required this.kind,
+    this.durationS,
+  });
+
+  double boundaryTimeS;
+
+  /// hard_cut | cross_dissolve | fade_colour | zoom | slide_push | flash | other
+  String kind;
+
+  /// Null for a hard cut; seconds for a measured transition.
+  double? durationS;
+
+  List<Object?> _toList() {
+    return <Object?>[boundaryTimeS, kind, durationS];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static TransitionMeasurement decode(Object result) {
+    result as List<Object?>;
+    return TransitionMeasurement(
+      boundaryTimeS: result[0]! as double,
+      kind: result[1]! as String,
+      durationS: result[2] as double?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! TransitionMeasurement || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(boundaryTimeS, other.boundaryTimeS) &&
+        _deepEquals(kind, other.kind) &&
+        _deepEquals(durationS, other.durationS);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'TransitionMeasurement(boundaryTimeS: $boundaryTimeS, kind: $kind, durationS: $durationS)';
+  }
+}
+
+/// Numbers and categories measured on a reference video, on the phone. Nothing here holds the
+/// video's pictures, sound or recognised text.
+class StyleMeasurement {
+  StyleMeasurement({
+    required this.durationS,
+    required this.shapeClass,
+    required this.shotCount,
+    required this.avgShotLengthS,
+    this.medianKeptPauseS,
+    this.punchInRate,
+    this.punchInStrength,
+    required this.framingClass,
+    this.faceX,
+    this.faceY,
+    required this.hasSubtitles,
+    this.subtitleWordsPerChunk,
+    this.subtitleUppercase,
+    this.subtitleBox,
+    this.subtitleHasOutline,
+    this.subtitleHighlightMode,
+    this.subtitleEffect,
+    this.subtitleHasGradient,
+    this.subtitleHas3dDepth,
+    this.subtitleHasSpeakerName,
+    this.subtitleHasEmoji,
+    this.subtitleTwoLanguageLines,
+    this.subtitleFontClass,
+    this.subtitleTextColor,
+    this.subtitleHighlightColor,
+    this.subtitleBackColor,
+    this.subtitleCentreX,
+    this.subtitleCentreY,
+    this.subtitleTextHeightFrac,
+    this.subtitleScript,
+    required this.hasHeadline,
+    this.headlineDurationS,
+    required this.hasKeyPointText,
+    required this.pictureRatePerMin,
+    this.medianPictureOnScreenS,
+    this.pictureLayout,
+    required this.hasMusic,
+    this.musicLevelDb,
+    this.musicDuckClass,
+    this.musicDuckDepthDb,
+    required this.brightness,
+    required this.contrast,
+    required this.saturation,
+    required this.warmth,
+    required this.notMatchedKinds,
+    required this.noFaceFound,
+    required this.noSpeechFound,
+    required this.noAudioTrack,
+    required this.tooFewShotBoundaries,
+    required this.transitions,
+  });
+
+  double durationS;
+
+  /// vertical | portrait | square | landscape | other
+  String shapeClass;
+
+  int shotCount;
+
+  double avgShotLengthS;
+
+  /// Null: Not_Measured (no speech).
+  double? medianKeptPauseS;
+
+  /// Null: no speaker found.
+  double? punchInRate;
+
+  double? punchInStrength;
+
+  /// fill | fit
+  String framingClass;
+
+  double? faceX;
+
+  double? faceY;
+
+  bool hasSubtitles;
+
+  int? subtitleWordsPerChunk;
+
+  bool? subtitleUppercase;
+
+  /// none | block | bubble
+  String? subtitleBox;
+
+  bool? subtitleHasOutline;
+
+  /// none | spoken | karaoke | keywords
+  String? subtitleHighlightMode;
+
+  /// Word-by-word reveal: none | pop | bounce | typewriter
+  String? subtitleEffect;
+
+  bool? subtitleHasGradient;
+
+  bool? subtitleHas3dDepth;
+
+  /// Gates the Speaker-Based preset.
+  bool? subtitleHasSpeakerName;
+
+  /// Gates the Emoji-Enhanced preset.
+  bool? subtitleHasEmoji;
+
+  /// Gates the Bilingual preset.
+  bool? subtitleTwoLanguageLines;
+
+  /// system | montserratBlack | luckiestGuy | bebasNeue | courierPrime
+  String? subtitleFontClass;
+
+  /// ARGB ints. "Back" is the outline, box or depth colour, whichever the nearest preset has.
+  int? subtitleTextColor;
+
+  int? subtitleHighlightColor;
+
+  int? subtitleBackColor;
+
+  double? subtitleCentreX;
+
+  double? subtitleCentreY;
+
+  double? subtitleTextHeightFrac;
+
+  /// latin | devanagari | other; null when no subtitle text was found.
+  String? subtitleScript;
+
+  bool hasHeadline;
+
+  double? headlineDurationS;
+
+  bool hasKeyPointText;
+
+  double pictureRatePerMin;
+
+  double? medianPictureOnScreenS;
+
+  /// full | card
+  String? pictureLayout;
+
+  bool hasMusic;
+
+  /// Relative to speech, in dB.
+  double? musicLevelDb;
+
+  /// ducked | steady
+  String? musicDuckClass;
+
+  double? musicDuckDepthDb;
+
+  /// Look_Measures over the speaker shots.
+  double brightness;
+
+  double contrast;
+
+  double saturation;
+
+  double warmth;
+
+  /// transition | animated_text | camera_move | split_screen | sound_effect | moving_footage
+  List<String> notMatchedKinds;
+
+  bool noFaceFound;
+
+  bool noSpeechFound;
+
+  bool noAudioTrack;
+
+  /// Fewer than 4 boundaries: the Transitions dimension is Not_Measured.
+  bool tooFewShotBoundaries;
+
+  /// One per detected Shot_Boundary (a hard cut or a transition kind).
+  List<TransitionMeasurement> transitions;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      durationS,
+      shapeClass,
+      shotCount,
+      avgShotLengthS,
+      medianKeptPauseS,
+      punchInRate,
+      punchInStrength,
+      framingClass,
+      faceX,
+      faceY,
+      hasSubtitles,
+      subtitleWordsPerChunk,
+      subtitleUppercase,
+      subtitleBox,
+      subtitleHasOutline,
+      subtitleHighlightMode,
+      subtitleEffect,
+      subtitleHasGradient,
+      subtitleHas3dDepth,
+      subtitleHasSpeakerName,
+      subtitleHasEmoji,
+      subtitleTwoLanguageLines,
+      subtitleFontClass,
+      subtitleTextColor,
+      subtitleHighlightColor,
+      subtitleBackColor,
+      subtitleCentreX,
+      subtitleCentreY,
+      subtitleTextHeightFrac,
+      subtitleScript,
+      hasHeadline,
+      headlineDurationS,
+      hasKeyPointText,
+      pictureRatePerMin,
+      medianPictureOnScreenS,
+      pictureLayout,
+      hasMusic,
+      musicLevelDb,
+      musicDuckClass,
+      musicDuckDepthDb,
+      brightness,
+      contrast,
+      saturation,
+      warmth,
+      notMatchedKinds,
+      noFaceFound,
+      noSpeechFound,
+      noAudioTrack,
+      tooFewShotBoundaries,
+      transitions,
+    ];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static StyleMeasurement decode(Object result) {
+    result as List<Object?>;
+    return StyleMeasurement(
+      durationS: result[0]! as double,
+      shapeClass: result[1]! as String,
+      shotCount: result[2]! as int,
+      avgShotLengthS: result[3]! as double,
+      medianKeptPauseS: result[4] as double?,
+      punchInRate: result[5] as double?,
+      punchInStrength: result[6] as double?,
+      framingClass: result[7]! as String,
+      faceX: result[8] as double?,
+      faceY: result[9] as double?,
+      hasSubtitles: result[10]! as bool,
+      subtitleWordsPerChunk: result[11] as int?,
+      subtitleUppercase: result[12] as bool?,
+      subtitleBox: result[13] as String?,
+      subtitleHasOutline: result[14] as bool?,
+      subtitleHighlightMode: result[15] as String?,
+      subtitleEffect: result[16] as String?,
+      subtitleHasGradient: result[17] as bool?,
+      subtitleHas3dDepth: result[18] as bool?,
+      subtitleHasSpeakerName: result[19] as bool?,
+      subtitleHasEmoji: result[20] as bool?,
+      subtitleTwoLanguageLines: result[21] as bool?,
+      subtitleFontClass: result[22] as String?,
+      subtitleTextColor: result[23] as int?,
+      subtitleHighlightColor: result[24] as int?,
+      subtitleBackColor: result[25] as int?,
+      subtitleCentreX: result[26] as double?,
+      subtitleCentreY: result[27] as double?,
+      subtitleTextHeightFrac: result[28] as double?,
+      subtitleScript: result[29] as String?,
+      hasHeadline: result[30]! as bool,
+      headlineDurationS: result[31] as double?,
+      hasKeyPointText: result[32]! as bool,
+      pictureRatePerMin: result[33]! as double,
+      medianPictureOnScreenS: result[34] as double?,
+      pictureLayout: result[35] as String?,
+      hasMusic: result[36]! as bool,
+      musicLevelDb: result[37] as double?,
+      musicDuckClass: result[38] as String?,
+      musicDuckDepthDb: result[39] as double?,
+      brightness: result[40]! as double,
+      contrast: result[41]! as double,
+      saturation: result[42]! as double,
+      warmth: result[43]! as double,
+      notMatchedKinds: (result[44]! as List<Object?>).cast<String>(),
+      noFaceFound: result[45]! as bool,
+      noSpeechFound: result[46]! as bool,
+      noAudioTrack: result[47]! as bool,
+      tooFewShotBoundaries: result[48]! as bool,
+      transitions: (result[49]! as List<Object?>).cast<TransitionMeasurement>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! StyleMeasurement || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(durationS, other.durationS) &&
+        _deepEquals(shapeClass, other.shapeClass) &&
+        _deepEquals(shotCount, other.shotCount) &&
+        _deepEquals(avgShotLengthS, other.avgShotLengthS) &&
+        _deepEquals(medianKeptPauseS, other.medianKeptPauseS) &&
+        _deepEquals(punchInRate, other.punchInRate) &&
+        _deepEquals(punchInStrength, other.punchInStrength) &&
+        _deepEquals(framingClass, other.framingClass) &&
+        _deepEquals(faceX, other.faceX) &&
+        _deepEquals(faceY, other.faceY) &&
+        _deepEquals(hasSubtitles, other.hasSubtitles) &&
+        _deepEquals(subtitleWordsPerChunk, other.subtitleWordsPerChunk) &&
+        _deepEquals(subtitleUppercase, other.subtitleUppercase) &&
+        _deepEquals(subtitleBox, other.subtitleBox) &&
+        _deepEquals(subtitleHasOutline, other.subtitleHasOutline) &&
+        _deepEquals(subtitleHighlightMode, other.subtitleHighlightMode) &&
+        _deepEquals(subtitleEffect, other.subtitleEffect) &&
+        _deepEquals(subtitleHasGradient, other.subtitleHasGradient) &&
+        _deepEquals(subtitleHas3dDepth, other.subtitleHas3dDepth) &&
+        _deepEquals(subtitleHasSpeakerName, other.subtitleHasSpeakerName) &&
+        _deepEquals(subtitleHasEmoji, other.subtitleHasEmoji) &&
+        _deepEquals(subtitleTwoLanguageLines, other.subtitleTwoLanguageLines) &&
+        _deepEquals(subtitleFontClass, other.subtitleFontClass) &&
+        _deepEquals(subtitleTextColor, other.subtitleTextColor) &&
+        _deepEquals(subtitleHighlightColor, other.subtitleHighlightColor) &&
+        _deepEquals(subtitleBackColor, other.subtitleBackColor) &&
+        _deepEquals(subtitleCentreX, other.subtitleCentreX) &&
+        _deepEquals(subtitleCentreY, other.subtitleCentreY) &&
+        _deepEquals(subtitleTextHeightFrac, other.subtitleTextHeightFrac) &&
+        _deepEquals(subtitleScript, other.subtitleScript) &&
+        _deepEquals(hasHeadline, other.hasHeadline) &&
+        _deepEquals(headlineDurationS, other.headlineDurationS) &&
+        _deepEquals(hasKeyPointText, other.hasKeyPointText) &&
+        _deepEquals(pictureRatePerMin, other.pictureRatePerMin) &&
+        _deepEquals(medianPictureOnScreenS, other.medianPictureOnScreenS) &&
+        _deepEquals(pictureLayout, other.pictureLayout) &&
+        _deepEquals(hasMusic, other.hasMusic) &&
+        _deepEquals(musicLevelDb, other.musicLevelDb) &&
+        _deepEquals(musicDuckClass, other.musicDuckClass) &&
+        _deepEquals(musicDuckDepthDb, other.musicDuckDepthDb) &&
+        _deepEquals(brightness, other.brightness) &&
+        _deepEquals(contrast, other.contrast) &&
+        _deepEquals(saturation, other.saturation) &&
+        _deepEquals(warmth, other.warmth) &&
+        _deepEquals(notMatchedKinds, other.notMatchedKinds) &&
+        _deepEquals(noFaceFound, other.noFaceFound) &&
+        _deepEquals(noSpeechFound, other.noSpeechFound) &&
+        _deepEquals(noAudioTrack, other.noAudioTrack) &&
+        _deepEquals(tooFewShotBoundaries, other.tooFewShotBoundaries) &&
+        _deepEquals(transitions, other.transitions);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'StyleMeasurement(durationS: $durationS, shapeClass: $shapeClass, shotCount: $shotCount, avgShotLengthS: $avgShotLengthS, medianKeptPauseS: $medianKeptPauseS, punchInRate: $punchInRate, punchInStrength: $punchInStrength, framingClass: $framingClass, faceX: $faceX, faceY: $faceY, hasSubtitles: $hasSubtitles, subtitleWordsPerChunk: $subtitleWordsPerChunk, subtitleUppercase: $subtitleUppercase, subtitleBox: $subtitleBox, subtitleHasOutline: $subtitleHasOutline, subtitleHighlightMode: $subtitleHighlightMode, subtitleEffect: $subtitleEffect, subtitleHasGradient: $subtitleHasGradient, subtitleHas3dDepth: $subtitleHas3dDepth, subtitleHasSpeakerName: $subtitleHasSpeakerName, subtitleHasEmoji: $subtitleHasEmoji, subtitleTwoLanguageLines: $subtitleTwoLanguageLines, subtitleFontClass: $subtitleFontClass, subtitleTextColor: $subtitleTextColor, subtitleHighlightColor: $subtitleHighlightColor, subtitleBackColor: $subtitleBackColor, subtitleCentreX: $subtitleCentreX, subtitleCentreY: $subtitleCentreY, subtitleTextHeightFrac: $subtitleTextHeightFrac, subtitleScript: $subtitleScript, hasHeadline: $hasHeadline, headlineDurationS: $headlineDurationS, hasKeyPointText: $hasKeyPointText, pictureRatePerMin: $pictureRatePerMin, medianPictureOnScreenS: $medianPictureOnScreenS, pictureLayout: $pictureLayout, hasMusic: $hasMusic, musicLevelDb: $musicLevelDb, musicDuckClass: $musicDuckClass, musicDuckDepthDb: $musicDuckDepthDb, brightness: $brightness, contrast: $contrast, saturation: $saturation, warmth: $warmth, notMatchedKinds: $notMatchedKinds, noFaceFound: $noFaceFound, noSpeechFound: $noSpeechFound, noAudioTrack: $noAudioTrack, tooFewShotBoundaries: $tooFewShotBoundaries, transitions: $transitions)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -467,11 +934,20 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is DeviceProfile) {
       buffer.putUint8(130);
       writeValue(buffer, value.encode());
-    } else if (value is VideoCutResult) {
+    } else if (value is BatteryState) {
       buffer.putUint8(131);
       writeValue(buffer, value.encode());
-    } else if (value is FaceInfo) {
+    } else if (value is VideoCutResult) {
       buffer.putUint8(132);
+      writeValue(buffer, value.encode());
+    } else if (value is FaceInfo) {
+      buffer.putUint8(133);
+      writeValue(buffer, value.encode());
+    } else if (value is TransitionMeasurement) {
+      buffer.putUint8(134);
+      writeValue(buffer, value.encode());
+    } else if (value is StyleMeasurement) {
+      buffer.putUint8(135);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -486,9 +962,15 @@ class _PigeonCodec extends StandardMessageCodec {
       case 130:
         return DeviceProfile.decode(readValue(buffer)!);
       case 131:
-        return VideoCutResult.decode(readValue(buffer)!);
+        return BatteryState.decode(readValue(buffer)!);
       case 132:
+        return VideoCutResult.decode(readValue(buffer)!);
+      case 133:
         return FaceInfo.decode(readValue(buffer)!);
+      case 134:
+        return TransitionMeasurement.decode(readValue(buffer)!);
+      case 135:
+        return StyleMeasurement.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -667,6 +1149,26 @@ class MediaEngineHostApi {
     return pigeonVar_replyValue! as DeviceProfile;
   }
 
+  /// Battery charge and whether the phone is charging (for the low-battery warning before a
+  /// reference analysis).
+  Future<BatteryState> batteryState() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.media_engine.MediaEngineHostApi.batteryState$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as BatteryState;
+  }
+
   /// Copies the video track of [uri] between [startMs] and [endMs] to an MP4 at [outPath] without
   /// re-encoding and without sound (for cloud enhancement: the sound never leaves the phone).
   Future<VideoCutResult> cutVideoTrack(
@@ -755,6 +1257,30 @@ class MediaEngineHostApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as FaceInfo;
+  }
+
+  /// Measures a reference video on the phone. Progress arrives through
+  /// [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it. Throws
+  /// FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK, REF_OUT_OF_MEMORY, REF_TOO_WARM (the phone
+  /// reached a severe heat level) or CANCELLED.
+  Future<StyleMeasurement> analyzeReference(String uri, String taskId) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.media_engine.MediaEngineHostApi.analyzeReference$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[uri, taskId],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as StyleMeasurement;
   }
 
   /// Creates the preview and returns the texture id for `Texture(textureId: ...)`.
@@ -985,6 +1511,10 @@ abstract class MediaEngineFlutterApi {
   /// [progress] is 0..1.
   void onProgress(String taskId, double progress);
 
+  /// Reference analysis progress with the stage name in plain words (for example "Listening to
+  /// the sound"). [progress] is 0..1 within that stage. The name never holds the video's Uri or name.
+  void onReferenceProgress(String taskId, String stage, double progress);
+
   /// Preview position/state, about 10 times a second while playing and on every change.
   void onPreviewState(int positionMs, int durationMs, bool playing, bool ended);
 
@@ -1013,6 +1543,33 @@ abstract class MediaEngineFlutterApi {
           final double arg_progress = args[1]! as double;
           try {
             api.onProgress(arg_taskId, arg_progress);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          } catch (e) {
+            return wrapResponse(
+              error: PlatformException(code: 'error', message: e.toString()),
+            );
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.media_engine.MediaEngineFlutterApi.onReferenceProgress$messageChannelSuffix',
+        pigeonChannelCodec,
+        binaryMessenger: binaryMessenger,
+      );
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_taskId = args[0]! as String;
+          final String arg_stage = args[1]! as String;
+          final double arg_progress = args[2]! as double;
+          try {
+            api.onReferenceProgress(arg_taskId, arg_stage, arg_progress);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

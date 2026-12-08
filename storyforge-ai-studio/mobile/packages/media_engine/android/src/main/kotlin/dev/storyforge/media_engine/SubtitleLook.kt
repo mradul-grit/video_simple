@@ -52,7 +52,25 @@ internal data class SubtitleLook(
     val window: Int = 0,
     val bilingual: Boolean = false,
     val secondColor: Int = 0xFFFFD43B.toInt(),
+    /** Capitals touch Latin letters only (an applied style decided them). */
+    val latinOnlyCaps: Boolean = false,
 ) {
+    /** [s] in capitals as this look wants them. Mirrors SubtitleLook.caps in subtitle_look.dart. */
+    fun caps(s: String): String {
+        if (!uppercase) return s
+        if (!latinOnlyCaps) return s.uppercase()
+        val out = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            val cp = s.codePointAt(i)
+            val latin = cp in 0x41..0x24F || cp in 0x1E00..0x1EFF
+            val c = String(Character.toChars(cp))
+            out.append(if (latin) c.uppercase() else c)
+            i += Character.charCount(cp)
+        }
+        return out.toString()
+    }
+
     companion object {
         fun parse(o: JSONObject): SubtitleLook {
             fun color(key: String, d: Int?): Int? = if (o.isNull(key) || !o.has(key)) d else o.getLong(key).toInt()
@@ -77,6 +95,7 @@ internal data class SubtitleLook(
                 window = o.optInt("window", 0),
                 bilingual = o.optBoolean("bilingual", false),
                 secondColor = color("second_color", 0xFFFFD43B.toInt())!!,
+                latinOnlyCaps = o.optBoolean("uppercase_latin_only", false),
             )
         }
     }
@@ -140,7 +159,7 @@ internal object SubtitleLookDraw {
         val out = mutableListOf<SubPart>()
         for (i in from until to) {
             val (raw, st, en) = words[i]
-            val w = if (look.uppercase) raw.uppercase() else raw
+            val w = look.caps(raw)
             var kind = when (look.highlightMode) {
                 "spoken" -> if (i == active) 1 else 0
                 "karaoke" -> if (timed && t >= st) 1 else 0
@@ -205,7 +224,7 @@ internal object SubtitleLookDraw {
         for (p in parts) add(p.text, colourOf(p.kind), noShadow || p.kind == 2, p.scale)
         s.emoji?.let { add(" $it", colourOf(0, decorative = false), true, 1f) }
         if (look.bilingual && s.second != null) {
-            val second = if (look.uppercase) s.second.uppercase() else s.second
+            val second = look.caps(s.second)
             add("\n$second", if (layer == "fill") look.secondColor else colourOf(0), noShadow, 0.72f)
         }
         return b

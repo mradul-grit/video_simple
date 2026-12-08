@@ -7,7 +7,14 @@ import 'dart:async';
 import 'src/messages.g.dart';
 
 export 'src/messages.g.dart'
-    show ClipInfo, DeviceProfile, FaceInfo, VideoCutResult;
+    show
+        BatteryState,
+        ClipInfo,
+        DeviceProfile,
+        FaceInfo,
+        StyleMeasurement,
+        TransitionMeasurement,
+        VideoCutResult;
 
 /// What the live preview is doing. [positionMs] and [durationMs] are on the output timeline.
 class PreviewState {
@@ -40,6 +47,9 @@ class MediaEngine {
 
   /// RAM, encoder limits (2K/4K) and network of this phone.
   Future<DeviceProfile> deviceProfile() => _api.deviceProfile();
+
+  /// Battery charge (0 to 100, or -1 if unknown) and whether the phone is charging.
+  Future<BatteryState> batteryState() => _api.batteryState();
 
   /// Lossless, sound-free copy of the video track between [startMs] and [endMs] (starts on the key frame before).
   Future<VideoCutResult> cutVideoTrack(
@@ -92,6 +102,29 @@ class MediaEngine {
   /// Median face position over [samples] frames (fractions of the displayed frame).
   Future<FaceInfo> detectFace(String uri, {int samples = 8}) =>
       _api.detectFace(uri, samples);
+
+  /// Measures a reference video on the phone. Pass [taskId] to be able to [cancel] it. Throws a
+  /// PlatformException with code REF_UNREADABLE, REF_NO_VIDEO_TRACK, REF_OUT_OF_MEMORY,
+  /// REF_TEMP_LIMIT, REF_TOO_WARM, REF_FAILED or CANCELLED. [onStage] gets the stage name in plain
+  /// words and the fraction (0..1) within that stage, at least once a second.
+  Future<StyleMeasurement> analyzeReference(
+    String uri, {
+    String? taskId,
+    void Function(double)? onProgress,
+    void Function(String stage, double progress)? onStage,
+  }) async {
+    final id = taskId ?? newTaskId();
+    if (onStage != null) _Router.stageListeners[id] = onStage;
+    try {
+      return await _withProgress(
+        id,
+        (id) => _api.analyzeReference(uri, id),
+        onProgress,
+      );
+    } finally {
+      _Router.stageListeners.remove(id);
+    }
+  }
 
   // ---- Preview ----
 
@@ -161,6 +194,7 @@ class MediaEngine {
 
 class _Router implements MediaEngineFlutterApi {
   static final listeners = <String, void Function(double)>{};
+  static final stageListeners = <String, void Function(String, double)>{};
   static final state = StreamController<PreviewState>.broadcast();
   static final errors = StreamController<String>.broadcast();
   static bool _set = false;
@@ -174,6 +208,10 @@ class _Router implements MediaEngineFlutterApi {
   @override
   void onProgress(String taskId, double progress) =>
       listeners[taskId]?.call(progress);
+
+  @override
+  void onReferenceProgress(String taskId, String stage, double progress) =>
+      stageListeners[taskId]?.call(stage, progress);
 
   @override
   void onPreviewState(

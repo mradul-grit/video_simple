@@ -56,14 +56,19 @@ def _body(
     *,
     detail: Any,
     field_errors: list[dict[str, str]] | None = None,
+    code: str | None = None,
+    retryable: bool | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    error: dict[str, Any] = {
+        "code": code or _CODES.get(status, "ERROR"),
+        "message": message,
+        "field_errors": field_errors or [],
+        "retryable": status in _RETRYABLE if retryable is None else retryable,
+    }
+    error.update(extra or {})
     return {
-        "error": {
-            "code": _CODES.get(status, "ERROR"),
-            "message": message,
-            "field_errors": field_errors or [],
-            "retryable": status in _RETRYABLE,
-        },
+        "error": error,
         "request_id": request_id_for(request),
         "detail": detail,  # deprecated alias, see module docstring
     }
@@ -80,12 +85,35 @@ def _respond(
 async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     detail = exc.detail
     field_errors: list[dict[str, str]] = []
+    code: str | None = None
+    retryable: bool | None = None
+    extra: dict[str, Any] = {}
     if isinstance(detail, dict):
         message = str(detail.get("message", "Request failed"))
         field_errors = [{"field": "", "message": str(e)} for e in detail.get("errors", [])]
+        # Optional specific code (e.g. AI_DAILY_CAP), retryable flag and extra fields.
+        if isinstance(detail.get("code"), str):
+            code = detail["code"]
+        if isinstance(detail.get("retryable"), bool):
+            retryable = detail["retryable"]
+        if isinstance(detail.get("reset_at"), str):
+            extra["reset_at"] = detail["reset_at"]
+        for key in ("limit", "retry_after_seconds"):
+            value = detail.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                extra[key] = value
     else:
         message = str(detail)
-    body = _body(request, exc.status_code, message, detail=detail, field_errors=field_errors)
+    body = _body(
+        request,
+        exc.status_code,
+        message,
+        detail=detail,
+        field_errors=field_errors,
+        code=code,
+        retryable=retryable,
+        extra=extra,
+    )
     return _respond(request, exc.status_code, body, getattr(exc, "headers", None))
 
 

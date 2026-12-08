@@ -354,6 +354,49 @@ struct DeviceProfile: Hashable, CustomStringConvertible {
   }
 }
 
+/// The phone's battery right now (see [MediaEngineHostApi.batteryState]).
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct BatteryState: Hashable, CustomStringConvertible {
+  /// 0 to 100, or -1 when the phone does not say.
+  var percent: Int64
+  var charging: Bool
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> BatteryState? {
+    let percent = pigeonVar_list[0] as! Int64
+    let charging = pigeonVar_list[1] as! Bool
+
+    return BatteryState(
+      percent: percent,
+      charging: charging
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      percent,
+      charging,
+    ]
+  }
+  static func == (lhs: BatteryState, rhs: BatteryState) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MessagesPigeonInternal.deepEquals(lhs.percent, rhs.percent) && MessagesPigeonInternal.deepEquals(lhs.charging, rhs.charging)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("BatteryState")
+    MessagesPigeonInternal.deepHash(value: percent, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: charging, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "BatteryState(percent: \(String(describing: percent)), charging: \(String(describing: charging)))"
+  }
+}
+
 /// A lossless copy of a clip's video track (see [MediaEngineHostApi.cutVideoTrack]).
 ///
 /// Generated class from Pigeon that represents data sent in messages.
@@ -486,6 +529,358 @@ struct FaceInfo: Hashable, CustomStringConvertible {
   }
 }
 
+/// One Shot_Boundary found in a reference video (see [MediaEngineHostApi.analyzeReference]).
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct TransitionMeasurement: Hashable, CustomStringConvertible {
+  var boundaryTimeS: Double
+  /// hard_cut | cross_dissolve | fade_colour | zoom | slide_push | flash | other
+  var kind: String
+  /// Null for a hard cut; seconds for a measured transition.
+  var durationS: Double? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> TransitionMeasurement? {
+    let boundaryTimeS = pigeonVar_list[0] as! Double
+    let kind = pigeonVar_list[1] as! String
+    let durationS: Double? = nilOrValue(pigeonVar_list[2])
+
+    return TransitionMeasurement(
+      boundaryTimeS: boundaryTimeS,
+      kind: kind,
+      durationS: durationS
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      boundaryTimeS,
+      kind,
+      durationS,
+    ]
+  }
+  static func == (lhs: TransitionMeasurement, rhs: TransitionMeasurement) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MessagesPigeonInternal.deepEquals(lhs.boundaryTimeS, rhs.boundaryTimeS) && MessagesPigeonInternal.deepEquals(lhs.kind, rhs.kind) && MessagesPigeonInternal.deepEquals(lhs.durationS, rhs.durationS)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("TransitionMeasurement")
+    MessagesPigeonInternal.deepHash(value: boundaryTimeS, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: kind, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: durationS, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "TransitionMeasurement(boundaryTimeS: \(String(describing: boundaryTimeS)), kind: \(String(describing: kind)), durationS: \(String(describing: durationS)))"
+  }
+}
+
+/// Numbers and categories measured on a reference video, on the phone. Nothing here holds the
+/// video's pictures, sound or recognised text.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct StyleMeasurement: Hashable, CustomStringConvertible {
+  var durationS: Double
+  /// vertical | portrait | square | landscape | other
+  var shapeClass: String
+  var shotCount: Int64
+  var avgShotLengthS: Double
+  /// Null: Not_Measured (no speech).
+  var medianKeptPauseS: Double? = nil
+  /// Null: no speaker found.
+  var punchInRate: Double? = nil
+  var punchInStrength: Double? = nil
+  /// fill | fit
+  var framingClass: String
+  var faceX: Double? = nil
+  var faceY: Double? = nil
+  var hasSubtitles: Bool
+  var subtitleWordsPerChunk: Int64? = nil
+  var subtitleUppercase: Bool? = nil
+  /// none | block | bubble
+  var subtitleBox: String? = nil
+  var subtitleHasOutline: Bool? = nil
+  /// none | spoken | karaoke | keywords
+  var subtitleHighlightMode: String? = nil
+  /// Word-by-word reveal: none | pop | bounce | typewriter
+  var subtitleEffect: String? = nil
+  var subtitleHasGradient: Bool? = nil
+  var subtitleHas3dDepth: Bool? = nil
+  /// Gates the Speaker-Based preset.
+  var subtitleHasSpeakerName: Bool? = nil
+  /// Gates the Emoji-Enhanced preset.
+  var subtitleHasEmoji: Bool? = nil
+  /// Gates the Bilingual preset.
+  var subtitleTwoLanguageLines: Bool? = nil
+  /// system | montserratBlack | luckiestGuy | bebasNeue | courierPrime
+  var subtitleFontClass: String? = nil
+  /// ARGB ints. "Back" is the outline, box or depth colour, whichever the nearest preset has.
+  var subtitleTextColor: Int64? = nil
+  var subtitleHighlightColor: Int64? = nil
+  var subtitleBackColor: Int64? = nil
+  var subtitleCentreX: Double? = nil
+  var subtitleCentreY: Double? = nil
+  var subtitleTextHeightFrac: Double? = nil
+  /// latin | devanagari | other; null when no subtitle text was found.
+  var subtitleScript: String? = nil
+  var hasHeadline: Bool
+  var headlineDurationS: Double? = nil
+  var hasKeyPointText: Bool
+  var pictureRatePerMin: Double
+  var medianPictureOnScreenS: Double? = nil
+  /// full | card
+  var pictureLayout: String? = nil
+  var hasMusic: Bool
+  /// Relative to speech, in dB.
+  var musicLevelDb: Double? = nil
+  /// ducked | steady
+  var musicDuckClass: String? = nil
+  var musicDuckDepthDb: Double? = nil
+  /// Look_Measures over the speaker shots.
+  var brightness: Double
+  var contrast: Double
+  var saturation: Double
+  var warmth: Double
+  /// transition | animated_text | camera_move | split_screen | sound_effect | moving_footage
+  var notMatchedKinds: [String]
+  var noFaceFound: Bool
+  var noSpeechFound: Bool
+  var noAudioTrack: Bool
+  /// Fewer than 4 boundaries: the Transitions dimension is Not_Measured.
+  var tooFewShotBoundaries: Bool
+  /// One per detected Shot_Boundary (a hard cut or a transition kind).
+  var transitions: [TransitionMeasurement]
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> StyleMeasurement? {
+    let durationS = pigeonVar_list[0] as! Double
+    let shapeClass = pigeonVar_list[1] as! String
+    let shotCount = pigeonVar_list[2] as! Int64
+    let avgShotLengthS = pigeonVar_list[3] as! Double
+    let medianKeptPauseS: Double? = nilOrValue(pigeonVar_list[4])
+    let punchInRate: Double? = nilOrValue(pigeonVar_list[5])
+    let punchInStrength: Double? = nilOrValue(pigeonVar_list[6])
+    let framingClass = pigeonVar_list[7] as! String
+    let faceX: Double? = nilOrValue(pigeonVar_list[8])
+    let faceY: Double? = nilOrValue(pigeonVar_list[9])
+    let hasSubtitles = pigeonVar_list[10] as! Bool
+    let subtitleWordsPerChunk: Int64? = nilOrValue(pigeonVar_list[11])
+    let subtitleUppercase: Bool? = nilOrValue(pigeonVar_list[12])
+    let subtitleBox: String? = nilOrValue(pigeonVar_list[13])
+    let subtitleHasOutline: Bool? = nilOrValue(pigeonVar_list[14])
+    let subtitleHighlightMode: String? = nilOrValue(pigeonVar_list[15])
+    let subtitleEffect: String? = nilOrValue(pigeonVar_list[16])
+    let subtitleHasGradient: Bool? = nilOrValue(pigeonVar_list[17])
+    let subtitleHas3dDepth: Bool? = nilOrValue(pigeonVar_list[18])
+    let subtitleHasSpeakerName: Bool? = nilOrValue(pigeonVar_list[19])
+    let subtitleHasEmoji: Bool? = nilOrValue(pigeonVar_list[20])
+    let subtitleTwoLanguageLines: Bool? = nilOrValue(pigeonVar_list[21])
+    let subtitleFontClass: String? = nilOrValue(pigeonVar_list[22])
+    let subtitleTextColor: Int64? = nilOrValue(pigeonVar_list[23])
+    let subtitleHighlightColor: Int64? = nilOrValue(pigeonVar_list[24])
+    let subtitleBackColor: Int64? = nilOrValue(pigeonVar_list[25])
+    let subtitleCentreX: Double? = nilOrValue(pigeonVar_list[26])
+    let subtitleCentreY: Double? = nilOrValue(pigeonVar_list[27])
+    let subtitleTextHeightFrac: Double? = nilOrValue(pigeonVar_list[28])
+    let subtitleScript: String? = nilOrValue(pigeonVar_list[29])
+    let hasHeadline = pigeonVar_list[30] as! Bool
+    let headlineDurationS: Double? = nilOrValue(pigeonVar_list[31])
+    let hasKeyPointText = pigeonVar_list[32] as! Bool
+    let pictureRatePerMin = pigeonVar_list[33] as! Double
+    let medianPictureOnScreenS: Double? = nilOrValue(pigeonVar_list[34])
+    let pictureLayout: String? = nilOrValue(pigeonVar_list[35])
+    let hasMusic = pigeonVar_list[36] as! Bool
+    let musicLevelDb: Double? = nilOrValue(pigeonVar_list[37])
+    let musicDuckClass: String? = nilOrValue(pigeonVar_list[38])
+    let musicDuckDepthDb: Double? = nilOrValue(pigeonVar_list[39])
+    let brightness = pigeonVar_list[40] as! Double
+    let contrast = pigeonVar_list[41] as! Double
+    let saturation = pigeonVar_list[42] as! Double
+    let warmth = pigeonVar_list[43] as! Double
+    let notMatchedKinds = pigeonVar_list[44] as! [String]
+    let noFaceFound = pigeonVar_list[45] as! Bool
+    let noSpeechFound = pigeonVar_list[46] as! Bool
+    let noAudioTrack = pigeonVar_list[47] as! Bool
+    let tooFewShotBoundaries = pigeonVar_list[48] as! Bool
+    let transitions = pigeonVar_list[49] as! [TransitionMeasurement]
+
+    return StyleMeasurement(
+      durationS: durationS,
+      shapeClass: shapeClass,
+      shotCount: shotCount,
+      avgShotLengthS: avgShotLengthS,
+      medianKeptPauseS: medianKeptPauseS,
+      punchInRate: punchInRate,
+      punchInStrength: punchInStrength,
+      framingClass: framingClass,
+      faceX: faceX,
+      faceY: faceY,
+      hasSubtitles: hasSubtitles,
+      subtitleWordsPerChunk: subtitleWordsPerChunk,
+      subtitleUppercase: subtitleUppercase,
+      subtitleBox: subtitleBox,
+      subtitleHasOutline: subtitleHasOutline,
+      subtitleHighlightMode: subtitleHighlightMode,
+      subtitleEffect: subtitleEffect,
+      subtitleHasGradient: subtitleHasGradient,
+      subtitleHas3dDepth: subtitleHas3dDepth,
+      subtitleHasSpeakerName: subtitleHasSpeakerName,
+      subtitleHasEmoji: subtitleHasEmoji,
+      subtitleTwoLanguageLines: subtitleTwoLanguageLines,
+      subtitleFontClass: subtitleFontClass,
+      subtitleTextColor: subtitleTextColor,
+      subtitleHighlightColor: subtitleHighlightColor,
+      subtitleBackColor: subtitleBackColor,
+      subtitleCentreX: subtitleCentreX,
+      subtitleCentreY: subtitleCentreY,
+      subtitleTextHeightFrac: subtitleTextHeightFrac,
+      subtitleScript: subtitleScript,
+      hasHeadline: hasHeadline,
+      headlineDurationS: headlineDurationS,
+      hasKeyPointText: hasKeyPointText,
+      pictureRatePerMin: pictureRatePerMin,
+      medianPictureOnScreenS: medianPictureOnScreenS,
+      pictureLayout: pictureLayout,
+      hasMusic: hasMusic,
+      musicLevelDb: musicLevelDb,
+      musicDuckClass: musicDuckClass,
+      musicDuckDepthDb: musicDuckDepthDb,
+      brightness: brightness,
+      contrast: contrast,
+      saturation: saturation,
+      warmth: warmth,
+      notMatchedKinds: notMatchedKinds,
+      noFaceFound: noFaceFound,
+      noSpeechFound: noSpeechFound,
+      noAudioTrack: noAudioTrack,
+      tooFewShotBoundaries: tooFewShotBoundaries,
+      transitions: transitions
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      durationS,
+      shapeClass,
+      shotCount,
+      avgShotLengthS,
+      medianKeptPauseS,
+      punchInRate,
+      punchInStrength,
+      framingClass,
+      faceX,
+      faceY,
+      hasSubtitles,
+      subtitleWordsPerChunk,
+      subtitleUppercase,
+      subtitleBox,
+      subtitleHasOutline,
+      subtitleHighlightMode,
+      subtitleEffect,
+      subtitleHasGradient,
+      subtitleHas3dDepth,
+      subtitleHasSpeakerName,
+      subtitleHasEmoji,
+      subtitleTwoLanguageLines,
+      subtitleFontClass,
+      subtitleTextColor,
+      subtitleHighlightColor,
+      subtitleBackColor,
+      subtitleCentreX,
+      subtitleCentreY,
+      subtitleTextHeightFrac,
+      subtitleScript,
+      hasHeadline,
+      headlineDurationS,
+      hasKeyPointText,
+      pictureRatePerMin,
+      medianPictureOnScreenS,
+      pictureLayout,
+      hasMusic,
+      musicLevelDb,
+      musicDuckClass,
+      musicDuckDepthDb,
+      brightness,
+      contrast,
+      saturation,
+      warmth,
+      notMatchedKinds,
+      noFaceFound,
+      noSpeechFound,
+      noAudioTrack,
+      tooFewShotBoundaries,
+      transitions,
+    ]
+  }
+  static func == (lhs: StyleMeasurement, rhs: StyleMeasurement) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MessagesPigeonInternal.deepEquals(lhs.durationS, rhs.durationS) && MessagesPigeonInternal.deepEquals(lhs.shapeClass, rhs.shapeClass) && MessagesPigeonInternal.deepEquals(lhs.shotCount, rhs.shotCount) && MessagesPigeonInternal.deepEquals(lhs.avgShotLengthS, rhs.avgShotLengthS) && MessagesPigeonInternal.deepEquals(lhs.medianKeptPauseS, rhs.medianKeptPauseS) && MessagesPigeonInternal.deepEquals(lhs.punchInRate, rhs.punchInRate) && MessagesPigeonInternal.deepEquals(lhs.punchInStrength, rhs.punchInStrength) && MessagesPigeonInternal.deepEquals(lhs.framingClass, rhs.framingClass) && MessagesPigeonInternal.deepEquals(lhs.faceX, rhs.faceX) && MessagesPigeonInternal.deepEquals(lhs.faceY, rhs.faceY) && MessagesPigeonInternal.deepEquals(lhs.hasSubtitles, rhs.hasSubtitles) && MessagesPigeonInternal.deepEquals(lhs.subtitleWordsPerChunk, rhs.subtitleWordsPerChunk) && MessagesPigeonInternal.deepEquals(lhs.subtitleUppercase, rhs.subtitleUppercase) && MessagesPigeonInternal.deepEquals(lhs.subtitleBox, rhs.subtitleBox) && MessagesPigeonInternal.deepEquals(lhs.subtitleHasOutline, rhs.subtitleHasOutline) && MessagesPigeonInternal.deepEquals(lhs.subtitleHighlightMode, rhs.subtitleHighlightMode) && MessagesPigeonInternal.deepEquals(lhs.subtitleEffect, rhs.subtitleEffect) && MessagesPigeonInternal.deepEquals(lhs.subtitleHasGradient, rhs.subtitleHasGradient) && MessagesPigeonInternal.deepEquals(lhs.subtitleHas3dDepth, rhs.subtitleHas3dDepth) && MessagesPigeonInternal.deepEquals(lhs.subtitleHasSpeakerName, rhs.subtitleHasSpeakerName) && MessagesPigeonInternal.deepEquals(lhs.subtitleHasEmoji, rhs.subtitleHasEmoji) && MessagesPigeonInternal.deepEquals(lhs.subtitleTwoLanguageLines, rhs.subtitleTwoLanguageLines) && MessagesPigeonInternal.deepEquals(lhs.subtitleFontClass, rhs.subtitleFontClass) && MessagesPigeonInternal.deepEquals(lhs.subtitleTextColor, rhs.subtitleTextColor) && MessagesPigeonInternal.deepEquals(lhs.subtitleHighlightColor, rhs.subtitleHighlightColor) && MessagesPigeonInternal.deepEquals(lhs.subtitleBackColor, rhs.subtitleBackColor) && MessagesPigeonInternal.deepEquals(lhs.subtitleCentreX, rhs.subtitleCentreX) && MessagesPigeonInternal.deepEquals(lhs.subtitleCentreY, rhs.subtitleCentreY) && MessagesPigeonInternal.deepEquals(lhs.subtitleTextHeightFrac, rhs.subtitleTextHeightFrac) && MessagesPigeonInternal.deepEquals(lhs.subtitleScript, rhs.subtitleScript) && MessagesPigeonInternal.deepEquals(lhs.hasHeadline, rhs.hasHeadline) && MessagesPigeonInternal.deepEquals(lhs.headlineDurationS, rhs.headlineDurationS) && MessagesPigeonInternal.deepEquals(lhs.hasKeyPointText, rhs.hasKeyPointText) && MessagesPigeonInternal.deepEquals(lhs.pictureRatePerMin, rhs.pictureRatePerMin) && MessagesPigeonInternal.deepEquals(lhs.medianPictureOnScreenS, rhs.medianPictureOnScreenS) && MessagesPigeonInternal.deepEquals(lhs.pictureLayout, rhs.pictureLayout) && MessagesPigeonInternal.deepEquals(lhs.hasMusic, rhs.hasMusic) && MessagesPigeonInternal.deepEquals(lhs.musicLevelDb, rhs.musicLevelDb) && MessagesPigeonInternal.deepEquals(lhs.musicDuckClass, rhs.musicDuckClass) && MessagesPigeonInternal.deepEquals(lhs.musicDuckDepthDb, rhs.musicDuckDepthDb) && MessagesPigeonInternal.deepEquals(lhs.brightness, rhs.brightness) && MessagesPigeonInternal.deepEquals(lhs.contrast, rhs.contrast) && MessagesPigeonInternal.deepEquals(lhs.saturation, rhs.saturation) && MessagesPigeonInternal.deepEquals(lhs.warmth, rhs.warmth) && MessagesPigeonInternal.deepEquals(lhs.notMatchedKinds, rhs.notMatchedKinds) && MessagesPigeonInternal.deepEquals(lhs.noFaceFound, rhs.noFaceFound) && MessagesPigeonInternal.deepEquals(lhs.noSpeechFound, rhs.noSpeechFound) && MessagesPigeonInternal.deepEquals(lhs.noAudioTrack, rhs.noAudioTrack) && MessagesPigeonInternal.deepEquals(lhs.tooFewShotBoundaries, rhs.tooFewShotBoundaries) && MessagesPigeonInternal.deepEquals(lhs.transitions, rhs.transitions)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("StyleMeasurement")
+    MessagesPigeonInternal.deepHash(value: durationS, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: shapeClass, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: shotCount, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: avgShotLengthS, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: medianKeptPauseS, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: punchInRate, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: punchInStrength, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: framingClass, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: faceX, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: faceY, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: hasSubtitles, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleWordsPerChunk, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleUppercase, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleBox, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleHasOutline, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleHighlightMode, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleEffect, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleHasGradient, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleHas3dDepth, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleHasSpeakerName, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleHasEmoji, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleTwoLanguageLines, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleFontClass, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleTextColor, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleHighlightColor, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleBackColor, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleCentreX, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleCentreY, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleTextHeightFrac, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: subtitleScript, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: hasHeadline, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: headlineDurationS, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: hasKeyPointText, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: pictureRatePerMin, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: medianPictureOnScreenS, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: pictureLayout, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: hasMusic, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: musicLevelDb, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: musicDuckClass, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: musicDuckDepthDb, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: brightness, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: contrast, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: saturation, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: warmth, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: notMatchedKinds, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: noFaceFound, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: noSpeechFound, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: noAudioTrack, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: tooFewShotBoundaries, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: transitions, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "StyleMeasurement(durationS: \(String(describing: durationS)), shapeClass: \(String(describing: shapeClass)), shotCount: \(String(describing: shotCount)), avgShotLengthS: \(String(describing: avgShotLengthS)), medianKeptPauseS: \(String(describing: medianKeptPauseS)), punchInRate: \(String(describing: punchInRate)), punchInStrength: \(String(describing: punchInStrength)), framingClass: \(String(describing: framingClass)), faceX: \(String(describing: faceX)), faceY: \(String(describing: faceY)), hasSubtitles: \(String(describing: hasSubtitles)), subtitleWordsPerChunk: \(String(describing: subtitleWordsPerChunk)), subtitleUppercase: \(String(describing: subtitleUppercase)), subtitleBox: \(String(describing: subtitleBox)), subtitleHasOutline: \(String(describing: subtitleHasOutline)), subtitleHighlightMode: \(String(describing: subtitleHighlightMode)), subtitleEffect: \(String(describing: subtitleEffect)), subtitleHasGradient: \(String(describing: subtitleHasGradient)), subtitleHas3dDepth: \(String(describing: subtitleHas3dDepth)), subtitleHasSpeakerName: \(String(describing: subtitleHasSpeakerName)), subtitleHasEmoji: \(String(describing: subtitleHasEmoji)), subtitleTwoLanguageLines: \(String(describing: subtitleTwoLanguageLines)), subtitleFontClass: \(String(describing: subtitleFontClass)), subtitleTextColor: \(String(describing: subtitleTextColor)), subtitleHighlightColor: \(String(describing: subtitleHighlightColor)), subtitleBackColor: \(String(describing: subtitleBackColor)), subtitleCentreX: \(String(describing: subtitleCentreX)), subtitleCentreY: \(String(describing: subtitleCentreY)), subtitleTextHeightFrac: \(String(describing: subtitleTextHeightFrac)), subtitleScript: \(String(describing: subtitleScript)), hasHeadline: \(String(describing: hasHeadline)), headlineDurationS: \(String(describing: headlineDurationS)), hasKeyPointText: \(String(describing: hasKeyPointText)), pictureRatePerMin: \(String(describing: pictureRatePerMin)), medianPictureOnScreenS: \(String(describing: medianPictureOnScreenS)), pictureLayout: \(String(describing: pictureLayout)), hasMusic: \(String(describing: hasMusic)), musicLevelDb: \(String(describing: musicLevelDb)), musicDuckClass: \(String(describing: musicDuckClass)), musicDuckDepthDb: \(String(describing: musicDuckDepthDb)), brightness: \(String(describing: brightness)), contrast: \(String(describing: contrast)), saturation: \(String(describing: saturation)), warmth: \(String(describing: warmth)), notMatchedKinds: \(String(describing: notMatchedKinds)), noFaceFound: \(String(describing: noFaceFound)), noSpeechFound: \(String(describing: noSpeechFound)), noAudioTrack: \(String(describing: noAudioTrack)), tooFewShotBoundaries: \(String(describing: tooFewShotBoundaries)), transitions: \(String(describing: transitions)))"
+  }
+}
+
 private class MessagesPigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
@@ -494,9 +889,15 @@ private class MessagesPigeonCodecReader: FlutterStandardReader {
     case 130:
       return DeviceProfile.fromList(self.readValue() as! [Any?])
     case 131:
-      return VideoCutResult.fromList(self.readValue() as! [Any?])
+      return BatteryState.fromList(self.readValue() as! [Any?])
     case 132:
+      return VideoCutResult.fromList(self.readValue() as! [Any?])
+    case 133:
       return FaceInfo.fromList(self.readValue() as! [Any?])
+    case 134:
+      return TransitionMeasurement.fromList(self.readValue() as! [Any?])
+    case 135:
+      return StyleMeasurement.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -511,11 +912,20 @@ private class MessagesPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? DeviceProfile {
       super.writeByte(130)
       super.writeValue(value.toList())
-    } else if let value = value as? VideoCutResult {
+    } else if let value = value as? BatteryState {
       super.writeByte(131)
       super.writeValue(value.toList())
-    } else if let value = value as? FaceInfo {
+    } else if let value = value as? VideoCutResult {
       super.writeByte(132)
+      super.writeValue(value.toList())
+    } else if let value = value as? FaceInfo {
+      super.writeByte(133)
+      super.writeValue(value.toList())
+    } else if let value = value as? TransitionMeasurement {
+      super.writeByte(134)
+      super.writeValue(value.toList())
+    } else if let value = value as? StyleMeasurement {
+      super.writeByte(135)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -559,6 +969,9 @@ protocol MediaEngineHostApi {
   func freeBytes(path: String) throws -> Int64
   /// RAM, encoder limits and network of this phone.
   func deviceProfile() throws -> DeviceProfile
+  /// Battery charge and whether the phone is charging (for the low-battery warning before a
+  /// reference analysis).
+  func batteryState() throws -> BatteryState
   /// Copies the video track of [uri] between [startMs] and [endMs] to an MP4 at [outPath] without
   /// re-encoding and without sound (for cloud enhancement: the sound never leaves the phone).
   func cutVideoTrack(uri: String, startMs: Int64, endMs: Int64, outPath: String) async throws -> VideoCutResult
@@ -569,6 +982,11 @@ protocol MediaEngineHostApi {
   func cancel(taskId: String) throws
   /// Finds the speaker's face on [samples] frames spread over the clip (on device).
   func detectFace(uri: String, samples: Int64) async throws -> FaceInfo
+  /// Measures a reference video on the phone. Progress arrives through
+  /// [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it. Throws
+  /// FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK, REF_OUT_OF_MEMORY, REF_TOO_WARM (the phone
+  /// reached a severe heat level) or CANCELLED.
+  func analyzeReference(uri: String, taskId: String) async throws -> StyleMeasurement
   /// Creates the preview and returns the texture id for `Texture(textureId: ...)`.
   /// [width] x [height] is the render size of the preview (smaller than the export).
   func createPreview(width: Int64, height: Int64) async throws -> Int64
@@ -730,6 +1148,21 @@ class MediaEngineHostApiSetup {
     } else {
       deviceProfileChannel.setMessageHandler(nil)
     }
+    /// Battery charge and whether the phone is charging (for the low-battery warning before a
+    /// reference analysis).
+    let batteryStateChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.batteryState\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      batteryStateChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.batteryState()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      batteryStateChannel.setMessageHandler(nil)
+    }
     /// Copies the video track of [uri] between [startMs] and [endMs] to an MP4 at [outPath] without
     /// re-encoding and without sound (for cloud enhancement: the sound never leaves the phone).
     let cutVideoTrackChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.cutVideoTrack\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
@@ -806,6 +1239,28 @@ class MediaEngineHostApiSetup {
       }
     } else {
       detectFaceChannel.setMessageHandler(nil)
+    }
+    /// Measures a reference video on the phone. Progress arrives through
+    /// [MediaEngineFlutterApi.onProgress] with [taskId]; [cancel] stops it. Throws
+    /// FlutterError REF_UNREADABLE, REF_NO_VIDEO_TRACK, REF_OUT_OF_MEMORY, REF_TOO_WARM (the phone
+    /// reached a severe heat level) or CANCELLED.
+    let analyzeReferenceChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.media_engine.MediaEngineHostApi.analyzeReference\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      analyzeReferenceChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let uriArg = args[0] as! String
+        let taskIdArg = args[1] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.analyzeReference(uri: uriArg, taskId: taskIdArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      analyzeReferenceChannel.setMessageHandler(nil)
     }
     /// Creates the preview and returns the texture id for `Texture(textureId: ...)`.
     /// [width] x [height] is the render size of the preview (smaller than the export).
@@ -998,6 +1453,9 @@ class MediaEngineHostApiSetup {
 protocol MediaEngineFlutterApiProtocol {
   /// [progress] is 0..1.
   @MainActor func onProgress(taskId taskIdArg: String, progress progressArg: Double) async throws
+  /// Reference analysis progress with the stage name in plain words (for example "Listening to
+  /// the sound"). [progress] is 0..1 within that stage. The name never holds the video's Uri or name.
+  @MainActor func onReferenceProgress(taskId taskIdArg: String, stage stageArg: String, progress progressArg: Double) async throws
   /// Preview position/state, about 10 times a second while playing and on every change.
   @MainActor func onPreviewState(positionMs positionMsArg: Int64, durationMs durationMsArg: Int64, playing playingArg: Bool, ended endedArg: Bool) async throws
   @MainActor func onPreviewError(message messageArg: String) async throws
@@ -1018,6 +1476,28 @@ class MediaEngineFlutterApi: MediaEngineFlutterApiProtocol {
       let channelName: String = "dev.flutter.pigeon.media_engine.MediaEngineFlutterApi.onProgress\(messageChannelSuffix)"
       let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
       channel.sendMessage([taskIdArg, progressArg] as [Any?]) { response in
+        guard let listResponse = response as? [Any?] else {
+          continuation.resume(throwing: createConnectionError(withChannelName: channelName))
+          return
+        }
+        if listResponse.count > 1 {
+          let code: String = listResponse[0] as! String
+          let message: String? = nilOrValue(listResponse[1])
+          let details: String? = nilOrValue(listResponse[2])
+          continuation.resume(throwing: PigeonError(code: code, message: message, details: details))
+        } else {
+          continuation.resume()
+        }
+      }
+    }
+  }
+  /// Reference analysis progress with the stage name in plain words (for example "Listening to
+  /// the sound"). [progress] is 0..1 within that stage. The name never holds the video's Uri or name.
+  @MainActor func onReferenceProgress(taskId taskIdArg: String, stage stageArg: String, progress progressArg: Double) async throws {
+    return try await withCheckedThrowingContinuation { continuation in
+      let channelName: String = "dev.flutter.pigeon.media_engine.MediaEngineFlutterApi.onReferenceProgress\(messageChannelSuffix)"
+      let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+      channel.sendMessage([taskIdArg, stageArg, progressArg] as [Any?]) { response in
         guard let listResponse = response as? [Any?] else {
           continuation.resume(throwing: createConnectionError(withChannelName: channelName))
           return

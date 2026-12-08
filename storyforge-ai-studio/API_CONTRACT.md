@@ -31,6 +31,22 @@ Base path: `/api/v1`. All long-running work is asynchronous. Use UUIDs, UTC ISO-
 - `POST /jobs/{job_id}/retry` — retry eligible failed job with quota checks.
 - `GET /projects/{project_id}/analysis` — transcript, beats, cut proposals and editorial captions.
 
+### Line priorities (match a reference, Structure dimension)
+
+- `POST /line-priorities-jobs` — body `{client_project_id, clip_job_ids}` (the caller's own finished clip analyses, in clip order). Returns `202` with a job (`id, status, stage, progress, message, error_code, retryable, result, provenance`). The app asks at most once per set of clip analyses and reuses the result.
+- `GET /line-priorities-jobs/{id}` — status. When `status` is `completed`, `result` is `{"version": 1, "priorities": {"<line number>": 0.0..1.0}}` with exactly one priority for every transcript line (numbered from 1 across the clips in order); a line the AI did not rank gets 0.5. A failed job carries `error_code` and `retryable`.
+
+Own daily bucket: `max_line_priorities_per_day` (5, never below 3) per UTC day and `max_active_line_priorities` (2) at once, counted apart from `/project-ai-jobs`. Every refusal is a `429` in the standard error shape:
+
+| `error.code` | `retryable` | Extra fields | When |
+|---|---|---|---|
+| `AI_DAILY_CAP` | false | `reset_at` | The server-wide daily AI spend cap is reached; try again after 00:00 UTC. |
+| `DAILY_LIMIT` | false | `limit`, `reset_at` | The user already made `limit` requests this UTC day. |
+| `ACTIVE_LIMIT` | true | `limit` | The user already has `limit` requests in progress. |
+| `AI_BUSY` | true | `retry_after_seconds` | Queue back-pressure: (queued + running line-priority jobs) x `LINE_PRIORITIES_SECONDS_PER_JOB` (5) is over `LINE_PRIORITIES_BUSY_WAIT_SECONDS` (60), so 13 or more jobs ahead. |
+
+`reset_at` is `YYYY-MM-DDTHH:MM:SSZ`. The job's own failures are retryable for `AI_UNAVAILABLE`, `AI_TIMEOUT`, `AI_FAILED`, `AI_INVALID_OUTPUT` and `ANALYSIS_ERROR`.
+
 ### Visual suggestions
 - `POST /projects/{project_id}/visual-suggestions` — enqueue/search suggestions for selected story beat IDs.
 - `GET /projects/{project_id}/visual-suggestions` — list candidates including provider, preview URL, creator, source URL, license, attribution, score and time recommendation.

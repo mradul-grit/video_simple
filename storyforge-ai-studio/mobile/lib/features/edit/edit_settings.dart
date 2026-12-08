@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../style/style_profile.dart';
 import 'user_media.dart';
 
 /// How much silence is kept around speech.
@@ -225,6 +226,13 @@ class EditSettings {
     this.subtitleBoxColor,
     this.subtitleSpeakers = const {},
     this.subtitleSecondLanguage,
+    this.subtitleWordsPerChunk = 3,
+    this.subtitleUppercase = false,
+    this.punchInStrength = 1.12,
+    this.musicDuckDepthDb = 18,
+    this.colourAdjustStrength = 0,
+    this.transitionsOn = false,
+    this.appliedStyle,
   });
 
   factory EditSettings.fromJson(Map<String, dynamic> j) {
@@ -268,6 +276,13 @@ class EditSettings {
         (k, v) => MapEntry(k as String, v as String),
       ),
       subtitleSecondLanguage: j['subtitle_second_language'] as String?,
+      subtitleWordsPerChunk: (j['subtitle_words_per_chunk'] as num?)?.toInt() ?? d.subtitleWordsPerChunk,
+      subtitleUppercase: j['subtitle_uppercase'] as bool? ?? d.subtitleUppercase,
+      punchInStrength: (j['punch_in_strength'] as num?)?.toDouble() ?? d.punchInStrength,
+      musicDuckDepthDb: (j['music_duck_depth_db'] as num?)?.toDouble() ?? d.musicDuckDepthDb,
+      colourAdjustStrength: (j['colour_adjust_strength'] as num?)?.toDouble() ?? d.colourAdjustStrength,
+      transitionsOn: j['transitions_on'] as bool? ?? d.transitionsOn,
+      appliedStyle: j['applied_style'] is Map ? AppliedStyle.fromJson((j['applied_style'] as Map).cast()) : null,
       imagePicks: ((j['image_picks'] as Map?) ?? const {}).map(
         (k, v) => MapEntry(k as String, ImagePick.fromJson((v as Map).cast())),
       ),
@@ -342,6 +357,27 @@ class EditSettings {
   /// Language code of the translated second line (Bilingual style); null = not chosen.
   final String? subtitleSecondLanguage;
 
+  /// Words shown at once in a subtitle chunk.
+  final int subtitleWordsPerChunk;
+
+  /// Show Latin letters in capitals.
+  final bool subtitleUppercase;
+
+  /// Zoom factor of an auto punch-in (1.12 = today's look).
+  final double punchInStrength;
+
+  /// How far the music drops under speech, in dB.
+  final double musicDuckDepthDb;
+
+  /// 0 = no colour adjustment; 1 = the full adjustment of the applied style.
+  final double colourAdjustStrength;
+
+  /// Draw transitions at the planned boundaries; false = hard cuts.
+  final bool transitionsOn;
+
+  /// The matched reference style and the settings from before it, null when none.
+  final AppliedStyle? appliedStyle;
+
   /// [language] null switches back to the original speech.
   EditSettings withDub(String? language) => EditSettings.fromJson({...toJson(), 'dub_language': language});
 
@@ -388,13 +424,32 @@ class EditSettings {
     OutputQuality? outputQuality,
     bool? aiEnhance,
     Map<String, String>? subtitleSpeakers,
+    int? subtitleWordsPerChunk,
+    bool? subtitleUppercase,
+    int? subtitleTextColor,
+    int? subtitleHighlightColor,
+    int? subtitleBoxColor,
+    bool clearSubtitleColors = false,
+    double? punchInStrength,
+    double? musicDuckDepthDb,
+    double? colourAdjustStrength,
+    bool? transitionsOn,
+    AppliedStyle? appliedStyle,
+    bool clearAppliedStyle = false,
   }) => EditSettings(
+    subtitleWordsPerChunk: subtitleWordsPerChunk ?? this.subtitleWordsPerChunk,
+    subtitleUppercase: subtitleUppercase ?? this.subtitleUppercase,
+    punchInStrength: punchInStrength ?? this.punchInStrength,
+    musicDuckDepthDb: musicDuckDepthDb ?? this.musicDuckDepthDb,
+    colourAdjustStrength: colourAdjustStrength ?? this.colourAdjustStrength,
+    transitionsOn: transitionsOn ?? this.transitionsOn,
+    appliedStyle: clearAppliedStyle ? null : (appliedStyle ?? this.appliedStyle),
     enhance: enhance ?? this.enhance,
     outputQuality: outputQuality ?? this.outputQuality,
     aiEnhance: aiEnhance ?? this.aiEnhance,
-    subtitleTextColor: subtitleTextColor,
-    subtitleHighlightColor: subtitleHighlightColor,
-    subtitleBoxColor: subtitleBoxColor,
+    subtitleTextColor: clearSubtitleColors ? null : (subtitleTextColor ?? this.subtitleTextColor),
+    subtitleHighlightColor: clearSubtitleColors ? null : (subtitleHighlightColor ?? this.subtitleHighlightColor),
+    subtitleBoxColor: clearSubtitleColors ? null : (subtitleBoxColor ?? this.subtitleBoxColor),
     subtitleSpeakers: subtitleSpeakers ?? this.subtitleSpeakers,
     subtitleSecondLanguage: subtitleSecondLanguage,
     dubLanguage: dubLanguage,
@@ -474,6 +529,13 @@ class EditSettings {
     'subtitle_box_color': subtitleBoxColor,
     'subtitle_speakers': subtitleSpeakers,
     'subtitle_second_language': subtitleSecondLanguage,
+    'subtitle_words_per_chunk': subtitleWordsPerChunk,
+    'subtitle_uppercase': subtitleUppercase,
+    'punch_in_strength': punchInStrength,
+    'music_duck_depth_db': musicDuckDepthDb,
+    'colour_adjust_strength': colourAdjustStrength,
+    'transitions_on': transitionsOn,
+    'applied_style': appliedStyle?.toJson(),
   };
 
   @override

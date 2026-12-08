@@ -19,6 +19,7 @@ public class MediaEnginePlugin: NSObject, FlutterPlugin, MediaEngineHostApi {
   }
   func cancel(taskId: String) throws {}
   func detectFace(uri: String, samples: Int64) async throws -> FaceInfo { throw notImplemented() }
+  func analyzeReference(uri: String, taskId: String) async throws -> StyleMeasurement { throw notImplemented() }
   func createPreview(width: Int64, height: Int64) async throws -> Int64 { throw notImplemented() }
   func setPlan(planJson: String, keepPosition: Bool) async throws { throw notImplemented() }
   func play() throws { throw notImplemented() }

@@ -8,6 +8,7 @@ import android.os.Build
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetector
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -23,12 +24,7 @@ internal object FaceFinder {
 
     suspend fun run(context: Context, uri: Uri, samples: Int): FaceInfo = withContext(Dispatchers.IO) {
         val mmr = MediaMetadataRetriever()
-        val detector = FaceDetection.getClient(
-            FaceDetectorOptions.Builder()
-                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
-                .setMinFaceSize(0.08f)
-                .build(),
-        )
+        val detector = newDetector()
         try {
             try {
                 mmr.setDataSource(context, uri)
@@ -74,6 +70,14 @@ internal object FaceFinder {
             mmr.release()
         }
     }
+
+    /** The bundled ML Kit face detector (fast mode), shared with the reference face measurer. */
+    fun newDetector(): FaceDetector = FaceDetection.getClient(
+        FaceDetectorOptions.Builder()
+            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+            .setMinFaceSize(0.08f)
+            .build(),
+    )
 
     /** A display-oriented frame, long side [LONG_SIDE] px. */
     private fun frame(mmr: MediaMetadataRetriever, timeUs: Long): Bitmap? = try {

@@ -8,7 +8,9 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -45,6 +47,30 @@ internal object DeviceInfo {
         }
     } catch (e: Exception) {
         false
+    }
+
+    /**
+     * The phone's heat level (`PowerManager.getCurrentThermalStatus()`, 0 = none ... 3 = severe,
+     * 6 = shutdown). Below Android 10 the phone does not say, so this reports 0 (no check).
+     */
+    fun thermalStatus(context: Context): Int {
+        if (Build.VERSION.SDK_INT < 29) return 0
+        return try {
+            (context.getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus
+        } catch (e: Exception) {
+            0
+        }
+    }
+
+    /** Battery charge in percent (-1 when unknown) and whether the phone is charging. */
+    fun batteryState(context: Context): BatteryState {
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        val percent = try {
+            bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        } catch (e: Exception) {
+            -1
+        }
+        return BatteryState(percent = (if (percent in 0..100) percent else -1).toLong(), charging = bm.isCharging)
     }
 
     /** "wifi" (unmetered), "cellular" (metered) or "none". */

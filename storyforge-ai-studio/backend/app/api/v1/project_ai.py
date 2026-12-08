@@ -18,6 +18,7 @@ from app.api.ratelimit import per_user
 from app.config import settings
 from app.db.models import ClipJob, ClipJobStatus, ProjectAiJob
 from app.services.quota import enforce
+from app.services.spend import check_daily_cap
 
 router = APIRouter(prefix="/project-ai-jobs", tags=["project ai"])
 
@@ -78,6 +79,7 @@ def create_project_ai_job(
             raise HTTPException(404, "Clip analysis not found")
         if j.status != ClipJobStatus.completed or not j.result:
             raise HTTPException(409, "Every clip must finish its analysis first.")
+    check_daily_cap(db)
     enforce(
         db,
         ProjectAiJob,

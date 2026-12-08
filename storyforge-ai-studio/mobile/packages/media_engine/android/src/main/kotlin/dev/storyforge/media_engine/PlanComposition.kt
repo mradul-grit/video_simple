@@ -64,7 +64,8 @@ internal object PlanComposition {
         // The voice sequence must be declared audio-only: otherwise CompositionPlayer also builds a
         // video pipeline for it, which clashes with the single-input video graph.
         val voiceSequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).apply {
-            plan.segments.forEach { seg ->
+            // One audio item per unbroken stretch: a Framing_Change splits the picture, never the voice.
+            audioRuns(plan.segments).forEach { seg ->
                 val src = plan.sources.getValue(seg.clipId)
                 val cleaned = plan.voice[seg.clipId]?.path
                 val lengthUs = (seg.srcEndMs - seg.srcStartMs) * 1000
@@ -96,6 +97,9 @@ internal object PlanComposition {
         plan.videos.forEach { v -> videoSoundSequence(v)?.let { sequences += it } }
         val builder = Composition.Builder(sequences)
         val overlays = mutableListOf<TextureOverlay>()
+        // Transitions sit right over the edit's own picture (preview and export draw the same code).
+        // A plan without transitions gets no overlay at all, so it renders and performs as before.
+        if (plan.segments.any { it.transitionOut != null }) overlays += TransitionOverlay(context, plan)
         // Pictures first, so subtitles and captions stay readable on top of them. Like subtitles,
         // the live preview leaves them to the app, which draws them so they can be dragged and pinched.
         if (forExport && plan.images.isNotEmpty()) overlays += ImageOverlay(plan.width, plan.height, plan.images)
@@ -275,6 +279,7 @@ internal object PlanComposition {
             val oy = ((fy - c.y) / c.h).coerceIn(0.0, 1.0)
             effects += LightEffect(preset, strength.toFloat(), src.stats, ox.toFloat(), oy.toFloat())
         }
+        plan.colourAdjust?.let { effects += ColourAdjustEffect(it) }
         if (src.fps > plan.fps + 1) effects += FrameDropEffect.createDefaultFrameDropEffect(plan.fps.toFloat())
         return effects
     }

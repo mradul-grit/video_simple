@@ -37,15 +37,9 @@ class TimedChunk {
   final List<(String, double, double)> words;
 }
 
-/// Output time of clip time [t] (the next kept moment if [t] was cut).
-double? outputTimeFor(RenderPlan plan, String clipId, double t) {
-  for (final s in plan.timeline.segments) {
-    if (s.clipId != clipId) continue;
-    if (t < s.srcStart) return s.outStart;
-    if (t <= s.srcEnd) return s.outStart + (t - s.srcStart);
-  }
-  return null;
-}
+/// Output time of clip time [t] (the next kept moment if [t] was cut). Works when a moved
+/// Hook_Line makes a clip's segments play out of source order.
+double? outputTimeFor(RenderPlan plan, String clipId, double t) => plan.timeline.timeOf(clipId, t);
 
 /// Subtitle chunks as they play in the output, from the plan's subtitle overlays.
 /// [kind] is the overlay list in the plan: subtitles or captions.
@@ -307,7 +301,7 @@ List<SubtitlePart> subtitleParts(TimedChunk c, double t, SubtitleLook look) {
   final out = <SubtitlePart>[];
   for (var i = from; i < to; i++) {
     final (raw, s, e) = words[i];
-    final w = look.uppercase ? raw.toUpperCase() : raw;
+    final w = look.caps(raw);
     var kind = switch (look.highlightMode) {
       SubtitleHighlight.spoken => i == active ? PartKind.highlight : PartKind.text,
       SubtitleHighlight.karaoke => timed && t >= s ? PartKind.highlight : PartKind.text,
@@ -425,7 +419,7 @@ class SubtitleLine extends StatelessWidget {
         if (chunk.emoji != null) TextSpan(text: ' ${chunk.emoji}', style: styled(PartKind.text, decorative: false)),
         if (look.bilingual && chunk.second != null)
           TextSpan(
-            text: '\n${look.uppercase ? chunk.second!.toUpperCase() : chunk.second!}',
+            text: '\n${look.caps(chunk.second!)}',
             style:
                 layer == 'fill'
                     ? styled(PartKind.text, scale: 0.72).copyWith(color: Color(look.secondColor))
