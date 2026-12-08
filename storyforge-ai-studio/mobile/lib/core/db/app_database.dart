@@ -120,18 +120,32 @@ class Exports extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-@DriftDatabase(tables: [Projects, Clips, AnalysisResults, Suggestions, EditDocs, Exports])
+/// A matched style kept on this phone under a user-given name, reusable in any project. No
+/// foreign key to [Projects]. [profileJson] is a schema-versioned `StyleProfile`.
+@DataClassName('SavedStyleRow')
+class SavedStyles extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text().withLength(min: 1, max: 40)();
+  TextColumn get profileJson => text()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DriftDatabase(tables: [Projects, Clips, AnalysisResults, Suggestions, EditDocs, Exports, SavedStyles])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? driftDatabase(name: 'storyforge'));
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (m, from, to) async {
       if (from < 2) await m.createTable(exports);
       if (from < 3) await m.addColumn(clips, clips.isImage);
+      if (from < 4) await m.createTable(savedStyles);
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

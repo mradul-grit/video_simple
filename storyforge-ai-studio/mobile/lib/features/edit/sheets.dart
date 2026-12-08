@@ -10,11 +10,20 @@ import '../dub/dub_section.dart';
 import '../enhance/ai_enhance_sheet.dart';
 import '../enhance/enhance_models.dart';
 import '../projects/clip_importer.dart';
+import '../style/style_analyzer.dart'
+    show
+        kMaxDuckDepthDb,
+        kMaxPunchInStrength,
+        kMaxWordsPerChunk,
+        kMinDuckDepthDb,
+        kMinPunchInStrength,
+        kMinWordsPerChunk;
 import 'edit_controller.dart';
 import 'edit_settings.dart';
 import 'images_sheet.dart';
 import 'subtitle_look.dart';
 import 'subtitle_style_picker.dart';
+import 'style_switches.dart';
 import 'subtitle_translation.dart';
 import 'suggestions.dart';
 
@@ -45,7 +54,7 @@ Future<void> showCategorySheet(
                   'cuts' => _CutsSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
                   'subtitles' => _SubtitlesSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
                   'voice' => _VoiceSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
-                  'look' => _LookSheet(st: st, ctl: ctl, scroll: scroll),
+                  'look' => _LookSheet(st: st, ctl: ctl, scroll: scroll, onSeekTime: onSeekTime),
                   'music' => _MusicSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
                   'captions' when st.ofKind('caption').isNotEmpty => _CaptionsSheet(
                     st: st,
@@ -204,6 +213,7 @@ class _CutsSheet extends StatelessWidget {
             value: s.cutOfftopic,
             onChanged: s.cuts ? (v) => ctl.update((s) => s.copyWith(cutOfftopic: v)) : null,
           ),
+        HookMoveSwitch(st: st, ctl: ctl),
         const Divider(),
         for (final c in cuts)
           _ItemTile(
@@ -299,6 +309,24 @@ class _SubtitlesSheet extends StatelessWidget {
             onChanged: (v) => ctl.update((s) => s.copyWith(subtitleScale: v), coalesce: 'subtitleScale'),
           ),
         ),
+        _LabelledSlider(
+          key: const Key('subtitle-words'),
+          title: 'Words at a time',
+          valueLabel: '${s.subtitleWordsPerChunk}',
+          value: s.subtitleWordsPerChunk.clamp(kMinWordsPerChunk, kMaxWordsPerChunk).toDouble(),
+          min: kMinWordsPerChunk.toDouble(),
+          max: kMaxWordsPerChunk.toDouble(),
+          divisions: kMaxWordsPerChunk - kMinWordsPerChunk,
+          onChanged: (v) => ctl.update((s) => s.copyWith(subtitleWordsPerChunk: v.round()), coalesce: 'subtitleWords'),
+        ),
+        if (s.appliedStyle?.onDimensions.contains('subtitle_look') ?? false)
+          SwitchListTile(
+            key: const Key('subtitle-uppercase'),
+            title: const Text('Capital letters'),
+            subtitle: const Text('Shows Latin letters in capitals'),
+            value: s.subtitleUppercase,
+            onChanged: (v) => ctl.update((s) => s.copyWith(subtitleUppercase: v), coalesce: 'subtitleUppercase'),
+          ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: SfSpace.lg),
           child: SegmentedButton<double>(
@@ -452,11 +480,12 @@ class _VoiceSheet extends StatelessWidget {
 // ---------------------------------------------------------------- Look (light, zoom, framing)
 
 class _LookSheet extends ConsumerWidget {
-  const _LookSheet({required this.st, required this.ctl, required this.scroll});
+  const _LookSheet({required this.st, required this.ctl, required this.scroll, this.onSeekTime});
 
   final EditorState st;
   final EditorController ctl;
   final ScrollController scroll;
+  final void Function(double outputSeconds)? onSeekTime;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -546,6 +575,40 @@ class _LookSheet extends ConsumerWidget {
           value: s.autoZoom,
           onChanged: (v) => ctl.update((s) => s.copyWith(autoZoom: v)),
         ),
+        if (s.autoZoom)
+          _LabelledSlider(
+            key: const Key('punch-in-strength'),
+            title: 'Zoom strength',
+            valueLabel: '${s.punchInStrength.toStringAsFixed(2)}x',
+            value: s.punchInStrength.clamp(kMinPunchInStrength, kMaxPunchInStrength).toDouble(),
+            min: kMinPunchInStrength,
+            max: kMaxPunchInStrength,
+            divisions: 7,
+            onChanged:
+                (v) => ctl.update(
+                  (s) => s.copyWith(punchInStrength: double.parse(v.toStringAsFixed(2))),
+                  coalesce: 'punchInStrength',
+                ),
+          ),
+        if (s.appliedStyle?.onDimensions.contains('colour_look') ?? false)
+          _LabelledSlider(
+            key: const Key('colour-adjust-strength'),
+            title: 'Colour match strength',
+            valueLabel: '${(s.colourAdjustStrength * 100).round()}%',
+            value: s.colourAdjustStrength.clamp(0.0, 1.0).toDouble(),
+            min: 0,
+            max: 1,
+            onChanged: (v) => ctl.update((s) => s.copyWith(colourAdjustStrength: v), coalesce: 'colourAdjustStrength'),
+          ),
+        if (s.appliedStyle?.structure.transitions.isNotEmpty ?? false)
+          SwitchListTile(
+            key: const Key('transitions-on'),
+            title: const Text('Transitions between shots'),
+            subtitle: const Text('Off gives hard cuts'),
+            value: s.transitionsOn,
+            onChanged: (v) => ctl.update((s) => s.copyWith(transitionsOn: v), coalesce: 'transitionsOn'),
+          ),
+        TransitionControls(st: st, ctl: ctl, onSeekTime: onSeekTime),
         SwitchListTile(
           title: const Text('Fill the frame'),
           subtitle: const Text('Crop landscape clips to vertical around you'),
@@ -559,6 +622,19 @@ class _LookSheet extends ConsumerWidget {
 
 // ---------------------------------------------------------------- Music
 
+/// Lets the user choose a music track from the phone, copies it into the project and switches
+/// music on. Used by the music sheet and the style summary.
+Future<void> pickMusicTrack(WidgetRef ref, EditorController ctl, String projectId) async {
+  final picked = await FilePicker.pickFile(type: FileType.audio);
+  final path = picked?.path;
+  if (path == null) return;
+  final dir = Directory('${(await ref.read(projectsDirProvider)()).path}/$projectId/music')
+    ..createSync(recursive: true);
+  final name = path.split(RegExp(r'[\\/]')).last;
+  final copy = await File(path).copy('${dir.path}/$name');
+  ctl.update((s) => s.copyWith(musicTrack: copy.path, music: true));
+}
+
 class _MusicSheet extends ConsumerWidget {
   const _MusicSheet({required this.st, required this.ctl, required this.scroll, required this.projectId});
 
@@ -567,16 +643,7 @@ class _MusicSheet extends ConsumerWidget {
   final ScrollController scroll;
   final String projectId;
 
-  Future<void> _pick(WidgetRef ref) async {
-    final picked = await FilePicker.pickFile(type: FileType.audio);
-    final path = picked?.path;
-    if (path == null) return;
-    final dir = Directory('${(await ref.read(projectsDirProvider)()).path}/$projectId/music')
-      ..createSync(recursive: true);
-    final name = path.split(RegExp(r'[\\/]')).last;
-    final copy = await File(path).copy('${dir.path}/$name');
-    ctl.update((s) => s.copyWith(musicTrack: copy.path, music: true));
-  }
+  Future<void> _pick(WidgetRef ref) => pickMusicTrack(ref, ctl, projectId);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -616,6 +683,18 @@ class _MusicSheet extends ConsumerWidget {
             value: s.musicVolume.clamp(0.0, 1.0).toDouble(),
             max: 1,
             onChanged: (v) => ctl.update((s) => s.copyWith(musicVolume: v), coalesce: 'musicVolume'),
+          ),
+        if (name != null)
+          _LabelledSlider(
+            key: const Key('music-duck-depth'),
+            title: 'Dip under speech',
+            valueLabel: '${s.musicDuckDepthDb.round()} dB',
+            value: s.musicDuckDepthDb.clamp(kMinDuckDepthDb, kMaxDuckDepthDb).toDouble(),
+            min: kMinDuckDepthDb,
+            max: kMaxDuckDepthDb,
+            divisions: (kMaxDuckDepthDb - kMinDuckDepthDb).round(),
+            onChanged:
+                (v) => ctl.update((s) => s.copyWith(musicDuckDepthDb: v.roundToDouble()), coalesce: 'musicDuckDepth'),
           ),
       ],
     );
@@ -659,6 +738,43 @@ class _VolumeTile extends StatelessWidget {
           ),
           Slider(value: value.clamp(0.0, max).toDouble(), max: max, onChanged: onChanged),
           Text(subtitle, style: t.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
+/// A titled slider with its value shown on the right, for the settings a reference style changes.
+class _LabelledSlider extends StatelessWidget {
+  const _LabelledSlider({
+    super.key,
+    required this.title,
+    required this.valueLabel,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.onChanged,
+    this.divisions,
+  });
+
+  final String title;
+  final String valueLabel;
+  final double value;
+  final double min;
+  final double max;
+  final int? divisions;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(SfSpace.lg, SfSpace.sm, SfSpace.lg, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [Expanded(child: Text(title, style: t.bodyLarge)), Text(valueLabel, style: t.bodyLarge)]),
+          Slider(value: value, min: min, max: max, divisions: divisions, onChanged: onChanged),
         ],
       ),
     );

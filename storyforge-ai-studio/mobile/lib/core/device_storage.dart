@@ -70,6 +70,7 @@ class DeviceStorage {
       await db.delete(db.editDocs).go();
       await db.delete(db.exports).go();
       await db.delete(db.projects).go();
+      await db.delete(db.savedStyles).go();
     });
     final base = (await supportDir()).path;
     await deleteTree(Directory('$base/projects'));

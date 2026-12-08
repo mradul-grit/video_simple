@@ -207,6 +207,13 @@ FROM projects p ORDER BY p.updated_at DESC''',
     await _touch(projectId);
   }
 
+  /// The project's output preset (format). A style may change it and removing the style restores it.
+  Future<void> setOutputPreset(String projectId, String preset) async {
+    await (db.update(db.projects)
+      ..where((p) => p.id.equals(projectId))).write(ProjectsCompanion(outputPreset: Value(preset)));
+    await _touch(projectId);
+  }
+
   /// Removes the project, its clips, results and suggestions (cascade) and its editor snapshot.
   Future<void> delete(String projectId) => db.transaction(() async {
     await (db.delete(db.editDocs)
