@@ -1170,6 +1170,64 @@ class StructurePlan {
 /// and saving. [preStyleSettings] is the `EditSettings.toJson()` snapshot from just before
 /// the style was applied.
 ///
+/// What the user chose for the transitions by hand: the share of each kind, a kind per transition
+/// and one duration. A re-apply and a dimension switch plan the transitions again and then apply
+/// these, so they are kept rather than reset to the reference's values. Empty = nothing chosen.
+@immutable
+class UserTransitions {
+  const UserTransitions({this.mix, this.kinds = const {}, this.durationS});
+
+  factory UserTransitions.fromJson(Map<String, dynamic> j) {
+    final rawMix = j['mix'] as Map?;
+    final rawKinds = j['kinds'] as Map?;
+    return UserTransitions(
+      mix:
+          rawMix == null
+              ? null
+              : {
+                for (final k in TransitionKind.values)
+                  if (rawMix[k.key] is num) k: (rawMix[k.key] as num).toDouble(),
+              },
+      kinds: {
+        for (final e in (rawKinds ?? const {}).entries)
+          if (TransitionKind.fromKey(e.value) case final k?) e.key as String: k,
+      },
+      durationS: (j['duration_s'] as num?)?.toDouble(),
+    );
+  }
+
+  static const empty = UserTransitions();
+
+  /// Share of each kind over the eligible boundaries (0 to 1, summing to at most 1; the rest is
+  /// hard cuts). Null when the user did not set a mix.
+  final Map<TransitionKind, double>? mix;
+
+  /// The kind the user picked for a transition, by transition id.
+  final Map<String, TransitionKind> kinds;
+
+  /// The one duration the user set for every transition, in seconds.
+  final double? durationS;
+
+  bool get isEmpty => mix == null && kinds.isEmpty && durationS == null;
+
+  UserTransitions copyWith({
+    Map<TransitionKind, double>? mix,
+    Map<String, TransitionKind>? kinds,
+    double? durationS,
+    bool clearKinds = false,
+  }) => UserTransitions(
+    mix: mix ?? this.mix,
+    kinds: clearKinds ? const {} : (kinds ?? this.kinds),
+    durationS: durationS ?? this.durationS,
+  );
+
+  Map<String, dynamic> toJson() => {
+    if (mix != null) 'mix': {for (final k in TransitionKind.values) k.key: mix![k] ?? 0.0},
+    if (kinds.isNotEmpty) 'kinds': {for (final e in kinds.entries) e.key: e.value.key},
+    if (durationS != null) 'duration_s': durationS,
+  };
+}
+
 /// Beyond the settings fields, the style stores here what has no `EditSettings` field of its own:
 /// the structure plan (trims, Framing_Changes, transitions and the Hook_Line move; the derived
 /// `cut.trim` and `zoom.step` items are rebuilt from it, so dropping the style drops them), the
@@ -1191,6 +1249,7 @@ class AppliedStyle {
     this.hookDurationS,
     this.pictureOnScreenS,
     this.profileJson,
+    this.userTransitions = UserTransitions.empty,
   });
 
   factory AppliedStyle.fromJson(Map<String, dynamic> j) => AppliedStyle(
@@ -1207,6 +1266,10 @@ class AppliedStyle {
     hookDurationS: (j['hook_duration_s'] as num?)?.toDouble(),
     pictureOnScreenS: (j['picture_on_screen_s'] as num?)?.toDouble(),
     profileJson: j['profile_json'] as String?,
+    userTransitions:
+        j['user_transitions'] is Map
+            ? UserTransitions.fromJson((j['user_transitions'] as Map).cast<String, dynamic>())
+            : UserTransitions.empty,
   );
 
   final String profileName;
@@ -1245,6 +1308,9 @@ class AppliedStyle {
   /// on a record made before it was stored.
   final String? profileJson;
 
+  /// The transition mix, kinds and duration the user chose by hand (see [UserTransitions]).
+  final UserTransitions userTransitions;
+
   AppliedStyle copyWith({
     String? profileName,
     Set<String>? onDimensions,
@@ -1259,6 +1325,7 @@ class AppliedStyle {
     double? hookDurationS,
     double? pictureOnScreenS,
     String? profileJson,
+    UserTransitions? userTransitions,
     bool clearHookDuration = false,
     bool clearPictureOnScreen = false,
   }) => AppliedStyle(
@@ -1275,6 +1342,7 @@ class AppliedStyle {
     hookDurationS: clearHookDuration ? null : (hookDurationS ?? this.hookDurationS),
     pictureOnScreenS: clearPictureOnScreen ? null : (pictureOnScreenS ?? this.pictureOnScreenS),
     profileJson: profileJson ?? this.profileJson,
+    userTransitions: userTransitions ?? this.userTransitions,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1291,6 +1359,7 @@ class AppliedStyle {
     if (hookDurationS != null) 'hook_duration_s': hookDurationS,
     if (pictureOnScreenS != null) 'picture_on_screen_s': pictureOnScreenS,
     if (profileJson != null) 'profile_json': profileJson,
+    if (!userTransitions.isEmpty) 'user_transitions': userTransitions.toJson(),
   };
 
   @override

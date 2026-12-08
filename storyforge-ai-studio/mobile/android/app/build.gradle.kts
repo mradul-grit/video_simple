@@ -47,6 +47,13 @@ android {
             }
         }
     }
+    // Profile builds are debug-signed by default. When the upload key is present they use it, so a
+    // profile build installs over a release build as an update (scripts\run-style-accuracy.ps1)
+    // instead of Flutter uninstalling the app (and its data) on a signature mismatch. The Flutter
+    // plugin adds the "profile" type, so it is matched by name rather than looked up.
+    buildTypes.matching { it.name == "profile" }.configureEach {
+        if (keystoreProps.isNotEmpty()) signingConfig = signingConfigs.getByName("release")
+    }
     sourceSets {
         getByName("test") {
             java.srcDirs("src/test/kotlin")

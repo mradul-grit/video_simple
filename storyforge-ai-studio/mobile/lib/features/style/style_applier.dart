@@ -891,6 +891,7 @@ class StyleInputs {
     this.prioritiesMissingReason,
     this.hook,
     this.boundaries = const [],
+    this.userTransitions = UserTransitions.empty,
   });
 
   /// Every suggestion item of the project (captions, pictures, cuts), without the `cut.trim` and
@@ -916,6 +917,10 @@ class StyleInputs {
   final Map<int, double>? priorities;
   final String? prioritiesMissingReason;
   final Map<String, dynamic>? hook;
+
+  /// The transition mix, kinds and duration the user chose, to apply over the reference's. Empty on
+  /// a first apply; a re-apply and a dimension switch pass the previous record's.
+  final UserTransitions userTransitions;
 
   /// Shot_Boundaries for Transitions when there is no [buildPlan] to read them from.
   final List<ShotBoundary> boundaries;
@@ -1299,7 +1304,7 @@ StyleApplication _derive(
         build == null
             ? inputs.boundaries
             : shotBoundaries(build(next, [...items, ...structureOut], lead).timeline.segments);
-    final r = applyTransitions(profile, next, boundaries, structure: plan);
+    final r = applyTransitions(profile, next, boundaries, structure: plan, user: inputs.userTransitions);
     next = r.settings;
     plan = r.structure;
     record('transitions', r);
@@ -1314,6 +1319,7 @@ StyleApplication _derive(
     appliedPreset: preset,
     hookDurationS: hookDurationS,
     pictureOnScreenS: pictureOnScreenS,
+    userTransitions: inputs.userTransitions,
   );
   return StyleApplication(
     settings: next.copyWith(appliedStyle: record0),

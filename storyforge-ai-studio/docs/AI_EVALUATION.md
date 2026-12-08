@@ -15,5 +15,11 @@
 - Visual relevance acceptance/rejection, licensing metadata completeness and timestamp placement error.
 - Render artifact rate, A/V sync offset and export success.
 
+## Style accuracy fixtures
+Synthetic_References with known style values (Requirement 23) are built by
+`scripts/make-style-fixtures.ps1` into `D:\storyforge\style_fixtures`, with a `known.json` per
+video. See `scripts/README_style_fixtures.md` for the fixture list and its limits (drawn face,
+tone "speech", flat-colour subtitles).
+
 ## Release gate
 Do not market a language or automatic feature as reliable until it passes an agreed human evaluation threshold. Publish limitations and provide easy correction controls.
