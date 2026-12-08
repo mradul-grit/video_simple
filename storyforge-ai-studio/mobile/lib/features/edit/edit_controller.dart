@@ -754,6 +754,55 @@ class EditorController extends Notifier<EditorState> {
     return app;
   }
 
+  // ---- Per-item switches of the applied style (Requirements 12.16, 13.11) ----
+
+  /// Switches the planned transition [id] on or off as one undo step; off makes its boundary a hard
+  /// cut. Does nothing when there is no such transition or it already is so.
+  void setTransitionOn(String id, bool on) => _updateStructure(
+    (p) =>
+        p.transitions.any((t) => t.id == id && t.on != on)
+            ? p.copyWith(transitions: [for (final t in p.transitions) t.id == id ? t.copyWith(on: on) : t])
+            : p,
+  );
+
+  /// Sets the kind of the planned transition [id], as one undo step.
+  void setTransitionKind(String id, TransitionKind kind) => _updateStructure(
+    (p) =>
+        p.transitions.any((t) => t.id == id && t.kind != kind)
+            ? p.copyWith(transitions: [for (final t in p.transitions) t.id == id ? t.copyWith(kind: kind) : t])
+            : p,
+    coalesce: 'transitionKind:$id',
+  );
+
+  /// Sets the duration of every planned transition to [seconds], limited to 0.1 to 0.6 s. A
+  /// transition between two short shots is shortened to the shorter shot when the plan is built.
+  /// Dragging the control is one undo step.
+  void setTransitionDuration(double seconds) {
+    final d = double.parse(seconds.clamp(kMinTransitionS, kMaxTransitionS).toStringAsFixed(2));
+    _updateStructure(
+      (p) =>
+          p.transitions.any((t) => t.durationS != d)
+              ? p.copyWith(transitions: [for (final t in p.transitions) t.copyWith(durationS: d)])
+              : p,
+      coalesce: 'transitionDuration',
+    );
+  }
+
+  /// Switches the Hook_Line move (the strongest line first) on or off as one undo step. Does
+  /// nothing when the style has found no hook line. A re-apply and a dimension switch keep an off
+  /// choice for the same line (see carryStructureSwitches).
+  void setHookMoveOn(bool on) =>
+      _updateStructure((p) => p.hookLineId != null && p.hookMoveOn != on ? p.copyWith(hookMoveOn: on) : p);
+
+  void _updateStructure(StructurePlan Function(StructurePlan p) change, {String? coalesce}) {
+    final s = _history.current;
+    final a = s.appliedStyle;
+    if (a == null) return;
+    final next = change(a.structure);
+    if (next == a.structure) return;
+    update((s) => s.copyWith(appliedStyle: a.copyWith(structure: next)), coalesce: coalesce);
+  }
+
   static bool _sameSettings(EditSettings a, EditSettings b) => jsonEncode(a.toJson()) == jsonEncode(b.toJson());
 
   void _commitStyle(applier.StyleApplication app) {
@@ -785,7 +834,10 @@ class EditorController extends Notifier<EditorState> {
     final s = _history.current;
     final a = s.appliedStyle;
     if (profile == null || a == null || _clips.isEmpty || !state.loaded) return false;
-    final app = applier.applyStyle(profile, s, onDimensions: a.onDimensions, preset: _preset, inputs: _styleInputs(s));
+    final app = applier.withCarriedSwitches(
+      applier.applyStyle(profile, s, onDimensions: a.onDimensions, preset: _preset, inputs: _styleInputs(s)),
+      a.structure,
+    );
     _application = app;
     if (_sameSettings(app.settings, s) && app.preset == _preset) return false;
     _storePreset(app.preset);

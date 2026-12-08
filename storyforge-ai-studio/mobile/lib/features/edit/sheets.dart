@@ -23,6 +23,7 @@ import 'edit_settings.dart';
 import 'images_sheet.dart';
 import 'subtitle_look.dart';
 import 'subtitle_style_picker.dart';
+import 'style_switches.dart';
 import 'subtitle_translation.dart';
 import 'suggestions.dart';
 
@@ -53,7 +54,7 @@ Future<void> showCategorySheet(
                   'cuts' => _CutsSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
                   'subtitles' => _SubtitlesSheet(st: st, ctl: ctl, scroll: scroll, onSeek: onSeek),
                   'voice' => _VoiceSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
-                  'look' => _LookSheet(st: st, ctl: ctl, scroll: scroll),
+                  'look' => _LookSheet(st: st, ctl: ctl, scroll: scroll, onSeekTime: onSeekTime),
                   'music' => _MusicSheet(st: st, ctl: ctl, scroll: scroll, projectId: projectId),
                   'captions' when st.ofKind('caption').isNotEmpty => _CaptionsSheet(
                     st: st,
@@ -212,6 +213,7 @@ class _CutsSheet extends StatelessWidget {
             value: s.cutOfftopic,
             onChanged: s.cuts ? (v) => ctl.update((s) => s.copyWith(cutOfftopic: v)) : null,
           ),
+        HookMoveSwitch(st: st, ctl: ctl),
         const Divider(),
         for (final c in cuts)
           _ItemTile(
@@ -478,11 +480,12 @@ class _VoiceSheet extends StatelessWidget {
 // ---------------------------------------------------------------- Look (light, zoom, framing)
 
 class _LookSheet extends ConsumerWidget {
-  const _LookSheet({required this.st, required this.ctl, required this.scroll});
+  const _LookSheet({required this.st, required this.ctl, required this.scroll, this.onSeekTime});
 
   final EditorState st;
   final EditorController ctl;
   final ScrollController scroll;
+  final void Function(double outputSeconds)? onSeekTime;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -605,6 +608,7 @@ class _LookSheet extends ConsumerWidget {
             value: s.transitionsOn,
             onChanged: (v) => ctl.update((s) => s.copyWith(transitionsOn: v), coalesce: 'transitionsOn'),
           ),
+        TransitionControls(st: st, ctl: ctl, onSeekTime: onSeekTime),
         SwitchListTile(
           title: const Text('Fill the frame'),
           subtitle: const Text('Crop landscape clips to vertical around you'),

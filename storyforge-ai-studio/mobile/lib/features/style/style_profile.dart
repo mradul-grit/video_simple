@@ -1079,8 +1079,13 @@ class PlanTransition {
   final double durationS;
   final bool on;
 
-  PlanTransition copyWith({bool? on}) =>
-      PlanTransition(id: id, boundaryId: boundaryId, kind: kind, durationS: durationS, on: on ?? this.on);
+  PlanTransition copyWith({bool? on, TransitionKind? kind, double? durationS}) => PlanTransition(
+    id: id,
+    boundaryId: boundaryId,
+    kind: kind ?? this.kind,
+    durationS: durationS ?? this.durationS,
+    on: on ?? this.on,
+  );
 
   Map<String, dynamic> toJson() => {
     'id': id,

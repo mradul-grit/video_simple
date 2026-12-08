@@ -1123,25 +1123,7 @@ StyleApplication setStyleDimension(
   final merged = a.appliedSettings.isEmpty ? freshJson : _merge3(a.appliedSettings, _settingsJson(current), freshJson);
   merged['applied_style'] = null;
 
-  // A transition, trim or framing change the user switched off stays off.
-  final was = a.structure;
-  bool offBefore(Iterable<({String id, bool on})> items, String id) => items.any((i) => i.id == id && !i.on);
-  final plan = fa.structure;
-  final carried = plan.copyWith(
-    trims: [
-      for (final t in plan.trims)
-        offBefore([for (final o in was.trims) (id: o.id, on: o.on)], t.id) ? t.copyWith(on: false) : t,
-    ],
-    framingChanges: [
-      for (final f in plan.framingChanges)
-        offBefore([for (final o in was.framingChanges) (id: o.id, on: o.on)], f.id) ? f.copyWith(on: false) : f,
-    ],
-    transitions: [
-      for (final t in plan.transitions)
-        offBefore([for (final o in was.transitions) (id: o.id, on: o.on)], t.id) ? t.copyWith(on: false) : t,
-    ],
-  );
-
+  final carried = carryStructureSwitches(a.structure, fa.structure);
   final appliedPreset = a.appliedPreset;
   final outPreset = appliedPreset != null && preset != appliedPreset ? preset : fresh.preset;
   final settings = EditSettings.fromJson(merged).copyWith(appliedStyle: fa.copyWith(structure: carried));
@@ -1151,7 +1133,51 @@ StyleApplication setStyleDimension(
     statuses: fresh.statuses,
     notes: fresh.notes,
     structureItems: structureItems(carried),
-    leadSpans: fresh.leadSpans,
+    leadSpans: carried.hookMoveOn == fa.structure.hookMoveOn ? fresh.leadSpans : const [],
+  );
+}
+
+/// [app], a new derivation of the applied style, with the per-item switches of [was] (the structure
+/// plan it replaces) carried over: see [carryStructureSwitches].
+StyleApplication withCarriedSwitches(StyleApplication app, StructurePlan was) {
+  final a = app.settings.appliedStyle;
+  if (a == null) return app;
+  final carried = carryStructureSwitches(was, a.structure);
+  if (carried == a.structure) return app;
+  return StyleApplication(
+    settings: app.settings.copyWith(appliedStyle: a.copyWith(structure: carried)),
+    preset: app.preset,
+    statuses: app.statuses,
+    notes: app.notes,
+    structureItems: structureItems(carried),
+    leadSpans: carried.hookMoveOn == a.structure.hookMoveOn ? app.leadSpans : const [],
+  );
+}
+
+/// [fresh], a new derivation of the style, with the per-item switches the user set in [was] (the
+/// structure plan before) carried over, matched by id: a transition, trim or framing change that
+/// was switched off stays off. The Hook_Line move stays off when the user switched it off for the
+/// same line (the planner always sets the move on together with the line, so a plan that names a
+/// line with the move off is the user's choice). It cannot be carried over a Structure switch-off:
+/// the dimension off leaves no line in the plan, so switching Structure on again moves the hook.
+StructurePlan carryStructureSwitches(StructurePlan was, StructurePlan fresh) {
+  bool offBefore(Iterable<({String id, bool on})> items, String id) => items.any((i) => i.id == id && !i.on);
+  final keepHookOff =
+      fresh.hookMoveOn && was.hookLineId != null && !was.hookMoveOn && was.hookLineId == fresh.hookLineId;
+  return fresh.copyWith(
+    hookMoveOn: keepHookOff ? false : fresh.hookMoveOn,
+    trims: [
+      for (final t in fresh.trims)
+        offBefore([for (final o in was.trims) (id: o.id, on: o.on)], t.id) ? t.copyWith(on: false) : t,
+    ],
+    framingChanges: [
+      for (final f in fresh.framingChanges)
+        offBefore([for (final o in was.framingChanges) (id: o.id, on: o.on)], f.id) ? f.copyWith(on: false) : f,
+    ],
+    transitions: [
+      for (final t in fresh.transitions)
+        offBefore([for (final o in was.transitions) (id: o.id, on: o.on)], t.id) ? t.copyWith(on: false) : t,
+    ],
   );
 }
 
