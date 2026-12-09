@@ -61,7 +61,12 @@ Still failing (20 fields, 9 fixtures):
   mrBeast FEE700 against white. The highlight colour is read as the base text colour.
 - Box colour: `minimalClean` measured 181C21 against the drawn 66000000 (a semi-transparent black
   box blended with the picture; the report notes say such rows are expected to fail on RGB).
-Not changed in this run: no analyzer fixes were made. These numbers are a measurement only.
+Latest status (testing stopped by the owner to try the feature in the APK): the last full run was
+474 of 481 judged fields passing. Later analyzer fixes, checked on subsets of fixtures only, fixed
+5 of the remaining 7 failures. The `mrBeast` depth is still open (the depth fixture is now marked
+hidden under the outline, as in the app, so it is not judged). **A final full run has not been done**,
+so Requirement 23 is not confirmed. The numbers below are from the earlier second run.
+Not changed in that run: no analyzer fixes were made. These numbers are a measurement only.
 - Zoom, framing and pictures are n/a: ML Kit does not find the drawn stand-in face. **Still n/a;
   the owner must provide a face clip.** No royalty-free or synthetic photorealistic face video
   exists on this PC (searched `D:\storyforge` and the repo, 2026-12-09). The phone recordings under
