@@ -125,14 +125,16 @@ internal class TextRegionDetector(
             if (counts.letters + counts.emoji == 0) continue
             val words = ArrayList<WordObs>()
             // Inside a box the word rectangles reach the box edges; measure the glyphs only.
-            val inner = GlyphPixels.measure(raster.value, PxRect(bb.left, bb.top, bb.right, bb.bottom)).glyphRect
+            val blockLook = GlyphPixels.measure(raster.value, PxRect(bb.left, bb.top, bb.right, bb.bottom))
+            val inner = blockLook.glyphRect
+            val wordBg = GlyphPixels.wordBackground(blockLook)
             for (line in block.lines) {
                 for (el in line.elements) {
                     val eb = el.boundingBox ?: continue
                     val box = norm(eb.left, eb.top, eb.right, eb.bottom, w, h)
                     val wr = PxRect(eb.left, eb.top, eb.right, eb.bottom)
                     val clipped = if (inner == null) wr else PxRect(max(wr.l, inner.l), max(wr.t, inner.t), min(wr.r, inner.r), min(wr.b, inner.b))
-                    val colour = if (clipped.w < 2 || clipped.h < 2) 0 else GlyphPixels.fillColour(raster.value, clipped) ?: 0
+                    val colour = if (clipped.w < 2 || clipped.h < 2) 0 else GlyphPixels.fillColour(raster.value, clipped, wordBg) ?: 0
                     words += WordObs(box, el.text.length, colour)
                 }
             }
@@ -193,7 +195,7 @@ internal class TextRegionDetector(
             val inks = o.words.map { wd ->
                 val wr = rect(wd.box, bmp.width, bmp.height)
                 val clipped = if (inner == null) wr else PxRect(max(wr.l, inner.l), max(wr.t, inner.t), min(wr.r, inner.r), min(wr.b, inner.b))
-                if (clipped.w < 2 || clipped.h < 2) WordInk(null, 0) else GlyphPixels.wordInk(raster, clipped)
+                if (clipped.w < 2 || clipped.h < 2) WordInk(null, 0) else GlyphPixels.wordInk(raster, clipped, GlyphPixels.wordBackground(look))
             }
             val wordColours = inks.map { it.color ?: 0 }
             looks += RefineLook(look, TextAnalysis.highlightFrom(wordColours, look.textColor), wordColours, inks.map { it.heightPx }, bmp.height)

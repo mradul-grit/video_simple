@@ -65,18 +65,25 @@ internal object GlyphPixels {
     /** Fewer glyph pixels than this and no colour is reported. */
     const val MIN_FG = 12
 
+    /** A word fill this close to the box colour is the box, read as fill because the ring left the box. */
+    const val BOX_AS_FILL = 60
+
     /** A luma step this big between two rows (or columns) counts towards a box edge. */
     const val EDGE_STEP = 8
 
     /** Share of the strip that must step the same way for the line to be a box edge. */
     const val EDGE_CONSISTENCY = 0.8
 
-    /** Colour of the glyph fill under [text], or null when it cannot be told. Used per word. */
-    fun fillColour(r: Raster, text: PxRect): Int? = analyse(r, text).textColor
+    /**
+     * Colour of the glyph fill under [text], or null when it cannot be told. Used per word.
+     * [background], when known (the colour of an opaque box behind the line), replaces the ring
+     * around the word: a word near the box edge has a ring half outside the box.
+     */
+    fun fillColour(r: Raster, text: PxRect, background: Int? = null): Int? = wordAnalysis(r, text, background).textColor
 
-    /** Fill colour and fill height of one word. */
-    fun wordInk(r: Raster, text: PxRect): WordInk {
-        val a = analyse(r, text)
+    /** Fill colour and fill height of one word; [background] as in [fillColour]. */
+    fun wordInk(r: Raster, text: PxRect, background: Int? = null): WordInk {
+        val a = wordAnalysis(r, text, background)
         return WordInk(a.textColor, a.fillHeightPx)
     }
 
@@ -308,7 +315,20 @@ internal object GlyphPixels {
         val fillHeightPx: Int = 0,
     )
 
-    private fun analyse(r: Raster, text: PxRect): Analysis {
+    /** The word read against its own ring; when that reads the box itself as the fill, again against [background]. */
+    private fun wordAnalysis(r: Raster, text: PxRect, background: Int?): Analysis {
+        val a = analyse(r, text)
+        if (background == null || a.textColor == null || l1(a.textColor, background) > BOX_AS_FILL) return a
+        return analyse(r, text, background)
+    }
+
+    /** The box colour to use as word background: only an opaque, one-colour box. */
+    fun wordBackground(look: GlyphLook): Int? {
+        val c = look.boxColor ?: return null
+        return if (look.boxKind != "none" && (c ushr 24) == 0xFF) c else null
+    }
+
+    private fun analyse(r: Raster, text: PxRect, background: Int? = null): Analysis {
         val none = Analysis(null, null, null, false, 0.0)
         val rect = text.clipTo(r)
         if (rect.w < 2 || rect.h < 2) return none
@@ -332,7 +352,7 @@ internal object GlyphPixels {
                 if (((x + y) and 1) == 0) ring += r.at(x, y)
             }
         }
-        val bg = medianColour(ring) ?: r.at(rect.l, rect.t)
+        val bg = background ?: medianColour(ring) ?: r.at(rect.l, rect.t)
 
         val fg = BooleanArray(rw * rh)
         var fgCount = 0

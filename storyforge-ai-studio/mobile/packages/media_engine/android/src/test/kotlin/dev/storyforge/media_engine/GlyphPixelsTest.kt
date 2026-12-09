@@ -230,4 +230,19 @@ class GlyphPixelsTest {
         val look = GlyphPixels.measure(c.raster(), PxRect(40, 50, 40 + 11 * 40 + 24, 120))
         assertNotNull(look.depthColor)
     }
+
+    @Test
+    fun aWordNearTheBoxEdgeIsReadAgainstTheBoxColour() {
+        // White box from y 90 to 180 on a dark frame; an orange word ends 12 px from the right edge.
+        // The word rectangle is 4 px loose, so its background ring falls half outside the box.
+        val dark = 0xFF2B2F36.toInt()
+        val orange = 0xFFE8590C.toInt()
+        val c = Canvas(400, 260, dark)
+        c.rect(40, 90, 360, 180, white)
+        for (x in (0 until 8).map { 220 + it * 16 }) c.rect(x, 105, x + 10, 166, orange)
+        val word = PxRect(216, 101, 352, 171)
+        assertEquals(orange, GlyphPixels.fillColour(c.raster(), word, white))
+        // Without a box colour the same word keeps the ring-based reading.
+        assertEquals(GlyphPixels.fillColour(c.raster(), word), GlyphPixels.fillColour(c.raster(), word, null))
+    }
 }
