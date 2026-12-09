@@ -54,6 +54,11 @@ internal object AudioStyleMeter {
     private const val MUSIC_FLOOR_DB = -50f
     /** Speech windows are those within this many dB of the loud end (90th percentile). */
     private const val SPEECH_BELOW_LOUD_DB = 12f
+    /**
+     * Percentile of all windows taken as the quiet end. Low, because tightly cut speech has
+     * pauses in well under a tenth of the windows (0.2 s pauses after 1.6 s of talk are 7%).
+     */
+    private const val QUIET_PERCENTILE = 0.03
     private const val MIN_SPEECH_RUN = 3
     private const val MIN_SPEECH_WINDOWS = 20
     /** Loud-to-quiet spread below which the sound counts as steady (no speech rhythm). */
@@ -90,8 +95,11 @@ internal object AudioStyleMeter {
 
         val sorted = active.sorted()
         val loud = percentile(sorted, 0.9)
-        val quiet = percentile(total.sorted(), 0.1)
-        val threshold = loud - SPEECH_BELOW_LOUD_DB
+        val quiet = percentile(total.sorted(), QUIET_PERCENTILE)
+        // Normally speech is anything within 12 dB of the loud end. Over a loud music bed (gaps
+        // less than 24 dB below the speech) that would count the bed as speech too, so the line
+        // then sits halfway between the two levels.
+        val threshold = max(loud - SPEECH_BELOW_LOUD_DB, (loud + quiet) / 2)
         val isSpeech = speechMask(total, threshold)
         val speechCount = isSpeech.count { it }
         val runs = runsOf(isSpeech, true)

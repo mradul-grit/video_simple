@@ -62,8 +62,38 @@ Main failures:
 - Transitions: hard cuts are never misread (0 of 5), but single-kind fixtures read most boundaries
   as hard cuts or another kind (rates 0.25 against 1.0); zoom is never detected; dissolve
   durations come out near 0.2 s against 0.5 s. `transition_mix`: 3 of 6 boundaries correct (needs 90%).
+  **Fixed in the analyzer and the fixtures, not re-run on the phone.** Causes and fixes:
+  - Analyzer: the dense re-sample around a boundary reached only 0.15 s past the two 0.2 s
+    samples that bracket it, so a 0.5 s transition stuck out of the window and its end frames
+    were mid-transition. `TransitionDetector.DENSE_MARGIN_S` is now 0.35 s (23 frames a window,
+    budget 600 frames). A dissolve's length now comes from the slope of the blend amount over
+    time (the in-between test missed its first and last stretch). A flash that jumps straight to
+    white is tested before the one-jump cut test. The zoom fit samples bilinearly at 1.05-1.95x
+    and accepts a fit up to 30 grey levels when it is 40% better than either plain picture; the
+    slide fit also accepts a fit 65% better than either plain picture (edges can sit mid-cell).
+  - Fixtures: shots were flat colours, which look identical when scaled or moved, so zoom and
+    slide could not be seen at all. Transition shots now carry nested boxes (`textured_shot`).
+    xfade's `zoomin` mixes in white and blur, so the zoom fixture is now a zoom-through (old
+    picture grows to 1.5x, new one settles from 1.5x) with xfade `custom`. With texture,
+    `pixelize` reads as a dissolve at 32 px, so the "other" kind is now `circleopen` (iris).
+  - Checked on the PC with the ffmpeg-built `transition_mix` frames (32 px grey, 25 fps) run
+    through `TransitionDetector.classify` at three window offsets: 6 of 6 kinds right, durations
+    0.48-0.52 s (flash 0.20 s); hard cuts still read as cuts; `circleopen` reads as other.
 - Music ducked/steady class: no value measured. Pace on `pacing_tight`: no value measured.
-- Camera move was not listed as Not matched on `not_matched_camera_move`.
+  **Fixed in the analyzer, not re-run on the phone.** Both came from `AudioStyleMeter` finding no
+  speech. The music fixtures put the bed only about 8 dB under the tone, and the speech line
+  (12 dB under the loud end) counted the bed as speech, leaving one long speech run. On
+  `pacing_tight` the 0.2 s pauses are 7% of the windows, so the quiet end (10th percentile) sat
+  at the edge of the pause level. The quiet end is now the 3rd percentile, and the speech line
+  is halfway between loud and quiet when they are less than 24 dB apart. Decoded fixture audio
+  on the PC now reads: `pacing_tight` pause 0.20 s; `music_steady` steady; `music_ducked`
+  ducked (4.4 dB); `pacing_natural` unchanged at 0.35 s.
+- Camera move was not listed as Not matched on `not_matched_camera_move`. **Fixture bug, fixed,
+  not re-run on the phone.** The fixture panned a flat colour, so nothing moved in the picture.
+  It now pans a textured picture twice the frame width by one frame width in 5 s (about 1.3
+  thumbnail cells per 0.2 s sample); `ShotDetector.hasCameraMove` finds it on the PC-decoded
+  frames. Known limit: pans slower than about one thumbnail cell (1/32 of the width) per 0.2 s
+  are not detected.
 - Zoom, framing and pictures are n/a: ML Kit does not find the drawn stand-in face. These need
   fixtures built with `-FaceSource` and a real face clip.
 - Colour look and music level are recorded only (known.json holds ffmpeg settings and an

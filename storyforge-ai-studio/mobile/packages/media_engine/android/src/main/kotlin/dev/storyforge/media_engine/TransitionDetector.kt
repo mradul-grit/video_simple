@@ -4,7 +4,6 @@ import android.media.MediaMetadataRetriever
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** What one Shot_Boundary turned out to be. [durationS] is null for a hard cut. */
@@ -38,13 +37,18 @@ internal object TransitionDetector {
     /** Spacing of the dense re-sample (25 frames a second). */
     const val DENSE_STEP_S = 0.04
 
-    /** Extra look before and after the coarse samples that bracket a boundary. */
-    const val DENSE_MARGIN_S = 0.15
+    /**
+     * Extra look before and after the coarse samples that bracket a boundary. A 0.5 s transition
+     * whose middle falls between two samples 0.2 s apart sticks out up to 0.15 s past each of
+     * them, so the margin has to be wider than that for the window's ends to be the clean before
+     * and after pictures (with 0.15 s the ends were mid-transition and durations read ~0.2 s).
+     */
+    const val DENSE_MARGIN_S = 0.35
 
     const val MAX_WINDOW_FRAMES = 24
 
     /** Upper bound on extra frames decoded for the whole video. */
-    const val DENSE_BUDGET = 400
+    const val DENSE_BUDGET = 600
 
     /** Dense frames are half the size of the shared samples (long side 160 px). */
     private const val DENSE_LONG_SIDE = 160
@@ -72,11 +76,18 @@ internal object TransitionDetector {
     private const val DISSOLVE_FIT_SHARE = 0.5f
     private const val MIN_PICTURE_GAP = 20f
     private const val SLIDE_FIT_RMS = 12f
+    /** A slide model also fits when it explains the frame this much better than either picture. */
+    private const val SLIDE_BEATS_PLAIN = 0.35f
     private const val ZOOM_FIT_SAD = 10f
+    /** Above [ZOOM_FIT_SAD] a zoom fit still counts when it is below this... */
+    private const val ZOOM_FIT_MAX = 30f
+    /** ...and explains the frame at least this much better than either unscaled picture. */
     private const val ZOOM_BEATS_PLAIN = 0.6f
+    /** Least alpha range a dissolve's frames must cover to estimate its length from the slope. */
+    private const val SLOPE_MIN_RANGE = 0.3f
     private const val MATCH_SHARE = 0.7
     private const val MAX_FRAMES_TESTED = 8
-    private val ZOOM_SCALES = floatArrayOf(1.1f, 1.2f, 1.3f, 1.4f, 1.5f, 1.7f, 2.0f)
+    private val ZOOM_SCALES = FloatArray(19) { 1.05f + 0.05f * it } // 1.05 .. 1.95
 
     /**
      * Re-samples the moments around each boundary, then classifies every boundary. Returns one
@@ -203,6 +214,13 @@ internal object TransitionDetector {
         val m = mids.size
         val spanS = w[last + 1].timeS - w[first - 1].timeS
         val centreS = (w[last + 1].timeS + w[first - 1].timeS) / 2.0
+        // Flash: a short burst of near-white well above both neighbouring pictures. Checked before
+        // the one-jump test: the jump up to white is a single big step, like a cut's.
+        val lumaRef = max(a.meanLuma, b.meanLuma)
+        val peak = mids.maxOf { w[it].meanLuma }
+        if (peak >= FLASH_PEAK && peak >= lumaRef + FLASH_RISE && m * stepS <= FLASH_MAX_S) {
+            return Classification(KIND_FLASH, m * stepS, centreS)
+        }
         if (oneJump) {
             // A zoom transition also swaps pictures in one jump, but the frames on either side
             // of the jump are the pictures scaled up. Anything else with one jump is a cut.
@@ -210,12 +228,6 @@ internal object TransitionDetector {
             return if (zoom) Classification(KIND_ZOOM, spanS, centreS) else cut
         }
 
-        // Flash: a short burst of near-white well above both neighbouring pictures.
-        val lumaRef = max(a.meanLuma, b.meanLuma)
-        val peak = mids.maxOf { w[it].meanLuma }
-        if (peak >= FLASH_PEAK && peak >= lumaRef + FLASH_RISE && m * stepS <= FLASH_MAX_S) {
-            return Classification(KIND_FLASH, m * stepS, centreS)
-        }
         if (spanS < MIN_TRANSITION_S) return cut
 
         val tested = evenly(mids, MAX_FRAMES_TESTED)
@@ -223,7 +235,10 @@ internal object TransitionDetector {
 
         fadeThroughColour(w, a, b, mids)?.let { return Classification(KIND_FADE, spanS, centreS) }
         if (gap >= MIN_PICTURE_GAP) {
-            if (isDissolve(w, a, b, mids, gap)) return Classification(KIND_DISSOLVE, spanS, centreS)
+            if (isDissolve(w, a, b, mids, gap)) {
+                val len = dissolveLength(w, a, b, stepS) ?: spanS
+                return Classification(KIND_DISSOLVE, len, centreS)
+            }
             if (isSlidePush(w, a, b, tested)) return Classification(KIND_SLIDE, spanS, centreS)
         }
         if (isZoom(w, a, b, tested)) return Classification(KIND_ZOOM, spanS, centreS)
@@ -276,6 +291,36 @@ internal object TransitionDetector {
         return mids.size == 1 || lastAlpha - firstAlpha >= 0.1f
     }
 
+    /**
+     * Length of a dissolve from how fast its mix moves: a straight-line fit of the blend alpha
+     * against time over the frames that are clearly a mix (alpha 0.1..0.9), and 1 / slope. The
+     * in-between test above misses the first and last stretch of a dissolve (those frames are
+     * still close to one picture), so its span alone reads short. Null when too few frames fit.
+     */
+    internal fun dissolveLength(w: List<FrameSample>, a: FrameSample, b: FrameSample, stepS: Double): Double? {
+        val ts = ArrayList<Double>()
+        val al = ArrayList<Double>()
+        for (f in w) {
+            val alpha = blendFit(f.thumb, a.thumb, b.thumb).first
+            if (alpha in 0.1f..0.9f) {
+                ts += f.timeS
+                al += alpha.toDouble()
+            }
+        }
+        if (ts.size < 3 || al.max() - al.min() < SLOPE_MIN_RANGE) return null
+        val mt = ts.average()
+        val ma = al.average()
+        var num = 0.0
+        var den = 0.0
+        for (i in ts.indices) {
+            num += (ts[i] - mt) * (al[i] - ma)
+            den += (ts[i] - mt) * (ts[i] - mt)
+        }
+        if (den <= 0.0 || num <= 0.0) return null
+        val len = 1.0 / (num / den)
+        val windowS = w.last().timeS - w.first().timeS
+        return len.coerceIn(max(MIN_TRANSITION_S, stepS), windowS)
+    }
     // ---- slide and push --------------------------------------------------------------------
 
     /**
@@ -292,6 +337,7 @@ internal object TransitionDetector {
                 var firstD = -1
                 var ok = true
                 for (i in tested) {
+                    val plain = min(thumbRms(w[i].thumb, a.thumb), thumbRms(w[i].thumb, b.thumb))
                     var bestD = -1
                     var best = Float.MAX_VALUE
                     for (d in 1 until t) {
@@ -301,7 +347,9 @@ internal object TransitionDetector {
                             bestD = d
                         }
                     }
-                    if (best <= SLIDE_FIT_RMS) {
+                    // Whole-cell edges cannot sit between cells, so a frame whose edge is mid-cell
+                    // fits less tightly; accept a fit that clearly beats both plain pictures.
+                    if (best <= SLIDE_FIT_RMS || best <= SLIDE_BEATS_PLAIN * plain) {
                         if (bestD < lastD - 2) {
                             ok = false
                             break
@@ -385,7 +433,7 @@ internal object TransitionDetector {
                     fromOld = false
                 }
             }
-            if (best > ZOOM_FIT_SAD || best > ZOOM_BEATS_PLAIN * plain) continue
+            if (best > ZOOM_FIT_MAX || (best > ZOOM_FIT_SAD && best > ZOOM_BEATS_PLAIN * plain)) continue
             if (fromOld) {
                 if (bestScale < lastOldScale - 0.15f) return false
                 lastOldScale = max(lastOldScale, bestScale)
@@ -402,16 +450,23 @@ internal object TransitionDetector {
     internal fun zoomRms(x: ByteArray, p: ByteArray, scale: Float): Float {
         val t = FrameSample.THUMB
         val c = (t - 1) / 2f
-        var sum = 0L
+        var sumF = 0.0
         for (y in 0 until t) {
-            val sy = (c + (y - c) / scale).roundToInt().coerceIn(0, t - 1)
+            val fy = (c + (y - c) / scale).coerceIn(0f, (t - 1).toFloat())
+            val y0 = fy.toInt().coerceAtMost(t - 2)
+            val wy = fy - y0
             for (xx in 0 until t) {
-                val sx = (c + (xx - c) / scale).roundToInt().coerceIn(0, t - 1)
-                val diff = (x[y * t + xx].toInt() and 0xFF) - (p[sy * t + sx].toInt() and 0xFF)
-                sum += diff * diff
+                val fx = (c + (xx - c) / scale).coerceIn(0f, (t - 1).toFloat())
+                val x0 = fx.toInt().coerceAtMost(t - 2)
+                val wx = fx - x0
+                fun g(yy: Int, xq: Int) = (p[yy * t + xq].toInt() and 0xFF).toFloat()
+                val v = (1 - wy) * ((1 - wx) * g(y0, x0) + wx * g(y0, x0 + 1)) +
+                    wy * ((1 - wx) * g(y0 + 1, x0) + wx * g(y0 + 1, x0 + 1))
+                val diff = (x[y * t + xx].toInt() and 0xFF) - v
+                sumF += diff * diff
             }
         }
-        return sqrt(sum.toFloat() / (t * t))
+        return sqrt(sumF / (t * t)).toFloat()
     }
 
     // ---- small helpers ---------------------------------------------------------------------

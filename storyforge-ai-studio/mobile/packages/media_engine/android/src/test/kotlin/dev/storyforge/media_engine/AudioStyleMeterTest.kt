@@ -124,4 +124,35 @@ class AudioStyleMeterTest {
         assertEquals(-9.0, env.totalDb[10].toDouble(), 0.3)
         assertTrue(env.highDb[10] < env.totalDb[10] - 10)
     }
+    /** Tight cutting: 0.2 s pauses after 1.6 s of talk are under a tenth of the windows. */
+    @Test
+    fun tightPausesBelowTenPercentStillReadAsSpeech() {
+        val total = ArrayList<Float>()
+        repeat(7) { b ->
+            repeat(32) { total.add(-25f) }
+            if (b < 6) repeat(4) { total.add(-120f) }
+        }
+        val env = LoudnessEnvelope(total.toFloatArray(), FloatArray(total.size) { -50f })
+        val r = AudioStyleMeter.analyze(env, emptyList())
+        assertTrue(r.hasSpeech)
+        assertEquals(0.2, r.medianKeptPauseS!!, 1e-9)
+    }
+
+    /** A loud bed only 8 dB under the speech: the bed must not be counted as speech. */
+    @Test
+    fun loudMusicBedIsSeparatedFromSpeech() {
+        val steady = AudioStyleMeter.analyze(
+            envelope(gapWindows = 7, speechDb = -30f, gapDb = -38f, speechHigh = -47f, gapHigh = -48f),
+            emptyList(),
+        )
+        assertTrue(steady.hasSpeech)
+        assertTrue(steady.hasMusic)
+        assertEquals("steady", steady.duckClass)
+        val ducked = AudioStyleMeter.analyze(
+            envelope(gapWindows = 7, speechDb = -31f, gapDb = -38f, speechHigh = -51f, gapHigh = -45f),
+            emptyList(),
+        )
+        assertTrue(ducked.hasMusic)
+        assertEquals("ducked", ducked.duckClass)
+    }
 }

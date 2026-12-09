@@ -34,7 +34,7 @@ Design notes (see .kiro/specs/reference-style-edit/{requirements,design}.md Requ
   and the rounded bubble are NOT drawn. `known.json` lists only the drawn features and names the
   missing ones in `subtitle_look.not_rendered`.
 - Transitions use `xfade` between colour-coded shots: fade (cross-dissolve), fadeblack,
-  fadewhite, slideleft (slide/push), zoomin (zoom), a 0.2 s fadewhite (flash) and pixelize
+  fadewhite, slideleft (slide/push), a zoom-through (zoom, a custom xfade), a 0.2 s fadewhite (flash) and circleopen
   (an "other" kind). Each transition is centred on its Shot_Boundary.
 """
 from __future__ import annotations
@@ -459,6 +459,23 @@ def coloured_shot(idx: int, w: int, h: int, d: float, out_label: str) -> str:
     return f"color=c={colour}:s={w}x{h}:d={d:.3f}:r={FPS}[{out_label}]"
 
 
+def textured_shot(idx: int, w: int, h: int, d: float, out_label: str) -> str:
+    """A shot with structure: the shot colour plus nested boxes and an off-centre block that
+    differ per shot. A flat colour cannot show a zoom or a slide (scaling or moving a flat
+    picture changes nothing), so transitions that move the picture need this to be measurable."""
+    colour = SHOT_COLOURS[idx % len(SHOT_COLOURS)]
+    light = "white@0.85" if idx % 2 == 0 else "black@0.75"
+    dark = "black@0.75" if idx % 2 == 0 else "white@0.85"
+    k = idx % 3
+    boxes = [
+        f"drawbox=x=iw*0.08:y=ih*0.08:w=iw*0.84:h=ih*0.84:color={light}:t=iw*0.03",
+        f"drawbox=x=iw*0.22:y=ih*0.22:w=iw*0.56:h=ih*0.56:color={dark}:t=iw*0.03",
+        f"drawbox=x=iw*0.36:y=ih*0.36:w=iw*0.28:h=ih*0.28:color={light}:t=fill",
+        f"drawbox=x=iw*{0.10 + 0.08 * k:.2f}:y=ih*{0.12 + 0.10 * k:.2f}:w=iw*0.14:h=ih*0.10:color={dark}:t=fill",
+    ]
+    return f"color=c={colour}:s={w}x{h}:d={d:.3f}:r={FPS}," + ",".join(boxes) + f"[{out_label}]"
+
+
 def hard_cut_sequence(shot_lengths: list[float], w: int, h: int, out_label: str) -> str:
     labels = []
     chain_parts = []
@@ -485,7 +502,7 @@ def transition_sequence(
     is produced `transition_s` longer than its nominal length where it has a transition on
     either side, so the final concatenated duration matches `shot_lengths` exactly).
     `kinds` values: `cross_dissolve`, `fade_black`, `fade_white`, `slide_push`, `zoom`, `flash`,
-    `other` (an xfade kind StoryForge does not classify as one of the five, e.g. `pixelize`), or
+    `other` (an xfade kind StoryForge does not classify as one of the five, e.g. `circleopen`), or
     `hard_cut`.
     """
     n = len(shot_lengths)
@@ -501,7 +518,7 @@ def transition_sequence(
     for i in range(n):
         d = shot_lengths[i] + (dur[i - 1] / 2 if i > 0 else 0.0) + (dur[i] / 2 if i < n - 1 else 0.0)
         lbl = f"shot{i}"
-        parts.append(coloured_shot(i, w, h, d, lbl))
+        parts.append(textured_shot(i, w, h, d, lbl))
         labels.append(lbl)
     cur = labels[0]
     boundary = 0.0
@@ -514,6 +531,21 @@ def transition_sequence(
             parts.append(f"[{cur}][{nxt}]concat=n=2:v=1:a=0[{out_lbl}]")
             cur = out_lbl
             continue
+        # "zoom" is a zoom-through: the outgoing picture scales up about the centre to 1.5x, then
+        # the incoming picture settles down from 1.5x to 1x. (xfade's own `zoomin` mixes in
+        # white and blur, which is not the kind of change a zoom transition is.)
+        extra = ""
+        if kind == "zoom":
+            # xfade's P runs from 1 to 0, so q = 1 - P is the progress. a<n>/b<n>(x, y) read
+            # plane n of the outgoing/incoming picture.
+            q = "(1-P)"
+            sa = f"(1+{q})"
+            sb = f"(2-{q})"
+            def pick(src: str, sc: str) -> str:
+                xy = f"W/2+(X-W/2)/{sc},H/2+(Y-H/2)/{sc}"
+                return f"if(eq(PLANE,0),{src}0({xy}),if(eq(PLANE,1),{src}1({xy}),{src}2({xy})))"
+            zexpr = f"if(lt({q},0.5),{pick('a', sa)},{pick('b', sb)})"
+            extra = f":expr='{zexpr}'"
         xfade_kind = {
             "cross_dissolve": "fade",
             "fade_black": "fadeblack",
@@ -521,12 +553,12 @@ def transition_sequence(
             "slide_push": "slideleft",
             "zoom": "zoomin",
             "flash": "fadewhite",
-            "other": "pixelize",
+            "other": "circleopen",
         }[kind]
         offset_s = boundary - dur[i] / 2
         parts.append(
-            f"[{cur}][{nxt}]xfade=transition={xfade_kind}:duration={dur[i]:.3f}:"
-            f"offset={offset_s:.3f}[{out_lbl}]"
+            f"[{cur}][{nxt}]xfade=transition={'custom' if kind == 'zoom' else xfade_kind}:"
+            f"duration={dur[i]:.3f}:offset={offset_s:.3f}{extra}[{out_lbl}]"
         )
         cur = out_lbl
     parts.append(f"[{cur}]null[{out_label}]")
@@ -1014,7 +1046,7 @@ def fx_hard_cuts_only(out_dir: Path):
 
 
 def fx_not_matched_other_transition(out_dir: Path):
-    """A `pixelize` xfade transition, a kind StoryForge does not classify as one of the five
+    """A `circleopen` (iris) xfade transition, a kind StoryForge does not classify as one of the five
     (Requirement 23.17 / `TransitionDetector.KIND_OTHER`)."""
     size = VERTICAL
     shot_s = 2.0
@@ -1064,9 +1096,12 @@ def fx_not_matched_camera_move(out_dir: Path):
     size = VERTICAL
     w, h = size
     total = 6.0
-    big_w = int(w * 1.4)
+    # The pan has to cross something: a flat colour looks the same however it moves. A textured
+    # picture twice the frame width, panned one frame width in 5 s (about 1.3 thumbnail cells
+    # per 0.2 s sample, inside the detector's +-3 cell search).
+    big_w = w * 2
     vf = (
-        f"color=c=0x3A5B8C:s={big_w}x{h}:d={total:.3f}:r={FPS}[big];"
+        textured_shot(0, big_w, h, total, "big") + ";"
         f"[big]crop={w}:{h}:x='(in_w-{w})*min(t/5,1)':y=0[vout]"
     )
     spans = speech_spans_for_pace(total, keep_s=0.35)
