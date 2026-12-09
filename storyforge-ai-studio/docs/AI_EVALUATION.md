@@ -48,11 +48,17 @@ pass, 60 fail (86.0%); 31 n/a, 36 recorded only. Analysis time per reference: me
 Main failures:
 
 - Subtitle text height: measured 0.031 (Latin) or 0.053 against a drawn font size of 0.0448 of the
-  frame height, outside ±15% on every subtitle fixture. Glyph height and font size are different
-  measures, so the fixture's known value or the measure's definition needs to be settled first.
+  frame height, outside ±15% on every subtitle fixture. **Fixed in code, not re-run on the phone.**
+  `StyleProfile.textHeightFrac` is the line box (font size x 1.15, as `kStandardSubtitleHeightFrac`
+  in `style_applier.dart` assumes). The analyzer now converts the measured glyph-box height with
+  `lineBoxHeightFrac` (Latin glyph box about 0.69 of the font size, Devanagari about 1.18), and the
+  comparison script checks against `font_size_frac` x 1.15. The two glyph ratios come from this run.
 - Chosen subtitle style: wrong features for bounce, bubbleBox, gradient, hormozi, karaoke, kinetic,
   minimalClean, mrBeast and the two Devanagari fixtures (highlight, bilingual). Boxes on
-  bubbleBox and minimalClean were not detected.
+  bubbleBox and minimalClean were not detected. **Box detection changed, not re-run on the
+  phone:** the luma edge step dropped from 14 to 8 (faint 40% boxes), and a box the recogniser's
+  rectangle already fills (light box, dark glyphs) is now found from edges at the rectangle border,
+  with the glyph colour measured inside it. The other style mismatches are untouched.
 - Transitions: hard cuts are never misread (0 of 5), but single-kind fixtures read most boundaries
   as hard cuts or another kind (rates 0.25 against 1.0); zoom is never detected; dissolve
   durations come out near 0.2 s against 0.5 s. `transition_mix`: 3 of 6 boundaries correct (needs 90%).

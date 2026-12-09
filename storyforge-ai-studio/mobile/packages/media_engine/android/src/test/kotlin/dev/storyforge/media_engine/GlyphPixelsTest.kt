@@ -126,6 +126,28 @@ class GlyphPixelsTest {
     }
 
     @Test
+    fun aLightBoxThatTheTextRectangleFillsIsABoxAndTheGlyphsKeepTheirColour() {
+        val dark = 0xFF141414.toInt()
+        val c = Canvas(320, 120, 0xFF2B2F36.toInt())
+        c.rect(30, 30, 290, 80, white)
+        bars(c, dark)
+        val look = GlyphPixels.measure(c.raster(), PxRect(30, 30, 290, 80))
+        assertEquals("block", look.boxKind)
+        assertTrue(GlyphPixels.l1(look.boxColor!!, white) < 40)
+        assertTrue(GlyphPixels.l1(look.textColor!!, dark) < 60)
+    }
+
+    @Test
+    fun aFaintBoxOverADarkWallIsStillABox() {
+        val wall = 0xFF3A3A3A.toInt()
+        val faint = 0xFF242424.toInt() // black at 40% over the wall: a luma step of about 22
+        val c = Canvas(320, 120, wall)
+        c.rect(24, 30, 296, 80, faint)
+        bars(c, white)
+        assertEquals("block", GlyphPixels.measure(c.raster(), textRect).boxKind)
+    }
+
+    @Test
     fun textOnAPlainWallHasNoBox() {
         val c = Canvas(320, 120, bg)
         bars(c, white)

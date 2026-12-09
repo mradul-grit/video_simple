@@ -55,7 +55,7 @@ internal object GlyphPixels {
     const val MIN_FG = 12
 
     /** A luma step this big between two rows (or columns) counts towards a box edge. */
-    const val EDGE_STEP = 14
+    const val EDGE_STEP = 8
 
     /** Share of the strip that must step the same way for the line to be a box edge. */
     const val EDGE_CONSISTENCY = 0.8
@@ -68,7 +68,12 @@ internal object GlyphPixels {
         val rect = text.clipTo(r)
         if (rect.w < 4 || rect.h < 4) return empty()
         val box = detectBox(r, rect)
-        val look = analyse(r, rect)
+        // A box that fills the rectangle would be read as glyph fill, so measure inside it.
+        val glyphRect = if (box != null && box.enclosed) {
+            val pad = max(3, rect.h / 6)
+            PxRect(rect.l + pad, rect.t + pad, rect.r - pad, rect.b - pad)
+        } else rect
+        val look = analyse(r, if (glyphRect.w >= 4 && glyphRect.h >= 4) glyphRect else rect)
         return GlyphLook(
             boxKind = box?.kind ?: "none",
             boxColor = box?.color,
@@ -103,7 +108,7 @@ internal object GlyphPixels {
 
     // ---------------------------------------------------------------- box
 
-    internal class BoxFind(val kind: String, val color: Int)
+    internal class BoxFind(val kind: String, val color: Int, val enclosed: Boolean = false)
 
     /**
      * A box is a straight edge, parallel to the text, on both the top and the bottom side (or on
@@ -119,7 +124,7 @@ internal object GlyphPixels {
         val roomBelow = t.b + maxExt + 2 <= r.h
         val ok = (top >= 0 && bottom >= 0 && abs(top - bottom) <= max(4, (0.6 * h).roundToInt())) ||
             (top >= 0 && !roomBelow) || (bottom >= 0 && !roomAbove)
-        if (!ok) return null
+        if (!ok) return detectEnclosed(r, t)
         val kTop = if (top >= 0) top else bottom
         val kBottom = if (bottom >= 0) bottom else top
 
@@ -160,6 +165,29 @@ internal object GlyphPixels {
         return BoxFind(kind, boxColor)
     }
 
+    /**
+     * A box the recogniser's text rectangle already covers (a light box with dark glyphs is read
+     * as one block): the edges sit within a pixel or two of the rectangle border, on all four
+     * sides. Returns the box and the rectangle inside it that holds the glyphs.
+     */
+    internal fun detectEnclosed(r: Raster, t: PxRect): BoxFind? {
+        val top = edgeOffset(r, t, TOP, 1, -2)
+        val bottom = edgeOffset(r, t, BOTTOM, 1, -2)
+        val left = edgeOffset(r, t, LEFT, 1, -2)
+        val right = edgeOffset(r, t, RIGHT, 1, -2)
+        if (top == NOT_FOUND || bottom == NOT_FOUND || left == NOT_FOUND || right == NOT_FOUND) return null
+        val ys = listOf(t.t - top + 3, t.b - 1 + bottom - 3)
+        val band = ArrayList<Int>()
+        for (y in ys) {
+            if (y !in 0 until r.h) continue
+            for (x in max(0, t.l) until min(r.w, t.r) step 2) band += r.at(x, y)
+        }
+        val colour = medianColour(band) ?: return null
+        if (band.count { l1(it, colour) <= 45 } < 0.8 * band.size) return null
+        return BoxFind("block", colour, enclosed = true)
+    }
+
+    private const val NOT_FOUND = Int.MIN_VALUE
     private const val TOP = 0
     private const val BOTTOM = 1
     private const val LEFT = 2
@@ -169,8 +197,8 @@ internal object GlyphPixels {
      * Distance in pixels from the text edge to the first line of luma steps shared by at least
      * [EDGE_CONSISTENCY] of the strip beside the text, or -1.
      */
-    private fun edgeOffset(r: Raster, t: PxRect, side: Int, maxExt: Int): Int {
-        for (k in 2..maxExt) {
+    private fun edgeOffset(r: Raster, t: PxRect, side: Int, maxExt: Int, minExt: Int = 2): Int {
+        for (k in minExt..maxExt) {
             var pos = 0
             var neg = 0
             var n = 0
@@ -178,7 +206,7 @@ internal object GlyphPixels {
             // Side edges use the middle half of the text height, so rounded corners do not hide them.
             val from = if (horizontal) max(0, t.l) else max(0, t.t + t.h / 4)
             val to = if (horizontal) min(r.w, t.r) else min(r.h, t.b - t.h / 4)
-            if (to <= from) return -1
+            if (to <= from) return NOT_FOUND
             for (i in from until to) {
                 val inX: Int
                 val inY: Int
@@ -190,14 +218,14 @@ internal object GlyphPixels {
                     LEFT -> { inX = t.l - k; inY = i; outX = t.l - k - 1; outY = i }
                     else -> { inX = t.r - 1 + k; inY = i; outX = t.r + k; outY = i }
                 }
-                if (outX !in 0 until r.w || outY !in 0 until r.h || inX !in 0 until r.w || inY !in 0 until r.h) return -1
+                if (outX !in 0 until r.w || outY !in 0 until r.h || inX !in 0 until r.w || inY !in 0 until r.h) return NOT_FOUND
                 val d = luma(r.at(outX, outY)) - luma(r.at(inX, inY))
                 n++
                 if (d >= EDGE_STEP) pos++ else if (d <= -EDGE_STEP) neg++
             }
             if (max(pos, neg) >= EDGE_CONSISTENCY * n) return k
         }
-        return -1
+        return NOT_FOUND
     }
 
     // ---------------------------------------------------------------- glyph colours

@@ -483,10 +483,16 @@ def compare_subtitles(ctx: Ctx) -> list[dict[str, Any]]:
         if field in k:
             rows.append(check_abs(ctx, dim, dim, field, k[field], TOL["subtitle_centre"]))
     if "font_size_frac" in k:
+        # StyleProfile text_height_frac is the line box (font size x 1.15), as in style_applier.dart.
         r = check_rel(
-            ctx, dim, dim, "text_height_frac", k["font_size_frac"], TOL["subtitle_height_rel"]
+            ctx,
+            dim,
+            dim,
+            "text_height_frac",
+            k["font_size_frac"] * 1.15,
+            TOL["subtitle_height_rel"],
         )
-        r["field"] = "text_height_frac (known: font_size_frac)"
+        r["field"] = "text_height_frac (known: font_size_frac x 1.15 line height)"
         rows.append(r)
     if "text_color_argb" in k:
         rows.append(

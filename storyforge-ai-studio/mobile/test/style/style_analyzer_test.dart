@@ -54,6 +54,7 @@ List<String> _kinds(StyleMeasurement m) =>
     ).notMatched.map((n) => n.kind).toList();
 
 void main() {
+  lineBoxHeightTests();
   test('the font item appears once when the reference font clearly differs, and not when it matches', () {
     final preset = presetLook(SubtitleStyle.hormozi).font.name;
     expect(_kinds(_withSubtitles(preset)), isNot(contains(kNotMatchedFont)));
@@ -63,5 +64,24 @@ void main() {
   test('without a matcher the analyzer adds no font item of its own', () {
     final p = styleProfileFromMeasurement(_withSubtitles('courierPrime'), name: 'x', analyzedAt: DateTime.utc(2026));
     expect(p.notMatched.map((n) => n.kind), isNot(contains(kNotMatchedFont)));
+  });
+}
+
+void lineBoxHeightTests() {
+  group('lineBoxHeightFrac', () {
+    test('turns a Latin glyph height into the line box (font size x 1.15)', () {
+      // A drawn font size of 0.0448 measures about 0.031 as glyph height.
+      expect(lineBoxHeightFrac(0.031, 'latin'), closeTo(0.0448 * 1.15, 0.0448 * 1.15 * 0.1));
+    });
+
+    test('uses the larger Devanagari glyph box ratio', () {
+      expect(lineBoxHeightFrac(0.053, 'devanagari'), closeTo(0.0448 * 1.15, 0.0448 * 1.15 * 0.1));
+    });
+
+    test('keeps null and clamps into 0..1', () {
+      expect(lineBoxHeightFrac(null, 'latin'), isNull);
+      expect(lineBoxHeightFrac(double.nan, 'latin'), isNull);
+      expect(lineBoxHeightFrac(0.9, 'latin'), 1.0);
+    });
   });
 }
