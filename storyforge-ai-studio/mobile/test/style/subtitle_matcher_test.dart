@@ -66,6 +66,19 @@ void main() {
       'karaoke': drawn(hl: 'karaoke', upper: false),
       'highlight': drawn(outline: false, upper: null), // Devanagari: no letter case
     };
+    // The bubble is drawn as a rectangular block; a block with a spoken highlight is bubbleBox.
+    final bubble = SubtitleLookStyle(
+      status: const DimensionStatus.matched(),
+      hasSubtitles: true,
+      box: 'block',
+      hasOutline: false,
+      highlightMode: 'spoken',
+      effect: 'none',
+      hasGradient: false,
+      hasDepth: false,
+      uppercase: false,
+    );
+    expect(nearestSubtitleStyle(bubble).styleCategory, 'bubbleBox');
     // Kinetic and Bounce have the same measurable features, so either may stand for the other.
     cases.forEach((target, m) {
       final got = nearestSubtitleStyle(m).styleCategory;

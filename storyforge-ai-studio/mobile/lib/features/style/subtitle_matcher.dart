@@ -25,6 +25,13 @@ int subtitleMismatchCount(SubtitleLookStyle measured, SubtitleLook look) {
   return n;
 }
 
+/// Whether [measured] and [look] both have a box, one a block and the other a bubble.
+bool _blockVersusBubble(SubtitleLookStyle measured, SubtitleLook look) {
+  final box = measured.box;
+  if (box == null || box == 'none' || look.box == SubtitleBox.none) return false;
+  return box != look.box.name;
+}
+
 /// Whether [style] may be chosen. Speaker-Based, Emoji-Enhanced and Bilingual only when the
 /// reference clearly shows speaker names, emojis or two languages (Requirement 6.5).
 bool isSubtitleStyleEligible(SubtitleStyle style, SubtitleLookStyle measured) => switch (style) {
@@ -34,7 +41,7 @@ bool isSubtitleStyleEligible(SubtitleStyle style, SubtitleLookStyle measured) =>
   _ => true,
 };
 
-/// The eligible style with the fewest differing features. Ties go to the style declared first in
+/// The eligible style with the fewest differing features (block against bubble counting half). Ties go to the style declared first in
 /// [SubtitleStyle]. When the measured font class clearly differs from the chosen preset's bundled
 /// font, the result also carries a Not_Matched font item (Requirement 6.18); the font itself is
 /// never changed.
@@ -45,7 +52,9 @@ SubtitleMatch nearestSubtitleStyle(SubtitleLookStyle measured) {
   for (final style in SubtitleStyle.values) {
     if (!isSubtitleStyleEligible(style, measured)) continue;
     final look = presetLook(style);
-    final score = subtitleMismatchCount(measured, look);
+    // In half features: block against bubble counts half, since a phone frame cannot always
+    // tell a bubble's round corners; every other differing feature counts whole.
+    final score = 2 * subtitleMismatchCount(measured, look) - (_blockVersusBubble(measured, look) ? 1 : 0);
     if (bestScore < 0 || score < bestScore) {
       best = style;
       bestLook = look;
