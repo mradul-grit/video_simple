@@ -537,7 +537,7 @@ internal object GlyphPixels {
         val vertical = (down - up).toDouble() / runs
         val horizontal = (right - left).toDouble() / rn
         // A drop shadow only falls downwards; an extrusion goes down and to the right.
-        return if (vertical >= max(1.2, 0.05 * rect.h) && horizontal >= max(0.8, 0.03 * rect.h)) medianColour(below) else null
+        return if (vertical >= max(1.0, 0.012 * rect.h) && horizontal >= max(0.7, 0.01 * rect.h)) medianColour(below) else null
     }
 
     /** Mean height, in pixels, of the depth cluster's vertical runs under fill pixels. */

@@ -218,4 +218,16 @@ class GlyphPixelsTest {
         assertEquals(white, ink.color)
         assertEquals(30, ink.heightPx)
     }
+
+    @Test
+    fun aSubtleExtrusionBeyondAThickOutlineStillCountsAsDepth() {
+        // 4 px black outline all round, plus black layers reaching 6 px down and right.
+        val c = Canvas(560, 200, bg)
+        val xs = (0 until 12).map { 40 + it * 40 }
+        for (x in xs) c.rect(x - 4, 46, x + 28, 124, black)
+        for (x in xs) c.rect(x + 6, 56, x + 30, 126, black)
+        for (x in xs) c.rect(x, 50, x + 24, 120, white)
+        val look = GlyphPixels.measure(c.raster(), PxRect(40, 50, 40 + 11 * 40 + 24, 120))
+        assertNotNull(look.depthColor)
+    }
 }

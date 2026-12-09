@@ -367,4 +367,13 @@ class TextAnalysisTest {
         val plain = TimedText(t.timeline, true, "latin", 3, true, "spoken", "none", false, false, false, 0.5, 0.8, 0.07, null, null)
         assertNull(TextAnalysis.fillHeight(plain, listOf(look(30, 39, 30))))
     }
+
+    @Test
+    fun boxedLowerCaseTextHeightIsTheFillHeightUnscaled() {
+        val t = timing(subtitles { i, tm -> blk(tm, 100 + i, upper = 0, words = List(3) { word() }) })
+        val boxed = TimedText(t.timeline, true, "latin", 3, false, "none", "none", false, false, false, 0.5, 0.8, 0.07, null, null)
+        val inner = PxRect(0, 0, 10, 10)
+        val l = RefineLook(GlyphLook("block", white, null, null, false, white, 0.4, inner), null, emptyList(), listOf(50, 50, 50), 1000)
+        assertEquals(0.05, TextAnalysis.fillHeight(boxed, listOf(l))!!, 1e-9)
+    }
 }

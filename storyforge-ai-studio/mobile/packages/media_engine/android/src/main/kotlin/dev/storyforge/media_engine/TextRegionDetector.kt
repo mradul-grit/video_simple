@@ -124,11 +124,15 @@ internal class TextRegionDetector(
             val counts = TextAnalysis.countLetters(str)
             if (counts.letters + counts.emoji == 0) continue
             val words = ArrayList<WordObs>()
+            // Inside a box the word rectangles reach the box edges; measure the glyphs only.
+            val inner = GlyphPixels.measure(raster.value, PxRect(bb.left, bb.top, bb.right, bb.bottom)).glyphRect
             for (line in block.lines) {
                 for (el in line.elements) {
                     val eb = el.boundingBox ?: continue
                     val box = norm(eb.left, eb.top, eb.right, eb.bottom, w, h)
-                    val colour = GlyphPixels.fillColour(raster.value, PxRect(eb.left, eb.top, eb.right, eb.bottom)) ?: 0
+                    val wr = PxRect(eb.left, eb.top, eb.right, eb.bottom)
+                    val clipped = if (inner == null) wr else PxRect(max(wr.l, inner.l), max(wr.t, inner.t), min(wr.r, inner.r), min(wr.b, inner.b))
+                    val colour = if (clipped.w < 2 || clipped.h < 2) 0 else GlyphPixels.fillColour(raster.value, clipped) ?: 0
                     words += WordObs(box, el.text.length, colour)
                 }
             }

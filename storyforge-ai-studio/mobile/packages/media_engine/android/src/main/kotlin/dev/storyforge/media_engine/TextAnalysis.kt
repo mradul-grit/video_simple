@@ -641,9 +641,7 @@ internal object TextAnalysis {
             fracs += px[(px.size - 1) / 2].toDouble() / l.frameHeightPx
         }
         if (fracs.isEmpty()) return null
-        // Lower-case ascenders and descenders make the fill rows taller than the recogniser's box.
-        val factor = if (boxed && t.uppercase != true) LOWER_CASE_FILL_OVER_BOX else 1.0
-        return median(fracs) * factor
+        return median(fracs)
     }
 
     /** Colour of the words in [look]'s frame that differ from the fill colour; the highlight colour. */
