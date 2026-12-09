@@ -1,4 +1,4 @@
-﻿"""Synthetic_Reference fixtures for Requirement 23 (measurement accuracy).
+"""Synthetic_Reference fixtures for Requirement 23 (measurement accuracy).
 
 Builds short H.264/AAC videos with ffmpeg whose style values are known in advance, plus a
 `known.json` beside each `ref.mp4` giving the values `mobile/integration_test/style_accuracy_test.dart`
@@ -29,18 +29,23 @@ Design notes (see .kiro/specs/reference-style-edit/{requirements,design}.md Requ
 - Subtitles are drawn with `drawtext` using the bundled subtitle fonts
   (`mobile/packages/media_engine/fonts`) or Windows' Nirmala UI for Devanagari, sized and
   positioned like each `SubtitleLook` preset: font, text colour, uppercase, words per chunk,
-  outline, rectangular box. drawtext draws each chunk in one colour, so highlight modes, word
-  effects (pop, bounce, typewriter), gradient, 3D depth, emoji, speaker names, bilingual lines
-  and the rounded bubble are NOT drawn. `known.json` lists only the drawn features and names the
-  missing ones in `subtitle_look.not_rendered`.
+  outline, rectangular box. Styles with a highlight or a pop/bounce word effect are drawn word
+  by word, one step per word: the spoken word in the highlight colour, a growing karaoke fill,
+  a fixed keyword, the active word 1.3x taller (pop) or lifted by 0.6 of the font size (bounce).
+  3D depth is stacked copies shifted by 2% of the font size, as SubtitleLook.kt draws it; the
+  gradient is two colours split across the glyph height. Typewriter reveal, emoji, speaker
+  names, bilingual lines, the rounded bubble and a highlight in the text's own colour (kinetic)
+  are NOT drawn. `known.json` lists only the drawn features and names the missing ones in
+  `subtitle_look.not_rendered`.
 - Transitions use `xfade` between colour-coded shots: fade (cross-dissolve), fadeblack,
-  fadewhite, slideleft (slide/push), zoomin (zoom), a 0.2 s fadewhite (flash) and pixelize
+  fadewhite, slideleft (slide/push), a zoom-through (zoom, a custom xfade), a 0.2 s fadewhite (flash) and circleopen
   (an "other" kind). Each transition is centred on its Shot_Boundary.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -247,8 +252,12 @@ def finalize(
     out.parent.mkdir(parents=True, exist_ok=True)
     args: list[str] = list(extra_input_args or [])
     fc = f"{video_filter};{audio_chain}"
+    # Word-by-word subtitles make long graphs; Windows caps a command line at 32k characters,
+    # so the graph is read from a file (`-/filter_complex`, ffmpeg 7+).
+    graph = out.parent / (out.stem + ".filter.txt")
+    graph.write_text(fc, encoding="utf-8")
     args += [
-        "-filter_complex", fc,
+        "-/filter_complex", str(graph),
         "-map", "[vout]",
         "-map", "[aout]",
         "-t", f"{duration_s:.3f}",
@@ -259,7 +268,10 @@ def finalize(
         "-movflags", "+faststart",
         str(out),
     ]
-    run_ffmpeg(args)
+    try:
+        run_ffmpeg(args)
+    finally:
+        graph.unlink(missing_ok=True)
 
 
 def write_known(dirpath: Path, data: dict) -> None:
@@ -309,7 +321,7 @@ SUBTITLE_PRESETS: dict[str, dict] = {
     "gradient": dict(text="FFE259", highlight=None, box="none", outline=True, uppercase=True,
                       highlight_mode="none", words=3, font="montserratBlack", gradient=True),
     "threeD": dict(text="FFF4D6", highlight="FFC21A", box="none", outline=False, uppercase=True,
-                    highlight_mode="none", words=3, font="luckiestGuy", depth=True),
+                    highlight_mode="spoken", words=3, font="luckiestGuy", depth=True),
     "bilingual": dict(text="FFFFFF", highlight=None, box="none", outline=False, uppercase=False,
                        highlight_mode="none", words=3, font="system", bilingual=True),
 }
@@ -328,6 +340,34 @@ DEVANAGARI_WORDS = ["यह", "वीडियो", "शैली", "परी�
 
 def chunk(words: list[str], size: int) -> list[str]:
     return [" ".join(words[i:i + size]) for i in range(0, len(words), size)]
+
+
+SUBTITLE_EFFECTS = {"hormozi": "pop", "mrBeast": "pop", "kinetic": "bounce", "bounce": "bounce",
+                    "typewriter": "typewriter"}
+
+_WIDTHS: dict[tuple[str, int, str], int] = {}
+
+
+def text_width(font_file: Path, size: int, text: str) -> int:
+    """Ink width in px of [text] as drawtext draws it, measured once with ffmpeg's bbox filter from the pen position
+    (no Pillow needed). Used to place single words of a line."""
+    key = (str(font_file), size, text)
+    if key in _WIDTHS:
+        return _WIDTHS[key]
+    vf = (
+        f"drawtext=fontfile='{esc(font_file)}':text='{drawtext_escape(text)}':fontcolor=white:"
+        f"fontsize={size}:x=100:y=100,bbox=min_val=100"
+    )
+    proc = subprocess.run(
+        [FFMPEG, "-hide_banner", "-nostdin", "-f", "lavfi", "-i", "color=black:s=3000x400:d=1:r=5",
+         "-vf", vf, "-frames:v", "3", "-f", "null", "-"],
+        capture_output=True, text=True, check=False,
+    )
+    found = re.findall(r"x1:(\d+) x2:(\d+)", proc.stderr)
+    if not found:
+        raise RuntimeError("could not measure text width:\n" + proc.stderr[-1500:])
+    _WIDTHS[key] = int(found[-1][1]) - 100 + 1
+    return _WIDTHS[key]
 
 
 def subtitle_drawtext_chain(
@@ -361,39 +401,137 @@ def subtitle_drawtext_chain(
         preset_key, ("000000", 0.75))
     centre_y_frac = 0.80  # lower frame, cy >= 0.5
     y_expr = f"(h*{centre_y_frac:.3f})-(text_h/2)"
+    hl_mode = p["highlight_mode"]
+    fx = SUBTITLE_EFFECTS.get(preset_key)
+    fx_drawn = fx in ("pop", "bounce")
+    hl_colour = p["highlight"]
+    # A highlight in the text's own colour cannot be told apart (kinetic): nothing to measure.
+    hl_drawn = hl_mode != "none" and hl_colour is not None and hl_colour != text_colour
+    # 3D depth as SubtitleLook.kt draws it: `depth` copies in the depth colour, each shifted
+    # down-right by 2% of the font size (mrBeast 3 layers, threeD 6).
+    depth_layers, depth_rgb = {"mrBeast": (3, "1A1A1A"), "threeD": (6, "7A2E0E")}.get(preset_key, (0, ""))
+    depth_step = max(1, round(0.02 * font_size))
+    gradient = p.get("gradient")
+    border_opt = ":borderw=4:bordercolor=0x000000" if p["outline"] else ""
+    box_opt = ""
+    if p["box"] != "none":
+        box_opt = f":box=1:boxcolor=0x{box_rgb}@{box_alpha:.2f}:boxborderw=14"
+    pop_size = int(font_size * 1.3)  # POP_RATIO in TextAnalysis.kt is 1.2
+    space_w = max(int(font_size * 0.25),
+                  text_width(font_file, font_size, "I I") - 2 * text_width(font_file, font_size, "I"))
+    bounce_px = int(font_size * 0.6)
     chain = f"[{in_label}]null[sub0]"
     last = "sub0"
+    n_lbl = 0
+
+    def nxt() -> str:
+        nonlocal n_lbl
+        n_lbl += 1
+        return f"s{n_lbl}"
+
+    def dt(src: str, text: str, size: int, colour: str, x: str, y: str, extra: str, en: str) -> tuple[str, str]:
+        dst = nxt()
+        return (
+            f";[{src}]drawtext=fontfile='{esc(font_file)}':text='{drawtext_escape(text)}':"
+            f"fontcolor=0x{colour}:fontsize={size}:x={x}:y={y}{extra}:enable='{en}'[{dst}]",
+            dst,
+        )
+
     for i in range(n_windows):
         c = chunks[i % len(chunks)]
         shown = c.upper() if (uppercase and not devanagari) else c
+        ws = shown.split(" ")
+        n = len(ws)
         t0 = i * window_s
         t1 = min(total_s, t0 + window_s)
-        lbl = f"sub{i + 1}"
-        box_opt = ""
-        if p["box"] != "none":
-            box_opt = f":box=1:boxcolor=0x{box_rgb}@{box_alpha:.2f}:boxborderw=14"
-        border_opt = ":borderw=4:bordercolor=0x000000" if p["outline"] else ""
-        chain += (
-            f";[{last}]drawtext=fontfile='{esc(font_file)}':text='{drawtext_escape(shown)}':"
-            f"fontcolor=0x{text_colour}:fontsize={font_size}:x=(w-text_w)/2:y={y_expr}"
-            f"{box_opt}{border_opt}:enable='between(t,{t0:.3f},{t1:.3f})'[{lbl}]"
-        )
-        last = lbl
+        per_word = hl_drawn or fx_drawn
+        steps = max(n, 3) if (per_word and hl_mode != "keywords") else 1
+        for s in range(steps):
+            a = t0 + s * (t1 - t0) / steps
+            b = t0 + (s + 1) * (t1 - t0) / steps
+            # Half-open windows: a frame on a boundary shows exactly one step.
+            en = f"between(t,{a:.3f},{b - 0.001:.3f})"
+            if not per_word:
+                if gradient:
+                    sp, top = nxt(), nxt()
+                    band = int(font_size * 0.62)
+                    chain += f";[{last}]split[{sp}a][{sp}b]"
+                    seg, bot = dt(f"{sp}a", shown, font_size, "FF6A3D", "(w-text_w)/2", y_expr, border_opt, en)
+                    chain += seg
+                    seg, topd = dt(f"{sp}b", shown, font_size, text_colour, "(w-text_w)/2", y_expr, border_opt, en)
+                    chain += seg
+                    chain += f";[{topd}]crop=iw:{band}:0:ih*{centre_y_frac}-{band}[{top}]"
+                    nl = nxt()
+                    chain += f";[{bot}][{top}]overlay=0:H*{centre_y_frac}-{band}:enable='{en}'[{nl}]"
+                    last = nl
+                    continue
+                for d in range(depth_layers, 0, -1):
+                    o = d * depth_step
+                    seg, last = dt(last, shown, font_size, depth_rgb, f"(w-text_w)/2+{o}", f"{y_expr}+{o}", "", en)
+                    chain += seg
+                seg, last = dt(last, shown, font_size, text_colour, "(w-text_w)/2", y_expr, box_opt + border_opt, en)
+                chain += seg
+                continue
+            active = s % n
+            # Lay the words out left to right at their drawn size, so a popped word pushes its
+            # neighbours aside instead of overlapping them.
+            sizes = [pop_size if (fx == "pop" and k == active and (n > 1 or s == 1)) else font_size
+                     for k in range(n)]
+            xs, cur = [], 0
+            for k, word in enumerate(ws):
+                xs.append(cur)
+                cur += text_width(font_file, sizes[k], word) + space_w
+            total_w = cur - space_w
+            if box_opt:
+                # The box behind the whole line, drawn with invisible text; the words go on top.
+                seg, last = dt(last, shown, font_size, f"{text_colour}@0.0", "(w-text_w)/2", y_expr, box_opt, en)
+                chain += seg
+            for k, word in enumerate(ws):
+                colour = text_colour
+                if hl_mode == "spoken" and k == active and (n > 1 or s == 1):
+                    colour = hl_colour
+                elif hl_mode == "karaoke" and k <= min(s, n - 1):
+                    colour = hl_colour
+                elif hl_mode == "keywords" and k == min(1, n - 1):
+                    colour = hl_colour
+                size = font_size
+                dy = ""
+                is_fx = fx_drawn and k == active and (n > 1 or s == 1)
+                if is_fx and fx == "pop":
+                    size = pop_size
+                if is_fx and fx == "bounce":
+                    dy = f"-{bounce_px}"
+                x = f"(w-{total_w})/2+{xs[k]}"
+                # Font metrics, not the word's own ink, so words share one baseline.
+                # y_align=baseline: y is the baseline, so all words of a line share it.
+                word_y = f"(h*{centre_y_frac:.3f})+{round(size * 0.36)}"
+                for d in range(depth_layers, 0, -1):
+                    o = d * depth_step
+                    seg, last = dt(last, word, size, depth_rgb, f"{x}+{o}", f"{word_y}{dy}+{o}", ":y_align=baseline", en)
+                    chain += seg
+                seg, last = dt(last, word, size, colour, x, f"{word_y}{dy}", border_opt + ":y_align=baseline", en)
+                chain += seg
     chain += f";[{last}]null[{out_label}]"
-    # drawtext draws every word in one flat colour with a rectangular box, so only these
-    # features of the preset are on screen. The rest are listed in `not_rendered`.
+    # drawtext draws a flat colour with a rectangular box, so these are not drawn: the rounded
+    # bubble, typewriter reveal, emoji, speaker names, second language line. The rest is drawn
+    # word by word (highlight, pop, bounce), as stacked copies (depth) or as two clipped
+    # layers (gradient). They are listed in `not_rendered`.
     not_rendered = []
-    if p["highlight_mode"] != "none":
-        not_rendered.append(f"highlight_mode={p['highlight_mode']}")
+    if hl_mode != "none" and not hl_drawn:
+        # kinetic: the spoken word is drawn in the text's own colour, so it cannot be seen.
+        not_rendered.append(f"highlight_mode={hl_mode}")
     if p["box"] == "bubble":
         not_rendered.append("box=bubble (drawn as a rectangular block)")
-    for flag in ("gradient", "depth", "emoji", "speaker", "bilingual"):
+    for flag in ("emoji", "speaker", "bilingual"):
         if p.get(flag):
             not_rendered.append(flag)
-    effect = {"hormozi": "pop", "mrBeast": "pop", "kinetic": "bounce", "bounce": "bounce",
-              "typewriter": "typewriter"}.get(preset_key)
-    if effect:
-        not_rendered.append(f"effect={effect}")
+    if fx and not fx_drawn:
+        not_rendered.append(f"effect={fx}")
+    # In the app the outline is drawn 0.16 x font size wide (0.08 outwards) and the depth copies
+    # reach layers x 0.02 x font size (mrBeast 0.06), so the depth sits under the outline and
+    # cannot be seen. The fixture keeps has_depth true (the style has it) but it is not measurable.
+    if depth_layers > 0 and p["outline"] and depth_layers * 0.02 <= 0.08:
+        not_rendered.append("depth=hidden under the outline, as in the app")
     return chain, {
         "preset": preset_key,
         "words_per_chunk": words_per_chunk,
@@ -401,8 +539,10 @@ def subtitle_drawtext_chain(
         "box": "none" if p["box"] == "none" else "block",
         "box_color_argb": None if p["box"] == "none" else f"{round(box_alpha * 255):02X}{box_rgb}",
         "has_outline": bool(p["outline"]),
-        "highlight_mode": "none",
-        "effect": "none",
+        "highlight_mode": hl_mode if hl_drawn else "none",
+        "effect": fx if fx_drawn else "none",
+        "has_gradient": bool(gradient),
+        "has_depth": depth_layers > 0,
         "centre_x": 0.5,
         "centre_y": centre_y_frac,
         "font_size_frac": round(font_size / frame_h, 4),
@@ -411,7 +551,6 @@ def subtitle_drawtext_chain(
         "font_class": "system" if devanagari else p["font"],
         "not_rendered": not_rendered,
     }
-
 
 def headline_drawtext(total_s_on_screen: float, frame_w: int, frame_h: int, in_label: str, out_label: str) -> str:
     """A static headline in the upper frame, starting at t=0, shown for [total_s_on_screen]
@@ -459,6 +598,23 @@ def coloured_shot(idx: int, w: int, h: int, d: float, out_label: str) -> str:
     return f"color=c={colour}:s={w}x{h}:d={d:.3f}:r={FPS}[{out_label}]"
 
 
+def textured_shot(idx: int, w: int, h: int, d: float, out_label: str) -> str:
+    """A shot with structure: the shot colour plus nested boxes and an off-centre block that
+    differ per shot. A flat colour cannot show a zoom or a slide (scaling or moving a flat
+    picture changes nothing), so transitions that move the picture need this to be measurable."""
+    colour = SHOT_COLOURS[idx % len(SHOT_COLOURS)]
+    light = "white@0.85" if idx % 2 == 0 else "black@0.75"
+    dark = "black@0.75" if idx % 2 == 0 else "white@0.85"
+    k = idx % 3
+    boxes = [
+        f"drawbox=x=iw*0.08:y=ih*0.08:w=iw*0.84:h=ih*0.84:color={light}:t=iw*0.03",
+        f"drawbox=x=iw*0.22:y=ih*0.22:w=iw*0.56:h=ih*0.56:color={dark}:t=iw*0.03",
+        f"drawbox=x=iw*0.36:y=ih*0.36:w=iw*0.28:h=ih*0.28:color={light}:t=fill",
+        f"drawbox=x=iw*{0.10 + 0.08 * k:.2f}:y=ih*{0.12 + 0.10 * k:.2f}:w=iw*0.14:h=ih*0.10:color={dark}:t=fill",
+    ]
+    return f"color=c={colour}:s={w}x{h}:d={d:.3f}:r={FPS}," + ",".join(boxes) + f"[{out_label}]"
+
+
 def hard_cut_sequence(shot_lengths: list[float], w: int, h: int, out_label: str) -> str:
     labels = []
     chain_parts = []
@@ -485,7 +641,7 @@ def transition_sequence(
     is produced `transition_s` longer than its nominal length where it has a transition on
     either side, so the final concatenated duration matches `shot_lengths` exactly).
     `kinds` values: `cross_dissolve`, `fade_black`, `fade_white`, `slide_push`, `zoom`, `flash`,
-    `other` (an xfade kind StoryForge does not classify as one of the five, e.g. `pixelize`), or
+    `other` (an xfade kind StoryForge does not classify as one of the five, e.g. `circleopen`), or
     `hard_cut`.
     """
     n = len(shot_lengths)
@@ -501,7 +657,7 @@ def transition_sequence(
     for i in range(n):
         d = shot_lengths[i] + (dur[i - 1] / 2 if i > 0 else 0.0) + (dur[i] / 2 if i < n - 1 else 0.0)
         lbl = f"shot{i}"
-        parts.append(coloured_shot(i, w, h, d, lbl))
+        parts.append(textured_shot(i, w, h, d, lbl))
         labels.append(lbl)
     cur = labels[0]
     boundary = 0.0
@@ -514,6 +670,21 @@ def transition_sequence(
             parts.append(f"[{cur}][{nxt}]concat=n=2:v=1:a=0[{out_lbl}]")
             cur = out_lbl
             continue
+        # "zoom" is a zoom-through: the outgoing picture scales up about the centre to 1.5x, then
+        # the incoming picture settles down from 1.5x to 1x. (xfade's own `zoomin` mixes in
+        # white and blur, which is not the kind of change a zoom transition is.)
+        extra = ""
+        if kind == "zoom":
+            # xfade's P runs from 1 to 0, so q = 1 - P is the progress. a<n>/b<n>(x, y) read
+            # plane n of the outgoing/incoming picture.
+            q = "(1-P)"
+            sa = f"(1+{q})"
+            sb = f"(2-{q})"
+            def pick(src: str, sc: str) -> str:
+                xy = f"W/2+(X-W/2)/{sc},H/2+(Y-H/2)/{sc}"
+                return f"if(eq(PLANE,0),{src}0({xy}),if(eq(PLANE,1),{src}1({xy}),{src}2({xy})))"
+            zexpr = f"if(lt({q},0.5),{pick('a', sa)},{pick('b', sb)})"
+            extra = f":expr='{zexpr}'"
         xfade_kind = {
             "cross_dissolve": "fade",
             "fade_black": "fadeblack",
@@ -521,12 +692,12 @@ def transition_sequence(
             "slide_push": "slideleft",
             "zoom": "zoomin",
             "flash": "fadewhite",
-            "other": "pixelize",
+            "other": "circleopen",
         }[kind]
         offset_s = boundary - dur[i] / 2
         parts.append(
-            f"[{cur}][{nxt}]xfade=transition={xfade_kind}:duration={dur[i]:.3f}:"
-            f"offset={offset_s:.3f}[{out_lbl}]"
+            f"[{cur}][{nxt}]xfade=transition={'custom' if kind == 'zoom' else xfade_kind}:"
+            f"duration={dur[i]:.3f}:offset={offset_s:.3f}{extra}[{out_lbl}]"
         )
         cur = out_lbl
     parts.append(f"[{cur}]null[{out_label}]")
@@ -737,6 +908,8 @@ def fx_subtitle(out_dir: Path, preset_key: str, *, devanagari: bool = False):
             "has_outline": info["has_outline"],
             "highlight_mode": info["highlight_mode"],
             "effect": info["effect"],
+            "has_gradient": info["has_gradient"],
+            "has_depth": info["has_depth"],
             "centre_x": info["centre_x"],
             "centre_y": info["centre_y"],
             "font_size_frac": info["font_size_frac"],
@@ -1014,7 +1187,7 @@ def fx_hard_cuts_only(out_dir: Path):
 
 
 def fx_not_matched_other_transition(out_dir: Path):
-    """A `pixelize` xfade transition, a kind StoryForge does not classify as one of the five
+    """A `circleopen` (iris) xfade transition, a kind StoryForge does not classify as one of the five
     (Requirement 23.17 / `TransitionDetector.KIND_OTHER`)."""
     size = VERTICAL
     shot_s = 2.0
@@ -1064,9 +1237,12 @@ def fx_not_matched_camera_move(out_dir: Path):
     size = VERTICAL
     w, h = size
     total = 6.0
-    big_w = int(w * 1.4)
+    # The pan has to cross something: a flat colour looks the same however it moves. A textured
+    # picture twice the frame width, panned one frame width in 5 s (about 1.3 thumbnail cells
+    # per 0.2 s sample, inside the detector's +-3 cell search).
+    big_w = w * 2
     vf = (
-        f"color=c=0x3A5B8C:s={big_w}x{h}:d={total:.3f}:r={FPS}[big];"
+        textured_shot(0, big_w, h, total, "big") + ";"
         f"[big]crop={w}:{h}:x='(in_w-{w})*min(t/5,1)':y=0[vout]"
     )
     spans = speech_spans_for_pace(total, keep_s=0.35)

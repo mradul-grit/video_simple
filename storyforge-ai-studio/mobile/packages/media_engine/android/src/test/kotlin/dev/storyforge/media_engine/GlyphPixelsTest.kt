@@ -55,6 +55,18 @@ class GlyphPixelsTest {
     }
 
     @Test
+    fun antiAliasedEdgesAreNotAnOutline() {
+        // Thin strokes on a dark wall: a ring halfway between the white fill and the wall.
+        val wall = 0xFF2B2E37.toInt()
+        val c = Canvas(320, 120, wall)
+        bars(c, 0xFF95969B.toInt(), pad = 4)
+        bars(c, white)
+        val look = GlyphPixels.measure(c.raster(), textRect)
+        assertEquals(white, look.textColor)
+        assertNull(look.outlineColor)
+    }
+
+    @Test
     fun extrudedLayersBelowTheGlyphsAreDepth() {
         val c = Canvas(320, 120, bg)
         val brown = 0xFF7A2E0E.toInt()
@@ -126,6 +138,28 @@ class GlyphPixelsTest {
     }
 
     @Test
+    fun aLightBoxThatTheTextRectangleFillsIsABoxAndTheGlyphsKeepTheirColour() {
+        val dark = 0xFF141414.toInt()
+        val c = Canvas(320, 120, 0xFF2B2F36.toInt())
+        c.rect(30, 30, 290, 80, white)
+        bars(c, dark)
+        val look = GlyphPixels.measure(c.raster(), PxRect(30, 30, 290, 80))
+        assertEquals("block", look.boxKind)
+        assertTrue(GlyphPixels.l1(look.boxColor!!, white) < 40)
+        assertTrue(GlyphPixels.l1(look.textColor!!, dark) < 60)
+    }
+
+    @Test
+    fun aFaintBoxOverADarkWallIsStillABox() {
+        val wall = 0xFF3A3A3A.toInt()
+        val faint = 0xFF242424.toInt() // black at 40% over the wall: a luma step of about 22
+        val c = Canvas(320, 120, wall)
+        c.rect(24, 30, 296, 80, faint)
+        bars(c, white)
+        assertEquals("block", GlyphPixels.measure(c.raster(), textRect).boxKind)
+    }
+
+    @Test
     fun textOnAPlainWallHasNoBox() {
         val c = Canvas(320, 120, bg)
         bars(c, white)
@@ -136,5 +170,67 @@ class GlyphPixelsTest {
     fun nothingDrawnGivesNoColour() {
         val c = Canvas(320, 120, bg)
         assertNull(GlyphPixels.fillColour(c.raster(), textRect))
+    }
+
+    @Test
+    fun extrusionTheSameDarkColourAsTheOutlineStillCountsAsDepth() {
+        // Bars every 30 px with a 3 px black outline, plus a black layer pushed 3 px down and right.
+        val c = Canvas(440, 140, bg)
+        val xs = (0 until 12).map { 40 + it * 30 }
+        for (x in xs) c.rect(x, 53, x + 14, 86, black)
+        for (x in xs) c.rect(x - 3, 47, x + 11, 83, black)
+        for (x in xs) c.rect(x, 50, x + 8, 80, white)
+        val look = GlyphPixels.measure(c.raster(), PxRect(40, 50, 40 + 11 * 30 + 8, 80))
+        assertEquals(white, look.textColor)
+        assertNotNull(look.depthColor)
+    }
+
+    @Test
+    fun aPlainOutlineIsNotDepth() {
+        val c = Canvas(320, 120, bg)
+        bars(c, black, pad = 4)
+        bars(c, white)
+        assertNull(GlyphPixels.measure(c.raster(), textRect).depthColor)
+    }
+
+    @Test
+    fun aBoxWhoseEdgesLieOnBothSidesOfTheRectangleIsFound() {
+        // White box from y 91 to 140 around dark text, but the recogniser's rectangle starts 9 px
+        // above the box and stops 5 px above its bottom edge.
+        val c = Canvas(320, 200, 0xFF2A2D36.toInt())
+        c.rect(30, 91, 290, 140, white)
+        val ink = 0xFF141414.toInt()
+        for (x in barX.take(10)) c.rect(x, 102, x + 8, 128, ink)
+        val rect = PxRect(36, 82, 285, 135)
+        val look = GlyphPixels.measure(c.raster(), rect)
+        assertEquals("block", look.boxKind)
+        assertEquals(white, look.boxColor)
+        assertEquals(ink, look.textColor)
+        assertNotNull(look.glyphRect)
+    }
+
+    @Test
+    fun fillHeightIsTheRowsOfTheFillOnly() {
+        val c = Canvas(320, 120, bg)
+        bars(c, black, pad = 4)
+        bars(c, white)
+        val ink = GlyphPixels.wordInk(c.raster(), PxRect(40, 40, 40 + 11 * 20 + 8, 70))
+        assertEquals(white, ink.color)
+        assertEquals(30, ink.heightPx)
+    }
+
+    @Test
+    fun aWordNearTheBoxEdgeIsReadAgainstTheBoxColour() {
+        // White box from y 90 to 180 on a dark frame; an orange word ends 12 px from the right edge.
+        // The word rectangle is 4 px loose, so its background ring falls half outside the box.
+        val dark = 0xFF2B2F36.toInt()
+        val orange = 0xFFE8590C.toInt()
+        val c = Canvas(400, 260, dark)
+        c.rect(40, 90, 360, 180, white)
+        for (x in (0 until 8).map { 220 + it * 16 }) c.rect(x, 105, x + 10, 166, orange)
+        val word = PxRect(216, 101, 352, 171)
+        assertEquals(orange, GlyphPixels.fillColour(c.raster(), word, white))
+        // Without a box colour the same word keeps the ring-based reading.
+        assertEquals(GlyphPixels.fillColour(c.raster(), word), GlyphPixels.fillColour(c.raster(), word, null))
     }
 }

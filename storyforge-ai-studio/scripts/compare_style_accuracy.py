@@ -84,7 +84,15 @@ KNOWN_KIND = {
 TRANSITION_KINDS = ("cross_dissolve", "fade_colour", "zoom", "slide_push", "flash")
 KNOWN_SHAPE = {"landscape": "horizontal", "portrait": "portrait45"}
 KNOWN_NOT_MATCHED = {"transition": "other_transitions"}
-SUBTITLE_FEATURES = ("uppercase", "box", "has_outline", "highlight_mode", "effect")
+SUBTITLE_FEATURES = (
+    "uppercase",
+    "box",
+    "has_outline",
+    "highlight_mode",
+    "effect",
+    "has_gradient",
+    "has_depth",
+)
 
 NOTES = [
     "Tolerances are the Requirement 23 values and are unchanged.",
@@ -329,6 +337,19 @@ def _channels(v: int) -> tuple[int, int, int]:
     return (v >> 16) & 255, (v >> 8) & 255, v & 255
 
 
+BACKDROP_RGB = (0x2A, 0x2D, 0x36)  # flat picture behind the subtitles in every subtitle fixture
+
+
+def composite_over_backdrop(expected_hex: Any) -> Any:
+    """The drawn colour as it shows on the picture: alpha-blended over the fixtures' backdrop."""
+    v = parse_argb(expected_hex)
+    if v is None or (v >> 24) & 255 == 255:
+        return expected_hex
+    a = ((v >> 24) & 255) / 255.0
+    out = [round(a * c + (1 - a) * b) for c, b in zip(_channels(v), BACKDROP_RGB, strict=True)]
+    return argb_hex((255 << 24) | (out[0] << 16) | (out[1] << 8) | out[2])
+
+
 def check_colour(ctx: Ctx, field: str, expected_hex: Any, measured: Any) -> dict[str, Any]:
     dim = "subtitle_look"
     tol = TOL["subtitle_colour_channel"]
@@ -408,8 +429,10 @@ def style_rows(ctx: Ctx, k: dict[str, Any], skipped: set[str]) -> list[dict[str,
         "highlight_mode": k.get("highlight_mode"),
         "effect": k.get("effect"),
         "uppercase": k.get("uppercase"),
+        "has_gradient": k.get("has_gradient"),
+        "has_depth": k.get("has_depth"),
     }
-    names = {"has_outline": "outline"}
+    names = {"has_outline": "outline", "has_gradient": "gradient", "has_depth": "depth"}
     compared = {
         f: v
         for f, v in drawn.items()
@@ -455,7 +478,7 @@ def compare_subtitles(ctx: Ctx) -> list[dict[str, Any]]:
             continue
         if k[field] is None:
             rows.append(row(dim, field, NA, None, ctx.value(dim, field), "", "no known value"))
-        elif field in skipped:
+        elif field in skipped or field.replace("has_", "") in skipped:
             rows.append(
                 row(
                     dim, field, NA, k[field], ctx.value(dim, field), "", "not drawn in this fixture"
@@ -473,7 +496,7 @@ def compare_subtitles(ctx: Ctx) -> list[dict[str, Any]]:
         ("emoji", "has_emoji"),
         ("bilingual", "has_two_language_lines"),
     ):
-        if flag in skipped:
+        if flag in skipped and field not in k:
             rows.append(
                 row(dim, field, NA, None, ctx.value(dim, field), "", "not drawn in this fixture")
             )
@@ -483,10 +506,16 @@ def compare_subtitles(ctx: Ctx) -> list[dict[str, Any]]:
         if field in k:
             rows.append(check_abs(ctx, dim, dim, field, k[field], TOL["subtitle_centre"]))
     if "font_size_frac" in k:
+        # StyleProfile text_height_frac is the line box (font size x 1.15), as in style_applier.dart.
         r = check_rel(
-            ctx, dim, dim, "text_height_frac", k["font_size_frac"], TOL["subtitle_height_rel"]
+            ctx,
+            dim,
+            dim,
+            "text_height_frac",
+            k["font_size_frac"] * 1.15,
+            TOL["subtitle_height_rel"],
         )
-        r["field"] = "text_height_frac (known: font_size_frac)"
+        r["field"] = "text_height_frac (known: font_size_frac x 1.15 line height)"
         rows.append(r)
     if "text_color_argb" in k:
         rows.append(
@@ -494,7 +523,7 @@ def compare_subtitles(ctx: Ctx) -> list[dict[str, Any]]:
         )
     if k.get("box_color_argb") is not None and k.get("box") not in (None, "none"):
         rows.append(
-            check_colour(ctx, "box_color", k["box_color_argb"], ctx.value(dim, "box_color"))
+            check_colour(ctx, "box_color", composite_over_backdrop(k["box_color_argb"]), ctx.value(dim, "box_color"))
         )
     if "font_class" in k:
         rows.append(

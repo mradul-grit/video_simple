@@ -305,6 +305,23 @@ StyleProfile styleProfileFromMeasurement(
 
 String _s(double v) => v.toStringAsFixed(1);
 
+/// Share of the font size that the recogniser's text box covers: about 0.69 for Latin (cap
+/// height) and about 1.18 for Devanagari (matras and the headline bar), measured on the device.
+const double kLatinGlyphBoxOverFont = 0.69;
+const double kDevanagariGlyphBoxOverFont = 1.18;
+
+/// Line-box height ratio of the standard subtitle (see `kStandardSubtitleHeightFrac`).
+const double kSubtitleLineHeightRatio = 1.15;
+
+/// Converts the measured glyph-box height (fraction of the frame height) to the profile's
+/// `textHeightFrac`, which is the line box: font size times 1.15.
+double? lineBoxHeightFrac(double? glyphHeight, String? script) {
+  final g = _num(glyphHeight, 0, 1);
+  if (g == null) return null;
+  final ratio = script == 'devanagari' ? kDevanagariGlyphBoxOverFont : kLatinGlyphBoxOverFont;
+  return (g / ratio * kSubtitleLineHeightRatio).clamp(0, 1).toDouble();
+}
+
 double? _num(double? v, double min, double max) {
   if (v == null || !v.isFinite) return null;
   return v.clamp(min, max).toDouble();
@@ -423,7 +440,7 @@ SubtitleLookStyle _subtitle(StyleMeasurement m, bool hasPicture) {
     boxColor: _argb(m.subtitleBackColor),
     centreX: cx,
     centreY: cy,
-    textHeightFrac: _num(m.subtitleTextHeightFrac, 0, 1),
+    textHeightFrac: lineBoxHeightFrac(m.subtitleTextHeightFrac, m.subtitleScript),
     uppercase: m.subtitleUppercase,
     script: m.subtitleScript,
     box: m.subtitleBox,

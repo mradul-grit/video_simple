@@ -1,6 +1,7 @@
 package dev.storyforge.media_engine
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import kotlin.random.Random
 
@@ -86,5 +87,49 @@ class TransitionDetectorTest {
         }
         val w = build(a, b, 14) { when { it < 3 -> a; it > 10 -> b; it < 7 -> zoomed(a, 1f + (it - 2) * 0.2f); else -> zoomed(b, 1.8f - (it - 7) * 0.2f) } }
         assertEquals("zoom", TransitionDetector.classify(w).kind)
+    }
+    /** Zoom at scales between the tested ones, resampled bilinearly as a real decoder would. */
+    @Test fun zoomSmoothScales() {
+        val a = pic(1); val b = pic(2)
+        fun zoomed(p: ByteArray, s: Float): ByteArray = ByteArray(T * T) { i ->
+            val y = i / T; val x = i % T; val c = (T - 1) / 2f
+            val fy = (c + (y - c) / s); val fx = (c + (x - c) / s)
+            val y0 = fy.toInt().coerceIn(0, T - 2); val x0 = fx.toInt().coerceIn(0, T - 2)
+            val wy = fy - y0; val wx = fx - x0
+            fun g(yy: Int, xx: Int) = (p[yy * T + xx].toInt() and 0xFF).toFloat()
+            ((1 - wy) * ((1 - wx) * g(y0, x0) + wx * g(y0, x0 + 1)) + wy * ((1 - wx) * g(y0 + 1, x0) + wx * g(y0 + 1, x0 + 1))).toInt().toByte()
+        }
+        // 0.52 s zoom-through: old grows 1 -> 1.5, new settles 1.5 -> 1, inside a 0.88 s window.
+        val w = build(a, b, 23) {
+            val q = (it - 5) / 13f
+            when { it <= 5 -> a; it >= 18 -> b; q < 0.5f -> zoomed(a, 1f + q); else -> zoomed(b, 2f - q) }
+        }
+        val c = TransitionDetector.classify(w)
+        assertEquals("zoom", c.kind)
+        assertEquals(0.5, c.durationS!!, 0.1)
+    }
+    /** The ends of a linear dissolve look almost like the pictures; its length still reads in full. */
+    @Test fun dissolveLengthFromSlope() {
+        val a = pic(1); val b = pic(2)
+        // 0.48 s dissolve (12 steps of 0.04 s) in a 0.88 s window.
+        val w = build(a, b, 23) { when { it <= 5 -> a; it >= 17 -> b; else -> mix(a, b, (it - 5) / 12f) } }
+        val c = TransitionDetector.classify(w)
+        assertEquals("cross_dissolve", c.kind)
+        assertEquals(0.48, c.durationS!!, 0.06)
+    }
+    /** A flash that jumps straight to white is one big step, like a cut, but is still a flash. */
+    @Test fun flashWithOneJump() {
+        val a = pic(1); val b = pic(2); val wh = ByteArray(T * T) { 255.toByte() }
+        val w = build(a, b, 23) { when { it < 9 -> a; it < 11 -> wh; it == 11 -> mix(b, wh, 0.7f); it == 12 -> mix(b, wh, 0.4f); else -> b } }
+        assertEquals("flash", TransitionDetector.classify(w).kind)
+    }
+    /** The dense window covers a 0.5 s transition centred anywhere between two 0.2 s samples. */
+    @Test fun denseWindowCoversHalfSecondTransition() {
+        for (off in listOf(0.0, 0.1, 0.2)) {
+            val c = 5.0 + off
+            val t = TransitionDetector.denseTimes(5.0, 5.2, 20.0)
+            assertTrue(t.first() <= c - 0.3 && t.last() >= c + 0.3, "window $t for centre $c")
+            assertTrue(t.size <= TransitionDetector.MAX_WINDOW_FRAMES)
+        }
     }
 }

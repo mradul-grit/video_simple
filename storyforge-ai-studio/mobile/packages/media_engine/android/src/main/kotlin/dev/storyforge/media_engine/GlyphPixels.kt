@@ -37,7 +37,12 @@ internal class GlyphLook(
     val textColor: Int?,
     /** Share of the text rectangle covered by the glyph fill, 0..1. */
     val fillRatio: Double,
+    /** The rectangle inside a box that the recogniser's rectangle reached, where the glyphs are; else null. */
+    val glyphRect: PxRect? = null,
 )
+
+/** The fill colour of one word and the height in pixels of the rows its fill covers (0 when unknown). */
+internal class WordInk(val color: Int?, val heightPx: Int)
 
 /**
  * Pixel measures for the Subtitle_Features that need colour: text colour, outline, box (block or
@@ -51,24 +56,56 @@ internal object GlyphPixels {
     /** Pixels closer than this to a cluster centre belong to the cluster. */
     const val CLUSTER_DIST = 70
 
+    /**
+     * A second colour whose distances to the fill and to the background add up to at most this
+     * times the fill-to-background distance lies between the two: an anti-aliased edge, not an outline.
+     */
+    const val BLEND_SLACK = 1.15
+
     /** Fewer glyph pixels than this and no colour is reported. */
     const val MIN_FG = 12
 
+    /** A word fill this close to the box colour is the box, read as fill because the ring left the box. */
+    const val BOX_AS_FILL = 60
+
     /** A luma step this big between two rows (or columns) counts towards a box edge. */
-    const val EDGE_STEP = 14
+    const val EDGE_STEP = 8
 
     /** Share of the strip that must step the same way for the line to be a box edge. */
     const val EDGE_CONSISTENCY = 0.8
 
-    /** Colour of the glyph fill under [text], or null when it cannot be told. Used per word. */
-    fun fillColour(r: Raster, text: PxRect): Int? = analyse(r, text).textColor
+    /**
+     * Colour of the glyph fill under [text], or null when it cannot be told. Used per word.
+     * [background], when known (the colour of an opaque box behind the line), replaces the ring
+     * around the word: a word near the box edge has a ring half outside the box.
+     */
+    fun fillColour(r: Raster, text: PxRect, background: Int? = null): Int? = wordAnalysis(r, text, background).textColor
+
+    /** Fill colour and fill height of one word; [background] as in [fillColour]. */
+    fun wordInk(r: Raster, text: PxRect, background: Int? = null): WordInk {
+        val a = wordAnalysis(r, text, background)
+        return WordInk(a.textColor, a.fillHeightPx)
+    }
 
     /** Everything measurable under [text], including the box behind it. */
     fun measure(r: Raster, text: PxRect): GlyphLook {
         val rect = text.clipTo(r)
         if (rect.w < 4 || rect.h < 4) return empty()
         val box = detectBox(r, rect)
-        val look = analyse(r, rect)
+        // A box that fills the rectangle would be read as glyph fill, so measure inside it.
+        val inner: PxRect? = when {
+            box == null || !box.enclosed -> null
+            box.bounds != null -> {
+                val pad = max(3, box.bounds.h / 6)
+                PxRect(box.bounds.l + pad, box.bounds.t + pad, box.bounds.r - pad, box.bounds.b - pad)
+            }
+            else -> {
+                val pad = max(3, rect.h / 6)
+                PxRect(rect.l + pad, rect.t + pad, rect.r - pad, rect.b - pad)
+            }
+        }
+        val glyphRect = inner?.takeIf { it.w >= 4 && it.h >= 4 }
+        val look = analyse(r, glyphRect ?: rect)
         return GlyphLook(
             boxKind = box?.kind ?: "none",
             boxColor = box?.color,
@@ -77,7 +114,16 @@ internal object GlyphPixels {
             gradient = look.gradient,
             textColor = look.textColor,
             fillRatio = look.fillRatio,
+            glyphRect = if (box?.bounds != null) glyphRect else null,
         )
+    }
+
+    /** Spread between the largest and smallest channel: 0 for greys, large for saturated colours. */
+    fun chroma(c: Int): Int {
+        val rr = (c shr 16) and 255
+        val gg = (c shr 8) and 255
+        val bb = c and 255
+        return max(rr, max(gg, bb)) - min(rr, min(gg, bb))
     }
 
     private fun empty() = GlyphLook("none", null, null, null, false, null, 0.0)
@@ -103,7 +149,7 @@ internal object GlyphPixels {
 
     // ---------------------------------------------------------------- box
 
-    internal class BoxFind(val kind: String, val color: Int)
+    internal class BoxFind(val kind: String, val color: Int, val enclosed: Boolean = false, val bounds: PxRect? = null)
 
     /**
      * A box is a straight edge, parallel to the text, on both the top and the bottom side (or on
@@ -119,7 +165,7 @@ internal object GlyphPixels {
         val roomBelow = t.b + maxExt + 2 <= r.h
         val ok = (top >= 0 && bottom >= 0 && abs(top - bottom) <= max(4, (0.6 * h).roundToInt())) ||
             (top >= 0 && !roomBelow) || (bottom >= 0 && !roomAbove)
-        if (!ok) return null
+        if (!ok) return detectEnclosed(r, t) ?: detectLoose(r, t)
         val kTop = if (top >= 0) top else bottom
         val kBottom = if (bottom >= 0) bottom else top
 
@@ -160,6 +206,55 @@ internal object GlyphPixels {
         return BoxFind(kind, boxColor)
     }
 
+    /**
+     * A box the recogniser's text rectangle already covers (a light box with dark glyphs is read
+     * as one block): the edges sit within a pixel or two of the rectangle border, on all four
+     * sides. Returns the box and the rectangle inside it that holds the glyphs.
+     */
+    internal fun detectEnclosed(r: Raster, t: PxRect): BoxFind? {
+        val top = edgeOffset(r, t, TOP, 1, -2)
+        val bottom = edgeOffset(r, t, BOTTOM, 1, -2)
+        val left = edgeOffset(r, t, LEFT, 1, -2)
+        val right = edgeOffset(r, t, RIGHT, 1, -2)
+        if (top == NOT_FOUND || bottom == NOT_FOUND || left == NOT_FOUND || right == NOT_FOUND) return null
+        val ys = listOf(t.t - top + 3, t.b - 1 + bottom - 3)
+        val band = ArrayList<Int>()
+        for (y in ys) {
+            if (y !in 0 until r.h) continue
+            for (x in max(0, t.l) until min(r.w, t.r) step 2) band += r.at(x, y)
+        }
+        val colour = medianColour(band) ?: return null
+        if (band.count { l1(it, colour) <= 45 } < 0.8 * band.size) return null
+        return BoxFind("block", colour, enclosed = true)
+    }
+
+    /**
+     * A box whose edges lie a few pixels inside or outside the recogniser's rectangle (it often
+     * grows or shifts by a few pixels around a light box). All four edges must be found within a
+     * quarter of the rectangle height inside to its full height outside, and the band just inside
+     * the top and bottom edges must be one colour.
+     */
+    internal fun detectLoose(r: Raster, t: PxRect): BoxFind? {
+        val h = t.h
+        val inside = -max(3, h / 4)
+        val top = edgeOffset(r, t, TOP, max(6, h / 2), inside)
+        val bottom = edgeOffset(r, t, BOTTOM, max(6, h / 2), inside)
+        val left = edgeOffset(r, t, LEFT, max(8, h), inside)
+        val right = edgeOffset(r, t, RIGHT, max(8, h), inside)
+        if (top == NOT_FOUND || bottom == NOT_FOUND || left == NOT_FOUND || right == NOT_FOUND) return null
+        val bounds = PxRect(t.l - left, t.t - top, t.r + right, t.b + bottom)
+        if (bounds.w < 8 || bounds.h < 8) return null
+        val band = ArrayList<Int>()
+        for (y in listOf(bounds.t + 2, bounds.b - 3)) {
+            if (y !in 0 until r.h) continue
+            for (x in max(0, bounds.l + 3) until min(r.w, bounds.r - 3) step 2) band += r.at(x, y)
+        }
+        val colour = medianColour(band) ?: return null
+        if (band.count { l1(it, colour) <= 45 } < 0.8 * band.size) return null
+        return BoxFind("block", colour, enclosed = true, bounds = bounds)
+    }
+
+    private const val NOT_FOUND = Int.MIN_VALUE
     private const val TOP = 0
     private const val BOTTOM = 1
     private const val LEFT = 2
@@ -169,8 +264,8 @@ internal object GlyphPixels {
      * Distance in pixels from the text edge to the first line of luma steps shared by at least
      * [EDGE_CONSISTENCY] of the strip beside the text, or -1.
      */
-    private fun edgeOffset(r: Raster, t: PxRect, side: Int, maxExt: Int): Int {
-        for (k in 2..maxExt) {
+    private fun edgeOffset(r: Raster, t: PxRect, side: Int, maxExt: Int, minExt: Int = 2): Int {
+        for (k in minExt..maxExt) {
             var pos = 0
             var neg = 0
             var n = 0
@@ -178,7 +273,7 @@ internal object GlyphPixels {
             // Side edges use the middle half of the text height, so rounded corners do not hide them.
             val from = if (horizontal) max(0, t.l) else max(0, t.t + t.h / 4)
             val to = if (horizontal) min(r.w, t.r) else min(r.h, t.b - t.h / 4)
-            if (to <= from) return -1
+            if (to <= from) return NOT_FOUND
             for (i in from until to) {
                 val inX: Int
                 val inY: Int
@@ -190,14 +285,14 @@ internal object GlyphPixels {
                     LEFT -> { inX = t.l - k; inY = i; outX = t.l - k - 1; outY = i }
                     else -> { inX = t.r - 1 + k; inY = i; outX = t.r + k; outY = i }
                 }
-                if (outX !in 0 until r.w || outY !in 0 until r.h || inX !in 0 until r.w || inY !in 0 until r.h) return -1
+                if (outX !in 0 until r.w || outY !in 0 until r.h || inX !in 0 until r.w || inY !in 0 until r.h) return NOT_FOUND
                 val d = luma(r.at(outX, outY)) - luma(r.at(inX, inY))
                 n++
                 if (d >= EDGE_STEP) pos++ else if (d <= -EDGE_STEP) neg++
             }
             if (max(pos, neg) >= EDGE_CONSISTENCY * n) return k
         }
-        return -1
+        return NOT_FOUND
     }
 
     // ---------------------------------------------------------------- glyph colours
@@ -217,9 +312,23 @@ internal object GlyphPixels {
         val depthColor: Int?,
         val gradient: Boolean,
         val fillRatio: Double,
+        val fillHeightPx: Int = 0,
     )
 
-    private fun analyse(r: Raster, text: PxRect): Analysis {
+    /** The word read against its own ring; when that reads the box itself as the fill, again against [background]. */
+    private fun wordAnalysis(r: Raster, text: PxRect, background: Int?): Analysis {
+        val a = analyse(r, text)
+        if (background == null || a.textColor == null || l1(a.textColor, background) > BOX_AS_FILL) return a
+        return analyse(r, text, background)
+    }
+
+    /** The box colour to use as word background: only an opaque, one-colour box. */
+    fun wordBackground(look: GlyphLook): Int? {
+        val c = look.boxColor ?: return null
+        return if (look.boxKind != "none" && (c ushr 24) == 0xFF) c else null
+    }
+
+    private fun analyse(r: Raster, text: PxRect, background: Int? = null): Analysis {
         val none = Analysis(null, null, null, false, 0.0)
         val rect = text.clipTo(r)
         if (rect.w < 2 || rect.h < 2) return none
@@ -243,7 +352,7 @@ internal object GlyphPixels {
                 if (((x + y) and 1) == 0) ring += r.at(x, y)
             }
         }
-        val bg = medianColour(ring) ?: r.at(rect.l, rect.t)
+        val bg = background ?: medianColour(ring) ?: r.at(rect.l, rect.t)
 
         val fg = BooleanArray(rw * rh)
         var fgCount = 0
@@ -323,7 +432,10 @@ internal object GlyphPixels {
         fillLike += main
         for (c in used) {
             if (c === main) continue
-            if (c.exposure(0) >= 0.12 && c.exposure(1) >= 0.12 &&
+            // Anti-aliased edges of thin strokes (Devanagari, light weights) are a mix of fill and
+            // background: exposed on all sides like an outline, but their colour lies between the two.
+            val edgeBlend = l1(c.centre, main.centre) + l1(c.centre, bg) <= BLEND_SLACK * l1(main.centre, bg)
+            if (!edgeBlend && c.exposure(0) >= 0.12 && c.exposure(1) >= 0.12 &&
                 c.exposure(0) + c.exposure(1) >= main.exposure(0) + main.exposure(1) + 0.15
             ) {
                 if (outline == null || c.count > outline.count) outline = c
@@ -343,11 +455,15 @@ internal object GlyphPixels {
         val leftHalf = ArrayList<Int>()
         val rightHalf = ArrayList<Int>()
         var fillPixels = 0
+        var fillTop = rh
+        var fillBottom = -1
         for (y in 0 until rh) {
             for (x in 0 until rw) {
                 val ci = clusterOf[y * rw + x]
                 if (ci < 0 || ci !in fillIdx) continue
                 fillPixels++
+                if (y < fillTop) fillTop = y
+                if (y > fillBottom) fillBottom = y
                 val c = r.at(region.l + x, region.t + y)
                 if (y < 0.4 * rh) topBand += c else if (y >= 0.6 * rh) bottomBand += c
                 if (x < rw / 2) leftHalf += c else rightHalf += c
@@ -366,13 +482,82 @@ internal object GlyphPixels {
                 textColour = top
             }
         }
+        val depthColour = depth?.centre ?: extrusionColour(r, rect, bg, fillLike.map { it.centre })
         return Analysis(
             textColor = textColour,
             outlineColor = outline?.centre,
-            depthColor = depth?.centre,
+            depthColor = depthColour,
             gradient = gradient,
             fillRatio = fillPixels.toDouble() / (rect.w.toDouble() * rect.h),
+            fillHeightPx = if (fillBottom >= fillTop) fillBottom - fillTop + 1 else 0,
         )
+    }
+
+    /**
+     * Extruded (3D) text that the cluster test misses because its layers are the same dark colour
+     * as an outline: the non-fill pixels hug the fill more on the lower and right sides than on the
+     * upper and left sides (a flat outline is even all round). Looks up to half the text height
+     * beyond the glyphs. Returns the colour of the lower layer, or null when the text is flat.
+     */
+    private fun extrusionColour(r: Raster, rect: PxRect, bg: Int, fills: List<Int>): Int? {
+        val cap = max(2, rect.h / 2)
+        val area = rect.grow(cap).clipTo(r)
+        fun fill(x: Int, y: Int): Boolean {
+            val c = r.at(x, y)
+            return l1(c, bg) > FG_DIST && fills.any { l1(c, it) <= CLUSTER_DIST }
+        }
+        fun dark(x: Int, y: Int): Boolean {
+            val c = r.at(x, y)
+            return l1(c, bg) > FG_DIST && fills.none { l1(c, it) <= CLUSTER_DIST }
+        }
+        var runs = 0
+        var up = 0L
+        var down = 0L
+        val below = ArrayList<Int>()
+        for (x in max(area.l, rect.l) until min(area.r, rect.r)) {
+            var y = rect.t
+            while (y < rect.b) {
+                if (!fill(x, y)) { y++; continue }
+                var yy = y
+                while (yy < area.b && fill(x, yy)) yy++
+                var u = 0
+                while (u < cap && y - 1 - u >= area.t && dark(x, y - 1 - u)) u++
+                var d = 0
+                while (d < cap && yy + d < area.b && dark(x, yy + d)) {
+                    if (below.size < 400) below += r.at(x, yy + d)
+                    d++
+                }
+                up += u
+                down += d
+                runs++
+                y = yy
+            }
+        }
+        if (runs < 12) return null
+        var rn = 0
+        var left = 0L
+        var right = 0L
+        for (y in rect.t until rect.b) {
+            var x = rect.l
+            while (x < rect.r) {
+                if (!fill(x, y)) { x++; continue }
+                var xx = x
+                while (xx < area.r && fill(xx, y)) xx++
+                var l = 0
+                while (l < cap && x - 1 - l >= area.l && dark(x - 1 - l, y)) l++
+                var rr = 0
+                while (rr < cap && xx + rr < area.r && dark(xx + rr, y)) rr++
+                left += l
+                right += rr
+                rn++
+                x = xx
+            }
+        }
+        if (rn < 12) return null
+        val vertical = (down - up).toDouble() / runs
+        val horizontal = (right - left).toDouble() / rn
+        // A drop shadow only falls downwards; an extrusion goes down and to the right.
+        return if (vertical >= max(1.2, 0.05 * rect.h) && horizontal >= max(0.8, 0.03 * rect.h)) medianColour(below) else null
     }
 
     /** Mean height, in pixels, of the depth cluster's vertical runs under fill pixels. */

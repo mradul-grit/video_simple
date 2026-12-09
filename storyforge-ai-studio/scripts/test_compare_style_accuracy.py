@@ -159,6 +159,21 @@ def test_subtitle_style_same_features_counts_as_correct():
     assert rows["style_category"]["status"] == c.FAIL
 
 
+def test_depth_hidden_under_outline_is_not_applicable_and_does_not_decide_the_style():
+    drawn = {"box": "none", "has_outline": True, "highlight_mode": "spoken", "effect": "pop",
+             "uppercase": True, "has_gradient": False}
+    known = {"subtitle_look": {
+        "target_style": "mrBeast", **drawn, "has_depth": True,
+        "not_rendered": ["depth=hidden under the outline, as in the app"]}}
+    check = {"chosen": "hormozi", "target": "mrBeast",
+             "chosen_features": {**drawn, "has_depth": False},
+             "target_features": {**drawn, "has_depth": True}}
+    profile = measured(subtitle_look={"has_depth": False})
+    rows = by_field(c.compare_fixture("f", known, ok_result(profile, style_check=check)))
+    assert rows["has_depth"]["status"] == c.NA
+    assert rows["style_category"]["status"] == c.PASS
+
+
 def test_subtitle_colour_channels_within_30():
     known = {"subtitle_look": {"text_color_argb": "FFFFFFFF"}}
     near = measured(subtitle_look={"text_color": 0xFFE2E2E2})  # 29 off in each channel
@@ -294,3 +309,10 @@ def test_report_files_summary_and_timing(tmp_path: Path):
     text = (out / "report.md").read_text(encoding="utf-8")
     assert "## Per dimension" in text and "| transitions |" in text
     assert "Missing results:** c" in text
+
+
+def test_semi_transparent_box_is_compared_as_composited_over_the_backdrop():
+    # 40% black over the 2A2D36 backdrop shows as 60% of the backdrop.
+    assert c.composite_over_backdrop("66000000") == "FF191B20"
+    assert c.composite_over_backdrop("FFFFFFFF") == "FFFFFFFF"
+    assert c.composite_over_backdrop(None) is None
