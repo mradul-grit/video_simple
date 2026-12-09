@@ -35,6 +35,48 @@ void main() {
     }
   });
 
+  // What scripts/make_style_fixtures.py draws for these fixtures (task 14.4): the matcher must
+  // pick the target style from the drawn features alone.
+  test('the features drawn by the accuracy fixtures pick their target style', () {
+    SubtitleLookStyle drawn({
+      bool outline = true,
+      String hl = 'spoken',
+      String effect = 'none',
+      bool gradient = false,
+      bool depth = false,
+      bool? upper = true,
+    }) => SubtitleLookStyle(
+      status: const DimensionStatus.matched(),
+      hasSubtitles: true,
+      box: 'none',
+      hasOutline: outline,
+      highlightMode: hl,
+      effect: effect,
+      hasGradient: gradient,
+      hasDepth: depth,
+      uppercase: upper,
+    );
+    final cases = {
+      'hormozi': drawn(effect: 'pop'),
+      'mrBeast': drawn(effect: 'pop', depth: true),
+      'bounce': drawn(effect: 'bounce'),
+      // kinetic's highlight is its own text colour, so no highlight can be seen.
+      'kinetic': drawn(hl: 'none', effect: 'bounce'),
+      'gradient': drawn(hl: 'none', gradient: true),
+      'karaoke': drawn(hl: 'karaoke', upper: false),
+      'highlight': drawn(outline: false, upper: null), // Devanagari: no letter case
+    };
+    // Kinetic and Bounce have the same measurable features, so either may stand for the other.
+    cases.forEach((target, m) {
+      final got = nearestSubtitleStyle(m).styleCategory;
+      final same = subtitleMismatchCount(
+        measuredFrom(presetLook(SubtitleStyle.values.byName(target))),
+        presetLook(SubtitleStyle.values.byName(got)),
+      );
+      expect(got == target || same == 0, isTrue, reason: '$target -> $got');
+    });
+  });
+
   test('gated styles are not chosen without their signal', () {
     for (final s in [SubtitleStyle.speakerBased, SubtitleStyle.emoji, SubtitleStyle.bilingual]) {
       final got = nearestSubtitleStyle(measuredFrom(presetLook(s))).styleCategory;

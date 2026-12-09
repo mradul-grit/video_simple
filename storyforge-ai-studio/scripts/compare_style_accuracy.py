@@ -84,7 +84,15 @@ KNOWN_KIND = {
 TRANSITION_KINDS = ("cross_dissolve", "fade_colour", "zoom", "slide_push", "flash")
 KNOWN_SHAPE = {"landscape": "horizontal", "portrait": "portrait45"}
 KNOWN_NOT_MATCHED = {"transition": "other_transitions"}
-SUBTITLE_FEATURES = ("uppercase", "box", "has_outline", "highlight_mode", "effect")
+SUBTITLE_FEATURES = (
+    "uppercase",
+    "box",
+    "has_outline",
+    "highlight_mode",
+    "effect",
+    "has_gradient",
+    "has_depth",
+)
 
 NOTES = [
     "Tolerances are the Requirement 23 values and are unchanged.",
@@ -408,8 +416,10 @@ def style_rows(ctx: Ctx, k: dict[str, Any], skipped: set[str]) -> list[dict[str,
         "highlight_mode": k.get("highlight_mode"),
         "effect": k.get("effect"),
         "uppercase": k.get("uppercase"),
+        "has_gradient": k.get("has_gradient"),
+        "has_depth": k.get("has_depth"),
     }
-    names = {"has_outline": "outline"}
+    names = {"has_outline": "outline", "has_gradient": "gradient", "has_depth": "depth"}
     compared = {
         f: v
         for f, v in drawn.items()

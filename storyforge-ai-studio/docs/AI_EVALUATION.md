@@ -19,7 +19,7 @@
 Synthetic_References with known style values (Requirement 23) are built by
 `scripts/make-style-fixtures.ps1` into `D:\storyforge\style_fixtures`, with a `known.json` per
 video. See `scripts/README_style_fixtures.md` for the fixture list and its limits (drawn face,
-tone "speech", flat-colour subtitles).
+tone "speech", drawtext subtitles).
 
 ## Style accuracy on the device (reference-style-edit, Requirement 23)
 
@@ -58,7 +58,35 @@ Main failures:
   bubbleBox and minimalClean were not detected. **Box detection changed, not re-run on the
   phone:** the luma edge step dropped from 14 to 8 (faint 40% boxes), and a box the recogniser's
   rectangle already fills (light box, dark glyphs) is now found from edges at the rectangle border,
-  with the glyph colour measured inside it. The other style mismatches are untouched.
+  with the glyph colour measured inside it.
+  **Remaining style picks (bounce, gradient, hormozi, karaoke, kinetic, mrBeast, two Devanagari):
+  fixed in the fixtures and one analyzer check, not re-run on the phone.** The per-fixture
+  results show the analyzer measured what the fixtures drew: every word in one flat colour, no
+  effect, no gradient, no depth. With only uppercase and outline to go on, the matcher's first
+  tie (Cinematic, or Bold white without uppercase) won. The fixtures did not draw the features
+  that set these styles apart. `make_style_fixtures.py` now draws them:
+  - highlight (spoken word, growing karaoke fill, fixed keyword) and pop (1.3x taller word) or
+    bounce (word lifted by 0.6 of the font size), word by word in steps inside each 1.2 s chunk,
+    on one baseline, with a popped word pushing its neighbours aside;
+  - 3D depth as stacked copies shifted by 2% of the font size, as `SubtitleLook.kt` draws it
+    (threeD 6 layers, mrBeast 3 near-black layers behind the black outline);
+  - the gradient as a top colour over a bottom colour across the glyph height.
+  `known.json` now holds `highlight_mode`, `effect`, `has_gradient` and `has_depth` as drawn.
+  Still not drawn and listed in `not_rendered`: typewriter reveal, the rounded bubble, emoji,
+  speaker names, the second language line, and kinetic's highlight (it is the text's own
+  colour). Kinetic and Bounce then have the same measurable features, so either counts.
+  The filter graph is read from a file (`-/filter_complex`), because word-by-word graphs pass
+  Windows' 32k command-line limit.
+  Devanagari: both fixtures measured an outline that is not drawn (and Bilingual Devanagari a
+  keyword highlight). The thin strokes' anti-aliased edges, a mix of the white fill and the
+  wall, formed a second colour cluster exposed on all sides, which `GlyphPixels` took for an
+  outline. A cluster whose colour lies between the fill and the background
+  (`BLEND_SLACK` 1.15 of the fill-to-background distance) can no longer be the outline.
+  The keyword highlight on Bilingual Devanagari is not explained by the PC-side checks and may
+  remain after the phone run.
+  Tests: `scripts/test_make_style_fixtures.py` (drawn features per preset),
+  `GlyphPixelsTest.antiAliasedEdgesAreNotAnOutline`, and a `subtitle_matcher_test.dart` case
+  that the drawn feature sets pick their target style.
 - Transitions: hard cuts are never misread (0 of 5), but single-kind fixtures read most boundaries
   as hard cuts or another kind (rates 0.25 against 1.0); zoom is never detected; dissolve
   durations come out near 0.2 s against 0.5 s. `transition_mix`: 3 of 6 boundaries correct (needs 90%).
@@ -94,8 +122,20 @@ Main failures:
   thumbnail cells per 0.2 s sample); `ShotDetector.hasCameraMove` finds it on the PC-decoded
   frames. Known limit: pans slower than about one thumbnail cell (1/32 of the width) per 0.2 s
   are not detected.
-- Zoom, framing and pictures are n/a: ML Kit does not find the drawn stand-in face. These need
-  fixtures built with `-FaceSource` and a real face clip.
+- Zoom, framing and pictures are n/a: ML Kit does not find the drawn stand-in face. **Still n/a;
+  the owner must provide a face clip.** No royalty-free or synthetic photorealistic face video
+  exists on this PC (searched `D:\storyforge` and the repo, 2026-12-09). The phone recordings under
+  `D:\storyforge\enh_bench` show real people with no recorded consent or licence for test use,
+  so they were not used, and no images of people were downloaded. To close these rows, the owner
+  provides one clip and rebuilds the fixtures:
+  - one person, face fully in frame and roughly centred, looking at the camera, steady light,
+    no other faces; at least 1080x1920 (or larger, it is scaled and cropped); at least 32 s long
+    (`pictures_card` is 30 s);
+  - recorded by the owner with the person's consent, or a stock clip whose licence allows test
+    use; keep it out of the repo;
+  - build: `scripts\make-style-fixtures.ps1 -FaceSource <path>`, then
+    `scripts\run-style-accuracy.ps1`. The face fixtures then carry `face_stand_in: false`, and a
+    missing face counts as a fail instead of n/a.
 - Colour look and music level are recorded only (known.json holds ffmpeg settings and an
   uncalibrated level, not measures).
 

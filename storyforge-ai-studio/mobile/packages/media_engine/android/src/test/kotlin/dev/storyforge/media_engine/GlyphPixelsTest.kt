@@ -55,6 +55,18 @@ class GlyphPixelsTest {
     }
 
     @Test
+    fun antiAliasedEdgesAreNotAnOutline() {
+        // Thin strokes on a dark wall: a ring halfway between the white fill and the wall.
+        val wall = 0xFF2B2E37.toInt()
+        val c = Canvas(320, 120, wall)
+        bars(c, 0xFF95969B.toInt(), pad = 4)
+        bars(c, white)
+        val look = GlyphPixels.measure(c.raster(), textRect)
+        assertEquals(white, look.textColor)
+        assertNull(look.outlineColor)
+    }
+
+    @Test
     fun extrudedLayersBelowTheGlyphsAreDepth() {
         val c = Canvas(320, 120, bg)
         val brown = 0xFF7A2E0E.toInt()

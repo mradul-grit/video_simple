@@ -32,9 +32,11 @@ fields that are present, using the Requirement 23 tolerances.
   Do not use other people's videos.
 - **Speech.** Speech is 220 Hz tone bursts with silent pauses of a known length. It exercises the
   Kept_Pause and Pace logic, not real speech.
-- **Subtitles.** drawtext draws each chunk in one flat colour inside a rectangular box. Highlight
-  modes, pop/bounce/typewriter, gradient, 3D depth, emoji, speaker names, bilingual lines and the
-  rounded bubble are not drawn. `subtitle_look.not_rendered` lists what is missing, and
+- **Subtitles.** drawtext draws the chunks with a rectangular box. Highlight modes and pop/bounce
+  are drawn word by word in steps; 3D depth as stacked shifted copies; the gradient as two colours
+  split across the glyph height. Typewriter reveal, emoji, speaker names, bilingual lines, the
+  rounded bubble and kinetic's same-colour highlight are not drawn. `subtitle_look.not_rendered`
+  lists what is missing, and
   `target_style` is the preset being imitated. Following Requirement 23.8, any style with the
   same measured features counts as correct.
 - **Music level and colour look.** The music bed level relative to speech (`level_db`) is left

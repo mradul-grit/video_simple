@@ -51,6 +51,12 @@ internal object GlyphPixels {
     /** Pixels closer than this to a cluster centre belong to the cluster. */
     const val CLUSTER_DIST = 70
 
+    /**
+     * A second colour whose distances to the fill and to the background add up to at most this
+     * times the fill-to-background distance lies between the two: an anti-aliased edge, not an outline.
+     */
+    const val BLEND_SLACK = 1.15
+
     /** Fewer glyph pixels than this and no colour is reported. */
     const val MIN_FG = 12
 
@@ -351,7 +357,10 @@ internal object GlyphPixels {
         fillLike += main
         for (c in used) {
             if (c === main) continue
-            if (c.exposure(0) >= 0.12 && c.exposure(1) >= 0.12 &&
+            // Anti-aliased edges of thin strokes (Devanagari, light weights) are a mix of fill and
+            // background: exposed on all sides like an outline, but their colour lies between the two.
+            val edgeBlend = l1(c.centre, main.centre) + l1(c.centre, bg) <= BLEND_SLACK * l1(main.centre, bg)
+            if (!edgeBlend && c.exposure(0) >= 0.12 && c.exposure(1) >= 0.12 &&
                 c.exposure(0) + c.exposure(1) >= main.exposure(0) + main.exposure(1) + 0.15
             ) {
                 if (outline == null || c.count > outline.count) outline = c
