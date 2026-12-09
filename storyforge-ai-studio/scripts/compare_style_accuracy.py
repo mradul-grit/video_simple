@@ -337,6 +337,19 @@ def _channels(v: int) -> tuple[int, int, int]:
     return (v >> 16) & 255, (v >> 8) & 255, v & 255
 
 
+BACKDROP_RGB = (0x2A, 0x2D, 0x36)  # flat picture behind the subtitles in every subtitle fixture
+
+
+def composite_over_backdrop(expected_hex: Any) -> Any:
+    """The drawn colour as it shows on the picture: alpha-blended over the fixtures' backdrop."""
+    v = parse_argb(expected_hex)
+    if v is None or (v >> 24) & 255 == 255:
+        return expected_hex
+    a = ((v >> 24) & 255) / 255.0
+    out = [round(a * c + (1 - a) * b) for c, b in zip(_channels(v), BACKDROP_RGB, strict=True)]
+    return argb_hex((255 << 24) | (out[0] << 16) | (out[1] << 8) | out[2])
+
+
 def check_colour(ctx: Ctx, field: str, expected_hex: Any, measured: Any) -> dict[str, Any]:
     dim = "subtitle_look"
     tol = TOL["subtitle_colour_channel"]
@@ -510,7 +523,7 @@ def compare_subtitles(ctx: Ctx) -> list[dict[str, Any]]:
         )
     if k.get("box_color_argb") is not None and k.get("box") not in (None, "none"):
         rows.append(
-            check_colour(ctx, "box_color", k["box_color_argb"], ctx.value(dim, "box_color"))
+            check_colour(ctx, "box_color", composite_over_backdrop(k["box_color_argb"]), ctx.value(dim, "box_color"))
         )
     if "font_class" in k:
         rows.append(

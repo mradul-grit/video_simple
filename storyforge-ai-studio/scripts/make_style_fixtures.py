@@ -321,7 +321,7 @@ SUBTITLE_PRESETS: dict[str, dict] = {
     "gradient": dict(text="FFE259", highlight=None, box="none", outline=True, uppercase=True,
                       highlight_mode="none", words=3, font="montserratBlack", gradient=True),
     "threeD": dict(text="FFF4D6", highlight="FFC21A", box="none", outline=False, uppercase=True,
-                    highlight_mode="none", words=3, font="luckiestGuy", depth=True),
+                    highlight_mode="spoken", words=3, font="luckiestGuy", depth=True),
     "bilingual": dict(text="FFFFFF", highlight=None, box="none", outline=False, uppercase=False,
                        highlight_mode="none", words=3, font="system", bilingual=True),
 }

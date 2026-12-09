@@ -171,4 +171,51 @@ class GlyphPixelsTest {
         val c = Canvas(320, 120, bg)
         assertNull(GlyphPixels.fillColour(c.raster(), textRect))
     }
+
+    @Test
+    fun extrusionTheSameDarkColourAsTheOutlineStillCountsAsDepth() {
+        // Bars every 30 px with a 3 px black outline, plus a black layer pushed 3 px down and right.
+        val c = Canvas(440, 140, bg)
+        val xs = (0 until 12).map { 40 + it * 30 }
+        for (x in xs) c.rect(x, 53, x + 14, 86, black)
+        for (x in xs) c.rect(x - 3, 47, x + 11, 83, black)
+        for (x in xs) c.rect(x, 50, x + 8, 80, white)
+        val look = GlyphPixels.measure(c.raster(), PxRect(40, 50, 40 + 11 * 30 + 8, 80))
+        assertEquals(white, look.textColor)
+        assertNotNull(look.depthColor)
+    }
+
+    @Test
+    fun aPlainOutlineIsNotDepth() {
+        val c = Canvas(320, 120, bg)
+        bars(c, black, pad = 4)
+        bars(c, white)
+        assertNull(GlyphPixels.measure(c.raster(), textRect).depthColor)
+    }
+
+    @Test
+    fun aBoxWhoseEdgesLieOnBothSidesOfTheRectangleIsFound() {
+        // White box from y 91 to 140 around dark text, but the recogniser's rectangle starts 9 px
+        // above the box and stops 5 px above its bottom edge.
+        val c = Canvas(320, 200, 0xFF2A2D36.toInt())
+        c.rect(30, 91, 290, 140, white)
+        val ink = 0xFF141414.toInt()
+        for (x in barX.take(10)) c.rect(x, 102, x + 8, 128, ink)
+        val rect = PxRect(36, 82, 285, 135)
+        val look = GlyphPixels.measure(c.raster(), rect)
+        assertEquals("block", look.boxKind)
+        assertEquals(white, look.boxColor)
+        assertEquals(ink, look.textColor)
+        assertNotNull(look.glyphRect)
+    }
+
+    @Test
+    fun fillHeightIsTheRowsOfTheFillOnly() {
+        val c = Canvas(320, 120, bg)
+        bars(c, black, pad = 4)
+        bars(c, white)
+        val ink = GlyphPixels.wordInk(c.raster(), PxRect(40, 40, 40 + 11 * 20 + 8, 70))
+        assertEquals(white, ink.color)
+        assertEquals(30, ink.heightPx)
+    }
 }

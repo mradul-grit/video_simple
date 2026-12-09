@@ -184,8 +184,15 @@ internal class TextRegionDetector(
             bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
             val raster = Raster(bmp.width, bmp.height, px)
             val look = GlyphPixels.measure(raster, rect(o.box, bmp.width, bmp.height))
-            val wordColours = o.words.map { GlyphPixels.fillColour(raster, rect(it.box, bmp.width, bmp.height)) ?: 0 }
-            looks += RefineLook(look, TextAnalysis.highlightFrom(wordColours, look.textColor))
+            // Inside a box the recogniser's word rectangles reach the box edges; measure the glyphs only.
+            val inner = look.glyphRect
+            val inks = o.words.map { wd ->
+                val wr = rect(wd.box, bmp.width, bmp.height)
+                val clipped = if (inner == null) wr else PxRect(max(wr.l, inner.l), max(wr.t, inner.t), min(wr.r, inner.r), min(wr.b, inner.b))
+                if (clipped.w < 2 || clipped.h < 2) WordInk(null, 0) else GlyphPixels.wordInk(raster, clipped)
+            }
+            val wordColours = inks.map { it.color ?: 0 }
+            looks += RefineLook(look, TextAnalysis.highlightFrom(wordColours, look.textColor), wordColours, inks.map { it.heightPx }, bmp.height)
         }
         return TextAnalysis.merge(timed, looks)
     }

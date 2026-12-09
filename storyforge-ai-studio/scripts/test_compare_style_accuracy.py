@@ -294,3 +294,10 @@ def test_report_files_summary_and_timing(tmp_path: Path):
     text = (out / "report.md").read_text(encoding="utf-8")
     assert "## Per dimension" in text and "| transitions |" in text
     assert "Missing results:** c" in text
+
+
+def test_semi_transparent_box_is_compared_as_composited_over_the_backdrop():
+    # 40% black over the 2A2D36 backdrop shows as 60% of the backdrop.
+    assert c.composite_over_backdrop("66000000") == "FF191B20"
+    assert c.composite_over_backdrop("FFFFFFFF") == "FFFFFFFF"
+    assert c.composite_over_backdrop(None) is None

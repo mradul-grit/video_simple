@@ -32,7 +32,7 @@ def info(preset: str, devanagari: bool = False) -> tuple[str, dict]:
         ("kinetic", "none", "bounce", False, False),
         ("gradient", "none", "none", True, False),
         ("karaoke", "karaoke", "none", False, False),
-        ("threeD", "none", "none", False, True),
+        ("threeD", "spoken", "none", False, True),
         ("typewriter", "none", "none", False, False),
     ],
 )

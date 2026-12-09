@@ -1,6 +1,7 @@
 package dev.storyforge.media_engine
 
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -90,7 +91,17 @@ internal class TimedText(
     val widthPerCharSpread: Double?,
 )
 
-internal class RefineLook(val look: GlyphLook, val highlight: Int?)
+/**
+ * One re-decoded sighting: the pixel look of the block, the fill colour of each word in reading
+ * order (0 = unknown), the height in pixels of each word's fill rows, and the frame height.
+ */
+internal class RefineLook(
+    val look: GlyphLook,
+    val highlight: Int?,
+    val wordColours: List<Int> = emptyList(),
+    val wordFillPx: List<Int> = emptyList(),
+    val frameHeightPx: Int = 0,
+)
 
 /** What the text measurer reports to [ReferenceAnalyzer]. Numbers and categories only. */
 internal class TextResult(
@@ -149,7 +160,13 @@ internal object TextAnalysis {
     const val MIN_SUBTITLE_SIGS = 3
 
     const val UPPERCASE_SHARE = 0.8
+
+    /** Fill rows of lower-case text (ascender to descender) over the recogniser's box height. */
+    const val LOWER_CASE_FILL_OVER_BOX = 0.75
     const val DIFFERENT_COLOUR = 120
+
+    /** Greys (anti-aliased thin strokes) are not highlight colours: a highlight has at least this much colour. */
+    const val MIN_CHROMA = 40
     const val POP_RATIO = 1.2
     const val BOUNCE_SHIFT = 0.3
     const val MOVE_LIMIT = 0.04
@@ -292,6 +309,7 @@ internal object TextAnalysis {
         }
         val script = classifyScript(sub.sumOf { it.latin }, sub.sumOf { it.devanagari }, sub.sumOf { it.other })
         val share = { f: (BlockObs) -> Boolean -> sub.count(f).toDouble() / sub.size }
+        val effect = wordEffect(sub)
         val widths = ArrayList<Double>()
         for (o in sub) for (w in o.words) {
             if (w.chars >= 3 && w.box.h > 0) widths += (w.box.w * aspect / w.chars) / w.box.h
@@ -304,10 +322,10 @@ internal object TextAnalysis {
             timeline = timeline,
             hasSubtitles = true,
             script = script,
-            wordsAtOnce = max(1, median(sub.map { it.words.size.toDouble() }).roundToInt()),
+            wordsAtOnce = wordsAtOnce(sub, effect),
             uppercase = isUppercase(sub.sumOf { it.upperLatin }, sub.sumOf { it.latin }),
-            highlightMode = highlightMode(sub),
-            effect = wordEffect(sub),
+            highlightMode = highlightMode(sub, effect),
+            effect = effect,
             hasSpeakerName = share { it.hasSpeakerLabel } >= 0.25,
             hasEmoji = share { it.emoji > 0 } >= 0.2,
             twoLanguages = share { it.twoLanguages } >= 0.3,
@@ -319,12 +337,24 @@ internal object TextAnalysis {
         )
     }
 
+    /** Median words per sighting. A bouncing line shows its words one by one, so there the fullest sightings count. */
+    fun wordsAtOnce(sub: List<BlockObs>, effect: String): Int {
+        val counts = sub.map { it.words.size.toDouble() }.sorted()
+        if (counts.isEmpty()) return 1
+        if (effect == "bounce") return max(1, counts[ceil(0.9 * (counts.size - 1)).toInt()].roundToInt())
+        return max(1, median(counts).roundToInt())
+    }
+
+    /** Whether two word colours are clearly different: far apart, and at least one of them a real colour (not a grey). */
+    fun differs(a: Int, b: Int): Boolean =
+        GlyphPixels.l1(a, b) > DIFFERENT_COLOUR && (GlyphPixels.chroma(a) >= MIN_CHROMA || GlyphPixels.chroma(b) >= MIN_CHROMA)
+
     private fun baseColour(obs: List<BlockObs>): Int? =
         GlyphPixels.medianColour(obs.flatMap { o -> o.words.map { it.color }.filter { it != 0 } })
 
     /** Indices of the words whose colour differs clearly from the usual text colour. */
     private fun coloured(o: BlockObs, base: Int): List<Int> =
-        o.words.indices.filter { o.words[it].color != 0 && GlyphPixels.l1(o.words[it].color, base) > DIFFERENT_COLOUR }
+        o.words.indices.filter { o.words[it].color != 0 && differs(o.words[it].color, base) }
 
     /**
      * none | spoken | karaoke | keywords, from which words are coloured differently across
@@ -332,7 +362,13 @@ internal object TextAnalysis {
      * along the line is the spoken word; coloured words that stay put while the line stays are
      * keywords.
      */
-    fun highlightMode(sub: List<BlockObs>): String {
+    fun highlightMode(sub: List<BlockObs>, effect: String = "none"): String {
+        val mode = highlightModeOf(sub)
+        // A bouncing line has the spoken word coloured, and that word moves on with the reveal.
+        return if (effect == "bounce" && mode == "keywords") "spoken" else mode
+    }
+
+    private fun highlightModeOf(sub: List<BlockObs>): String {
         val multi = sub.filter { it.words.size >= 2 && it.words.all { w -> w.color != 0 } }
         if (multi.size < 3) return "none"
         if (isKaraoke(multi)) return "karaoke"
@@ -519,6 +555,10 @@ internal object TextAnalysis {
         val mode = t.highlightMode
         val highlight = if (mode == "none") null else GlyphPixels.medianColour(looks.mapNotNull { it.highlight })
         val fill = if (ls.isEmpty()) null else TextAnalysis.median(ls.map { it.fillRatio })
+        val split = if (mode == null || mode == "none") null else splitColours(mode, looks)
+        val textColour = split?.first ?: GlyphPixels.medianColour(ls.mapNotNull { it.textColor })
+        val highlightColour = split?.second ?: highlight
+        val height = fillHeight(t, looks) ?: t.textHeightFrac
         return TextResult(
             hasSubtitles = true,
             script = t.script,
@@ -534,12 +574,12 @@ internal object TextAnalysis {
             hasEmoji = t.hasEmoji,
             twoLanguageLines = t.twoLanguages,
             fontClass = if (ls.isEmpty()) null else fontClass(fill, t.widthPerCharOverHeight, t.uppercase, t.widthPerCharSpread),
-            textColor = GlyphPixels.medianColour(ls.mapNotNull { it.textColor }),
-            highlightColor = highlight,
+            textColor = textColour,
+            highlightColor = highlightColour,
             backColor = back,
             centreX = t.centreX,
             centreY = t.centreY,
-            textHeightFrac = t.textHeightFrac,
+            textHeightFrac = height,
             hasHeadline = head,
             headlineDurationS = headDuration,
             hasKeyPointText = tl.keyPointRuns.isNotEmpty(),
@@ -547,9 +587,68 @@ internal object TextAnalysis {
         )
     }
 
+    /** Colours of word clusters, biggest first. Words within [differs] of a cluster's first member join it. */
+    internal fun clusterColours(colours: List<Int>): List<List<Int>> {
+        val out = ArrayList<MutableList<Int>>()
+        for (c in colours) {
+            val into = out.firstOrNull { !differs(it[0], c) }
+            if (into != null) into += c else out += mutableListOf(c)
+        }
+        return out.sortedByDescending { it.size }
+    }
+
+    /**
+     * Text colour and highlight colour from the words themselves, over every re-decoded sighting
+     * (the block-wide fill colour reads whichever colour has more pixels). Karaoke: the first word
+     * is always filled, so its colour is the highlight and the others' is the text. Otherwise the
+     * colour on more words is the text; when the counts are close (two words taking turns, or a
+     * fill half done) the greyer colour is the text. Null when the words show one colour only.
+     */
+    internal fun splitColours(mode: String, looks: List<RefineLook>): Pair<Int, Int>? {
+        val all = looks.flatMap { it.wordColours }.filter { it != 0 }
+        if (all.isEmpty()) return null
+        if (mode == "karaoke") {
+            val firsts = looks.mapNotNull { l -> l.wordColours.firstOrNull { it != 0 } }
+            val high = clusterColours(firsts).firstOrNull() ?: return null
+            val hc = GlyphPixels.medianColour(high) ?: return null
+            val text = GlyphPixels.medianColour(all.filter { differs(it, hc) }) ?: return null
+            return text to hc
+        }
+        val clusters = clusterColours(all)
+        if (clusters.size < 2) return null
+        val a = clusters[0]
+        val b = clusters[1]
+        val ac = GlyphPixels.medianColour(a)!!
+        val bc = GlyphPixels.medianColour(b)!!
+        val aIsText = a.size >= 1.5 * b.size || (b.size < 1.5 * a.size && GlyphPixels.chroma(ac) <= GlyphPixels.chroma(bc))
+        return if (aIsText) ac to bc else bc to ac
+    }
+
+    /**
+     * Text height from the fill rows of the words, for lines whose block box is not the text:
+     * a popped or lifted word makes the block taller, and a box the recogniser grew to its edges
+     * is the box. The fill height of the second-smallest word is the base word's (the popped or
+     * lifted one is not the smallest). Null when the block box can be trusted.
+     */
+    internal fun fillHeight(t: TimedText, looks: List<RefineLook>): Double? {
+        val boxed = looks.any { it.look.glyphRect != null }
+        if (t.effect != "pop" && t.effect != "bounce" && !boxed) return null
+        val fracs = ArrayList<Double>()
+        for (l in looks) {
+            if (l.frameHeightPx <= 0) continue
+            val px = l.wordFillPx.filter { it > 0 }.sorted()
+            if (px.isEmpty()) continue
+            fracs += px[(px.size - 1) / 2].toDouble() / l.frameHeightPx
+        }
+        if (fracs.isEmpty()) return null
+        // Lower-case ascenders and descenders make the fill rows taller than the recogniser's box.
+        val factor = if (boxed && t.uppercase != true) LOWER_CASE_FILL_OVER_BOX else 1.0
+        return median(fracs) * factor
+    }
+
     /** Colour of the words in [look]'s frame that differ from the fill colour; the highlight colour. */
     fun highlightFrom(wordColours: List<Int>, textColor: Int?): Int? {
         if (textColor == null) return null
-        return GlyphPixels.medianColour(wordColours.filter { it != 0 && GlyphPixels.l1(it, textColor) > DIFFERENT_COLOUR })
+        return GlyphPixels.medianColour(wordColours.filter { it != 0 && differs(it, textColor) })
     }
 }

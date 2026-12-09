@@ -290,4 +290,81 @@ class TextAnalysisTest {
         assertNull(TextAnalysis.highlightFrom(listOf(white, white), white))
         assertNull(TextAnalysis.highlightFrom(listOf(yellow), null))
     }
+
+    // ------------------------------------------------------------------ colours, bounce, pop
+
+    private val green = 0xFF2BE34A.toInt()
+    private val dark = 0xFF141414.toInt()
+    private val orange = 0xFFE8590C.toInt()
+
+    private fun sighting(vararg colours: Int) = RefineLook(
+        GlyphLook("none", null, null, null, false, null, 0.4), null, colours.toList(), emptyList(), 960,
+    )
+
+    @Test
+    fun greysAreNotHighlightColours() {
+        assertFalse(TextAnalysis.differs(white, 0xFF949AA5.toInt()))
+        assertTrue(TextAnalysis.differs(white, yellow))
+        assertTrue(TextAnalysis.differs(dark, orange))
+    }
+
+    @Test
+    fun theColourOnMoreWordsIsTheText() {
+        val looks = listOf(sighting(white, green, white), sighting(green, white, white), sighting(white, white, green))
+        assertEquals(white to green, TextAnalysis.splitColours("spoken", looks))
+    }
+
+    @Test
+    fun whenTwoWordsTakeTurnsTheGreyerColourIsTheText() {
+        val looks = listOf(sighting(yellow, white), sighting(white, yellow), sighting(yellow, white), sighting(white, yellow))
+        assertEquals(white to yellow, TextAnalysis.splitColours("spoken", looks))
+        val boxed = listOf(sighting(dark, orange), sighting(orange, dark))
+        assertEquals(dark to orange, TextAnalysis.splitColours("spoken", boxed))
+    }
+
+    @Test
+    fun karaokeTextIsTheColourOfTheWordsNotYetFilled() {
+        // The first word is always filled; later in the line most words are filled too.
+        val looks = listOf(sighting(yellow, white, white), sighting(yellow, yellow, white), sighting(yellow, yellow, yellow), sighting(yellow, yellow, white))
+        assertEquals(white to yellow, TextAnalysis.splitColours("karaoke", looks))
+    }
+
+    @Test
+    fun oneColourOnlyLeavesTheColoursAlone() {
+        assertNull(TextAnalysis.splitColours("spoken", listOf(sighting(white, white), sighting(white))))
+    }
+
+    @Test
+    fun aBouncingLineWithItsSpokenWordColouredIsSpokenNotKeywords() {
+        // The coloured word is the one just revealed, and the line is revealed word by word.
+        val obs = (0 until 3).flatMap { line ->
+            (1..3).map { n -> coloured(line * 1.6 + n * 0.4, 10 + line * 10 + n, n, setOf(n - 1)) }
+        }
+        assertEquals("spoken", TextAnalysis.highlightMode(obs, "bounce"))
+    }
+
+    @Test
+    fun aBouncingLineCountsItsFullestSightings() {
+        val obs = (0 until 3).flatMap { line ->
+            (1..3).map { n -> coloured(line * 1.6 + n * 0.4, 10 + line * 10 + n, n, emptySet()) }
+        }
+        assertEquals(3, TextAnalysis.wordsAtOnce(obs, "bounce"))
+        assertEquals(2, TextAnalysis.wordsAtOnce(obs, "none"))
+    }
+
+    @Test
+    fun popTextHeightComesFromTheBaseWordsFill() {
+        val t = timing(subtitles { i, tm -> blk(tm, 100 + i, upper = 8, words = List(3) { word() }) })
+        val popped = TimedText(
+            t.timeline, true, "latin", 3, true, "spoken", "pop", false, false, false, 0.5, 0.8, 0.07, null, null,
+        )
+        fun look(vararg fill: Int) = RefineLook(
+            GlyphLook("none", null, null, null, false, white, 0.4), null, emptyList(), fill.toList(), 1000,
+        )
+        // Per frame: two base words 30 px tall, one popped 39 px tall.
+        val h = TextAnalysis.fillHeight(popped, listOf(look(30, 39, 30), look(39, 30, 30), look(30, 30, 39)))
+        assertEquals(0.03, h!!, 1e-9)
+        val plain = TimedText(t.timeline, true, "latin", 3, true, "spoken", "none", false, false, false, 0.5, 0.8, 0.07, null, null)
+        assertNull(TextAnalysis.fillHeight(plain, listOf(look(30, 39, 30))))
+    }
 }
