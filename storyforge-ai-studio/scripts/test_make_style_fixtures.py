@@ -51,6 +51,11 @@ def test_undrawn_features_are_listed():
     assert "effect=typewriter" in info("typewriter")[1]["not_rendered"]
 
 
+def test_mrbeast_depth_is_listed_as_hidden_under_the_outline_but_threed_is_not():
+    assert "depth=hidden under the outline, as in the app" in info("mrBeast")[1]["not_rendered"]
+    assert not any(e.startswith("depth") for e in info("threeD")[1]["not_rendered"])
+
+
 def test_spoken_highlight_colours_one_word_per_step():
     chain, k = info("highlight", devanagari=True)
     assert k["highlight_mode"] == "spoken" and k["uppercase"] is None

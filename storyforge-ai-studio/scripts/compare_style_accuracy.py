@@ -478,7 +478,7 @@ def compare_subtitles(ctx: Ctx) -> list[dict[str, Any]]:
             continue
         if k[field] is None:
             rows.append(row(dim, field, NA, None, ctx.value(dim, field), "", "no known value"))
-        elif field in skipped:
+        elif field in skipped or field.replace("has_", "") in skipped:
             rows.append(
                 row(
                     dim, field, NA, k[field], ctx.value(dim, field), "", "not drawn in this fixture"
@@ -496,7 +496,7 @@ def compare_subtitles(ctx: Ctx) -> list[dict[str, Any]]:
         ("emoji", "has_emoji"),
         ("bilingual", "has_two_language_lines"),
     ):
-        if flag in skipped:
+        if flag in skipped and field not in k:
             rows.append(
                 row(dim, field, NA, None, ctx.value(dim, field), "", "not drawn in this fixture")
             )

@@ -527,6 +527,11 @@ def subtitle_drawtext_chain(
             not_rendered.append(flag)
     if fx and not fx_drawn:
         not_rendered.append(f"effect={fx}")
+    # In the app the outline is drawn 0.16 x font size wide (0.08 outwards) and the depth copies
+    # reach layers x 0.02 x font size (mrBeast 0.06), so the depth sits under the outline and
+    # cannot be seen. The fixture keeps has_depth true (the style has it) but it is not measurable.
+    if depth_layers > 0 and p["outline"] and depth_layers * 0.02 <= 0.08:
+        not_rendered.append("depth=hidden under the outline, as in the app")
     return chain, {
         "preset": preset_key,
         "words_per_chunk": words_per_chunk,
