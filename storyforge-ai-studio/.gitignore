@@ -42,3 +42,7 @@ Thumbs.db
 
 # Python packaging
 *.egg-info/
+
+# Celery beat runtime state
+celerybeat-schedule*
+
