@@ -12,8 +12,8 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
 
 ## Tasks
 
-- [ ] 1. Data models and JSON round trips
-  - [~] 1.1 Create StyleProfile model and JSON codec
+- [x] 1. Data models and JSON round trips
+  - [x] 1.1 Create StyleProfile model and JSON codec
     - Create `mobile/lib/features/style/style_profile.dart`: `StyleProfile` with one record per Style_Dimension (Pacing, Zoom_And_Framing, Transitions, Subtitle_Look, Headline, Pictures, Music, Colour_Look, Format, Structure), `DimensionStatus` (matched, partlyMatched(reason), notMeasured(reason)), `NotMatchedItem`, `TransitionKind`, `PlanTransition`, `LengthTrim`, `StructurePlan`, `AppliedStyle`, `ParseError`.
     - Printer writes keys in the fixed order from design.md with `schema_version: 1`. Parser names the field on out-of-range values, maps missing or older-version fields to `notMeasured`, and returns `NEWER_APP_REQUIRED` for a newer schema.
     - Implement `==`/`hashCode` with the same stringify-map approach `EditSettings` uses. The profile holds numbers and categories only.
@@ -27,7 +27,7 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - **Validates: Requirements 22.11, 22.8, 22.9, 22.10**
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 1.3 Extend EditSettings with the new fields
+  - [x] 1.3 Extend EditSettings with the new fields
     - Modify `mobile/lib/features/edit/edit_settings.dart`: `subtitleWordsPerChunk` (3), `subtitleUppercase` (false), `subtitleTextColor/HighlightColor/BoxColor` (null), `punchInStrength` (1.12), `musicDuckDepthDb` (18), `colourAdjustStrength` (0), `transitionsOn` (false), `appliedStyle` (null). Extend `fromJson`, `toJson`, `copyWith`, equality.
     - Defaults must reproduce today's behaviour when keys are missing from saved JSON.
     - _Requirements: 15.8, 22.2, 22.12_
@@ -40,49 +40,49 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - **Validates: Requirements 22.12, 22.2**
     - Commit on `feat/on-device-v2`.
 
-- [ ] 2. Native reference analysis (Pigeon + Kotlin)
-  - [ ] 2.1 Add the Pigeon API and plugin wiring
+- [x] 2. Native reference analysis (Pigeon + Kotlin)
+  - [x] 2.1 Add the Pigeon API and plugin wiring
     - Modify `mobile/packages/media_engine/pigeon/messages.dart`: `StyleMeasurement`, `TransitionMeasurement` and `analyzeReference(String uri, String taskId)` (`@async`) as in design.md. Regenerate with the documented `dart run pigeon` command (updates generated Dart and `Messages.g.kt`).
     - Modify `MediaEnginePlugin.kt` to call `ReferenceAnalyzer.run` with the existing `TaskRegistry` cancellation. Create `ReferenceAnalyzer.kt` returning probe-only fields (duration, shape class) and throwing `REF_UNREADABLE` / `REF_NO_VIDEO_TRACK`.
     - Add `analyzeReference` to the fake engine in `mobile/test/fakes.dart`.
     - _Requirements: 1.8, 2.1, 2.2, 11.1, 11.2, 20.11_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 2.2 Implement ShotDetector (shots, framing, not-matched shot features)
+  - [x] 2.2 Implement ShotDetector (shots, framing, not-matched shot features)
     - Create `ShotDetector.kt`: sample about every 0.2 s via `getScaledFrameAtTime` at 320 px, histogram distance for Shot_Boundaries, shot count, average shot length, Fill/Fit classification, split-screen and camera-move detection. Set `tooFewShotBoundaries` when fewer than 4 boundaries are found.
     - Keep the sampled frames available to later measurers in one decode pass. Recycle bitmaps after each sample. Wire into `ReferenceAnalyzer.kt`.
     - _Requirements: 4.1, 5.3, 2.14, 14.5, 14.6_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 2.3 Implement TransitionDetector
+  - [x] 2.3 Implement TransitionDetector
     - Create `TransitionDetector.kt` that consumes ShotDetector's sampled frames (no second decode). Per Shot_Boundary classify Hard_Cut, Cross_Dissolve (alpha-blend residual fit), Fade_Through_Colour (fit through near-black/white), Flash (luma spike), Zoom_Transition (multi-scale match), Slide_Push (projection-profile split moving). Anything else is `kind = other` and adds a `transition` entry to `notMatchedKinds` with a count.
     - Measure each transition's duration. Fill `transitions` in `ReferenceAnalyzer.kt`. Skip when `tooFewShotBoundaries`.
     - _Requirements: 12.1, 12.2, 12.3, 12.18, 14.1, 2.14_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 2.4 Measure faces, punch-in rate/strength and face centre
+  - [x] 2.4 Measure faces, punch-in rate/strength and face centre
     - Reuse `FaceFinder.kt` in `ReferenceAnalyzer.kt` across sampled frames (capped). Compute Punch_In_Rate, Punch_In_Strength (median larger/smaller face height), median face centre. Set `noFaceFound` when none is found.
     - _Requirements: 5.1, 5.2, 5.4, 2.8_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 2.5 Measure audio: kept pauses, music presence, level and ducking
+  - [x] 2.5 Measure audio: kept pauses, music presence, level and ducking
     - Extend the audio pipeline (`AudioExtractor.kt` or a new `AudioStyleMeter.kt`): RMS envelope, median Kept_Pause (0.05 to 2 s), music presence and level relative to speech in dB, Ducked vs Steady and ducking depth, sound-effect hits at Shot_Boundaries.
     - Set `noAudioTrack` / `noSpeechFound` and null fields accordingly.
     - _Requirements: 4.2, 9.1, 9.2, 9.3, 2.6, 2.7, 14.7_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 2.6 Detect on-screen text and measure subtitle features for the 19-style matcher
+  - [x] 2.6 Detect on-screen text and measure subtitle features for the 19-style matcher
     - Create `TextRegionDetector.kt` (ML Kit Text Recognition v2, Latin and Devanagari). Classify subtitle-like vs headline-like text. Measure the Subtitle_Features: box (none/block/bubble), outline, highlight mode, median words at once, word-by-word reveal (pop/bounce/typewriter), gradient, 3D depth, Uppercase (80% of Latin letters), speaker-name, emoji and two-language-line flags, coarse font class, text/highlight/back colours from glyph pixels, centre, text height fraction, script (`other` for scripts outside Latin and Devanagari).
     - Measure headline presence, duration and later key-point text. Detect animated or moving text for the Not matched list. Discard recognised text after measurement and never log it.
     - _Requirements: 6.1, 6.2, 6.3, 6.5, 6.6, 6.7, 6.8, 6.9, 6.10, 7.1, 7.2, 7.3, 14.2, 14.3, 3.4, 3.9_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 2.7 Measure pictures, Look_Measures and HDR handling
+  - [x] 2.7 Measure pictures, Look_Measures and HDR handling
     - In `ReferenceAnalyzer.kt` (shared frame stream): Picture_Rate per minute, median picture time on screen, full vs card layout, moving non-speaker footage for the Not matched list; brightness, contrast, saturation and warmth over Speaker_Shots, with HDR frames tone-mapped to SDR.
     - _Requirements: 8.1, 8.2, 8.3, 10.1, 2.10, 14.4_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 2.8 Add cancellation, cleanup, thermal and resource guards
+  - [x] 2.8 Add cancellation, cleanup, thermal and resource guards
     - In `ReferenceAnalyzer.kt`: cooperative cancel checked between samples (stop within 2 s); `finally` deletes all temp files; temp use at most 50 MB; catch `OutOfMemoryError` and throw `REF_OUT_OF_MEMORY`; poll `DeviceInfo.thermalStatus()` (new, `PowerManager.getCurrentThermalStatus()`) every 2 s and throw `REF_TOO_WARM` at severe or worse; progress callbacks at least once per second with stage names; strip the reference URI and name from any log output.
     - _Requirements: 3.6, 3.9, 19.1, 19.2, 19.3, 20.4, 20.7, 20.9_
     - Commit on `feat/on-device-v2`.
@@ -92,8 +92,8 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - _Requirements: 4.1, 4.2, 6.8, 12.1, 23.15_
     - Commit on `feat/on-device-v2`.
 
-- [ ] 3. Dart analyzer and subtitle matcher
-  - [ ] 3.1 Implement StyleAnalyzer (measurement to StyleProfile)
+- [x] 3. Dart analyzer and subtitle matcher
+  - [x] 3.1 Implement StyleAnalyzer (measurement to StyleProfile)
     - Create `mobile/lib/features/style/style_analyzer.dart`: call `analyzeReference`, build `StyleProfile.fromMeasurement` with named threshold constants, Dimension_Status and Plain_Language_Line reasons, Not_Matched_Items with reasons (including other transitions with the count), shape class, and the all-Not_Measured problem result (leave the project unchanged). Map native error codes (`REF_*`) to a sealed `ReferenceCheckResult`.
     - Ensure no log or report path includes the reference URI or name.
     - _Requirements: 2.1, 2.2, 2.6, 2.7, 2.8, 2.11, 2.14, 3.5, 3.9, 4.7, 5.10, 5.11, 6.18, 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7, 14.8, 14.9_
@@ -104,7 +104,7 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - _Requirements: 2.6, 2.7, 2.8, 2.11, 2.14, 6.10, 14.8, 14.9_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 3.3 Implement the nearest Subtitle_Style matcher
+  - [x] 3.3 Implement the nearest Subtitle_Style matcher
     - Create `mobile/lib/features/style/subtitle_matcher.dart`: score each of the 19 `SubtitleStyle` values via the existing `presetLook(style)` by counting mismatching features (box, outline, highlight mode, effect, gradient, depth, uppercase). Exclude `speakerBased`, `emoji`, `bilingual` unless their gate flag is set. Break ties toward the style listed first in `SubtitleStyle` declaration order. Return the style plus the Not_Matched font item when the measured font class clearly differs from the preset's font.
     - Do not change `subtitle_look.dart`.
     - _Requirements: 6.4, 6.5, 6.12, 6.18, 14.3_
@@ -117,8 +117,8 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - **Validates: Requirements 6.4, 6.5**
     - Commit on `feat/on-device-v2`.
 
-- [ ] 4. Render plan and native engine changes
-  - [ ] 4.1 Make the render plan and engine honour the new settings
+- [x] 4. Render plan and native engine changes
+  - [x] 4.1 Make the render plan and engine honour the new settings
     - Modify `mobile/lib/features/editor/render_plan.dart` and the subtitle chunk code: words per chunk (original and dubbed), Uppercase for Latin letters only, text/highlight/box colours, punch-in strength, music ducking depth, colour adjustment (warmth/contrast/saturation). Emit new JSON keys only when they differ from defaults.
     - Modify `Plan.kt` and `PlanComposition.kt` to parse and apply the colour adjustment, ducking depth and punch-in values.
     - _Requirements: 5.6, 6.12, 6.13, 6.14, 6.15, 6.16, 6.17, 9.5, 9.6, 10.2, 15.8, 22.1_
@@ -131,7 +131,7 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - **Validates: Requirements 22.1, 22.5, 22.13**
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 4.3 Add leadSegmentIds reordering to buildRenderPlan
+  - [x] 4.3 Add leadSegmentIds reordering to buildRenderPlan
     - Modify `render_plan.dart`: optional `leadSegmentIds`; after the normal kept-range list is built, move the matching segment run to the front and recompute `outStart`. Verify `timeOf`, `mapRange`, subtitles, captions, images and music ducking map correctly; fix any place that assumes clip order. Verify `Plan.kt`/`PlanComposition.kt` walk segments in list order and add a Kotlin test if a gap is found.
     - _Requirements: 13.1, 13.2, 13.3, 22.4_
     - Commit on `feat/on-device-v2`.
@@ -143,13 +143,13 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - **Validates: Requirements 13.2, 13.3, 24.4**
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 4.5 Add transitions to the Render_Plan and the native plan parser
+  - [x] 4.5 Add transitions to the Render_Plan and the native plan parser
     - Modify `render_plan.dart`: optional `transitions` parameter (`Map<String, PlanTransitionSpec>` keyed by boundary id); attach kind, boundary time and duration to each segment join in the manifest JSON (new `transitions` array, omitted when empty).
     - Modify `Plan.kt`: `PlanSegment.transitionOut: PlanTransitionSpec?` parsed from the manifest, default `null`. A plan without transitions parses and plays as before.
     - _Requirements: 12.12, 12.13, 22.13_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 4.6 Implement TransitionOverlay and wire it into preview and export
+  - [x] 4.6 Implement TransitionOverlay and wire it into preview and export
     - Create `TransitionOverlay.kt` (`BitmapOverlay`, modelled on `VideoOverlay.kt`'s frame player): two frame sources seeked inside the outgoing and incoming shots' own source ranges; composite for each kind (dissolve alpha blend, fade through black/white, flash, zoom via `Matrix`, slide/push via `Canvas.translate`) for `presentationTimeUs` inside the window centred on the boundary.
     - Modify `PlanComposition.kt` to add it to the shared `OverlayEffect` list unconditionally (preview and export), so one renderer draws both. Frames come only from the edit's own clips.
     - _Requirements: 12.7, 12.9, 12.11, 12.13, 15.2_
@@ -160,15 +160,15 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - _Requirements: 12.7, 12.9, 12.13_
     - Commit on `feat/on-device-v2`.
 
-- [ ] 5. Checkpoint - mobile foundations
+- [x] 5. Checkpoint - mobile foundations
   - Run in `mobile`: `D:\flutter\bin\flutter.bat test --timeout 120s`, `dart format --output=none --set-exit-if-changed lib test integration_test test_driver`, `D:\flutter\bin\flutter.bat analyze` (must report no issues, infos count).
   - Run Kotlin unit tests: `.\gradlew.bat testDebugUnitTest` in `mobile/android` and for the `media_engine` module.
   - Build: `D:\flutter\bin\flutter.bat build apk --debug --dart-define=SF_API_BASE_URL=http://127.0.0.1:8000`.
   - Ensure all tests pass, ask the user if questions arise.
   - Commit any fixes on `feat/on-device-v2`.
 
-- [ ] 6. Style applier (pure Dart mapping)
-  - [ ] 6.1 Implement applier core: Pacing, Zoom_And_Framing, Format
+- [x] 6. Style applier (pure Dart mapping)
+  - [x] 6.1 Implement applier core: Pacing, Zoom_And_Framing, Format
     - Create `mobile/lib/features/style/style_applier.dart` with per-dimension pure functions `EditSettings -> EditSettings`: nearest Pace (ties go tighter), `punchInStrength` clamp 1.05 to 1.40, auto-zoom off without punch-ins, Fill/Fit, face-centre target, Video-format Partly_Matched, Format mapping and the "which switches shorten the edit" note. Not_Measured dimensions return the input unchanged.
     - _Requirements: 4.3, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10, 5.11, 11.3, 11.4, 11.5, 11.6, 11.7, 11.8_
     - Commit on `feat/on-device-v2`.
@@ -181,7 +181,7 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - **Validates: Requirements 4.3, 5.6, 11.3, 11.4**
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 6.3 Add Subtitle_Look, Headline and Pictures mapping
+  - [x] 6.3 Add Subtitle_Look, Headline and Pictures mapping
     - Extend `style_applier.dart`: subtitles on/off, style from the matcher (3.3), words per chunk clamp 1 to 6, three colour slots (via `SubtitleLook.backSlot`), Uppercase, position (x 0.2 to 0.8, y 0.1 to 0.95) and scale (0.6 to 1.8), Partly_Matched when clamped; Hook_Caption duration clamp 1.5 to 6 s, off without a headline, key-point captions, missing Hook_Caption reason; picture count nearest to rate times minutes, moment selection that maximises the minimum gap, layout, on-screen time clamps (2.5 to 3.5 full, 3 to 5 card), off at zero rate, shortfall reason.
     - _Requirements: 6.11, 6.12, 6.13, 6.14, 6.15, 6.16, 6.17, 6.19, 7.4, 7.5, 7.6, 7.7, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9_
     - Commit on `feat/on-device-v2`.
@@ -195,7 +195,7 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - **Validates: Requirements 6.13, 6.15, 6.17, 7.4, 8.4, 8.5**
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 6.5 Add Music and Colour_Look mapping
+  - [x] 6.5 Add Music and Colour_Look mapping
     - Extend `style_applier.dart`: music on/off, volume so level relative to speech is within 4 dB, ducking depth clamp 3 to 30 dB (0 for Steady), "choose a track" Partly_Matched; per-clip light preset, strength and brightness ±0.15, contrast ±25%, saturation ±30%, warmth ±0.10, never moving a measure away from the reference, Partly_Matched when tolerance is not reached.
     - _Requirements: 9.4, 9.5, 9.6, 9.7, 9.8, 10.2, 10.3, 10.4, 10.5_
     - Commit on `feat/on-device-v2`.
@@ -207,7 +207,7 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - **Validates: Requirements 10.3, 10.4, 9.4, 9.5**
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 6.7 Implement the transition planner
+  - [x] 6.7 Implement the transition planner
     - Create `mobile/lib/features/style/transition_planner.dart`: `assignTransitions(boundaries, targetRates, medianDurations)` walks boundaries in a fixed order (segment joins, then Framing_Changes) and assigns kinds so each kind's share is within 0.15 of the target when enough boundaries exist. Duration is the kind's median clamped to 0.1 to 0.6 s and to the shorter adjoining shot. Each transition is centred on its boundary. Switch transitions off when every reference boundary is a Hard_Cut. Report Partly_Matched with both shares when boundaries are too few.
     - Wire the result into `StructurePlan.transitions` and `EditSettings.transitionsOn`.
     - _Requirements: 12.4, 12.5, 12.6, 12.7, 12.8, 12.9, 12.15, 12.16, 12.17_
@@ -222,7 +222,7 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - **Validates: Requirements 12.4, 12.5, 12.6, 12.7, 12.8, 12.10, 12.15, 12.18, 24.6**
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 6.9 Implement StructurePlanner
+  - [x] 6.9 Implement StructurePlanner
     - Create `mobile/lib/features/style/structure_planner.dart`: Framing_Changes (`zoom.step` items) at Word_Boundaries at least 0.8 s from other Shot_Boundaries until average shot length is at most 1.2 times the reference; Hook_Line move via `leadSegmentIds`; switch on retake/off-topic cuts when over 1.15 times the reference length; `cut.trim` items for whole Transcript_Lines by ascending priority, excluding the hook, stopping at 60% of kept speech; Partly_Matched reasons for length, missing hook, missing priorities.
     - Modify `mobile/lib/features/edit/suggestions.dart` so `cut.trim` and `zoom.step` fold into the existing cuts category and per-item switches.
     - _Requirements: 4.4, 4.5, 4.6, 13.1, 13.2, 13.4, 13.5, 13.6, 13.7, 13.8, 13.9, 13.10, 13.11, 13.12, 13.13, 13.14_
@@ -235,7 +235,7 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - **Validates: Requirements 4.4, 4.5, 4.6, 13.5, 13.6, 13.7, 13.8, 24.5**
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 6.11 Compose applyStyle and removeStyle
+  - [x] 6.11 Compose applyStyle and removeStyle
     - Extend `style_applier.dart`: `applyStyle(profile, old, onDimensions)` covering all ten dimensions and storing `AppliedStyle` with the `preStyleSettings` snapshot; replace an earlier style starting from its snapshot; keep user overrides; `removeStyle` as a field-wise 3-way merge; per-dimension off/on restores from the snapshot or re-derives from the profile; project output format changes go through the existing preset setter.
     - _Requirements: 15.1, 15.5, 15.6, 16.2, 16.3, 16.5, 16.6, 17.2, 17.3, 17.4_
     - Commit on `feat/on-device-v2`.
@@ -250,23 +250,23 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - **Validates: Requirements 15.5, 15.6, 17.5, 17.6, 17.7**
     - Commit on `feat/on-device-v2`.
 
-- [ ] 7. Backend Line_Priorities
-  - [ ] 7.1 Add config, model and migration 0009
+- [x] 7. Backend Line_Priorities
+  - [x] 7.1 Add config, model and migration 0009
     - Modify `backend/app/config.py` (`max_active_line_priorities` = 2, `max_line_priorities_per_day` = 5 with a floor of 3, `ai_daily_spend_cap_usd`, `gemini_cost_per_call_usd`) and `backend/.env.example`. Add `LinePriorityJob` to `backend/app/db/models.py` (same shape as `ProjectAiJob`). Create `backend/migrations/versions/0009_line_priority_jobs.py` and run the migration against the test database.
     - _Requirements: 21.2, 20.13, 20.14, 20.20_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 7.2 Add the daily spend cap service
+  - [x] 7.2 Add the daily spend cap service
     - Create `backend/app/services/spend.py::check_daily_cap(db)` summing today's completed `ProjectAiJob` and `LinePriorityJob` rows times the per-call estimate, raising 429 `AI_DAILY_CAP` (not retryable until 00:00 UTC, response carries the reset time). Call it from `backend/app/api/v1/project_ai.py` too.
     - _Requirements: 20.15, 20.16, 20.20, 21.10_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 7.3 Add rank_lines, validate_priorities and the stand-in brain
+  - [x] 7.3 Add rank_lines, validate_priorities and the stand-in brain
     - Modify `backend/app/ai/edit_brain.py`: `rank_lines` for Gemini, Ollama and mock providers with the short schema; `validate_priorities` giving every line exactly one priority and accepting only existing line numbers (missing lines default to 0.5, unusable output raises `AI_INVALID_OUTPUT`); `StandInEditBrain` (`EDIT_LLM_PROVIDER=stand_in`) that sleeps for a latency sampled from a configured list, for the load test only.
     - _Requirements: 20.13, 20.17, 20.18, 21.5_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 7.4 Add the Celery task, endpoints and AI_BUSY back-pressure
+  - [x] 7.4 Add the Celery task, endpoints and AI_BUSY back-pressure
     - Modify `backend/app/workers/clip_tasks.py` (`run_line_priorities`, updates the rolling p95 duration in Redis in `finally`) and `celery_app.py` (route to the `clips` queue). Create `backend/app/api/v1/line_priorities.py` with `POST /line-priorities-jobs` and `GET /line-priorities-jobs/{id}`: `check_daily_cap`, then `enforce` with its own per-user bucket (5/day), then the queue estimate (`queued_ahead * p95`); over 60 s returns 429 `AI_BUSY` with `retry_after_seconds`. Limit errors carry the limit and the 00:00 UTC reset time. Failures carry a retryable flag. Record per-day counts, refusals, waits and spend (log line or table) for Requirement 21.10. Register the router and update `API_CONTRACT.md`.
     - _Requirements: 20.13, 20.14, 20.15, 20.16, 20.18, 21.2, 21.3, 21.9, 21.10_
     - Commit on `feat/on-device-v2`.
@@ -276,14 +276,14 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - _Requirements: 20.15, 20.16, 20.17, 20.18, 21.2, 21.3, 21.9_
     - Commit on `feat/on-device-v2`.
 
-- [ ] 8. Checkpoint - mobile logic and backend
+- [x] 8. Checkpoint - mobile logic and backend
   - Mobile in `mobile`: `D:\flutter\bin\flutter.bat test --timeout 120s`, `dart format --output=none --set-exit-if-changed lib test integration_test test_driver`, `D:\flutter\bin\flutter.bat analyze` (no issues, infos count).
   - Backend in `backend` (venv `backend\.venv`): `cmd /c ".venv\Scripts\python.exe -m pytest -q --no-header -p no:warnings"`, `.venv\Scripts\ruff.exe format --check .`, `.venv\Scripts\ruff.exe check .`, `.venv\Scripts\python.exe -m mypy app`.
   - Ensure all tests pass, ask the user if questions arise.
   - Commit any fixes on `feat/on-device-v2`.
 
-- [ ] 9. Share into StoryForge
-  - [ ] 9.1 Add the manifest filters, ShareIntentParser and MainActivity channel
+- [x] 9. Share into StoryForge
+  - [x] 9.1 Add the manifest filters, ShareIntentParser and MainActivity channel
     - Modify `mobile/android/app/src/main/AndroidManifest.xml`: `ACTION_SEND` and `ACTION_SEND_MULTIPLE` intent filters on `MainActivity` for `video/*` and `text/plain`.
     - Create `mobile/android/app/src/main/kotlin/dev/storyforge/storyforge_mobile/ShareIntentParser.kt`: pure parser from an `Intent` to `ShareResult(videoUris, text)`.
     - Modify `MainActivity.kt`: read the launch intent in `configureFlutterEngine`, override `onNewIntent`, forward the result over `MethodChannel("dev.storyforge/share")`. Read the Uri in place with no full copy; try `Uris.persist` but continue if it fails.
@@ -295,7 +295,7 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - _Requirements: 1.9, 1.12, 2.12_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 9.3 Add share_intent.dart and routing
+  - [x] 9.3 Add share_intent.dart and routing
     - Create `mobile/lib/features/style/share_intent.dart`: `StreamProvider<ShareResult>` over the channel, started once at app bootstrap (modify `mobile/lib/app/router.dart` or the bootstrap file) so cold-start and `onNewIntent` shares route the same way.
     - Routing rules: one video leads to the project picker (projects with at least one video clip, newest first) then the normal length/rights flow; several videos show the "one reference at a time" Problem_Message with an action to open the file picker; a video with no eligible project shows the "needs a project with a video clip" message; text with no video (Link_Share) shows the "links cannot be used" Problem_Message with the save-to-phone/screen-recording steps and makes no network request. The project picker and message screens are built in 11.2.
     - _Requirements: 1.9, 1.10, 1.12, 1.13, 2.12, 2.13_
@@ -306,23 +306,23 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - _Requirements: 1.9, 1.10, 1.12, 1.13, 2.12, 2.13_
     - Commit on `feat/on-device-v2`.
 
-- [ ] 10. App integration: API client, storage, controllers
-  - [ ] 10.1 Implement the Line_Priorities client
+- [x] 10. App integration: API client, storage, controllers
+  - [x] 10.1 Implement the Line_Priorities client
     - Create `mobile/lib/features/style/line_priorities_api.dart` (mirrors `clip_jobs_api.dart`): POST, poll, cache per set of clip analyses so it is requested at most once; map `AI_DAILY_CAP` (limit and reset time), `AI_BUSY` (retry seconds) and retryable errors to Structure reasons and a "Try again" flag.
     - _Requirements: 13.13, 20.14, 20.19, 21.3, 21.9_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 10.2 Implement saved styles and the Drift table
+  - [x] 10.2 Implement saved styles and the Drift table
     - Create `mobile/lib/features/style/saved_styles.dart` (`SavedStylesStore`: save with name 1 to 40 chars, list newest first, rename, delete, 50 cap; no server calls). Modify `mobile/lib/core/db/app_database.dart` (`SavedStyles` table, `schemaVersion = 4`, `if (from < 4) createTable`) and regenerate Drift code. Modify `mobile/lib/core/device_storage.dart` so `removeAllProjects()` deletes saved styles.
     - _Requirements: 18.1, 18.2, 18.3, 18.4, 18.5, 18.6, 18.7, 20.12_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 10.3 Wire the applied style into the edit controller
+  - [x] 10.3 Wire the applied style into the edit controller
     - Modify `mobile/lib/features/edit/edit_controller.dart`: `_plan` reads `appliedStyle.structure` to pass `leadSegmentIds` and `transitions` (when `transitionsOn`), and synthesizes `cut.trim`/`zoom.step` items; re-apply the style when new analysis, AI results or priorities arrive without a new undo step; restore the same state after reopening a project; single undo step for Apply, dimension toggles and Remove.
     - _Requirements: 15.2, 15.3, 15.7, 15.9, 15.10, 15.11, 16.5, 16.6, 17.1_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 10.4 Implement StyleController
+  - [x] 10.4 Implement StyleController
     - Create `mobile/lib/features/style/style_controller.dart` (Notifier family by projectId): single in-flight analysis, queue behind a running export, keep running when the user leaves the screen, "stopped, try again" after app restart, battery-below-15% and low-storage checks, cancel, retry, apply, save, remove, replace, waiting-for-analysis and waiting-for-connection states.
     - _Requirements: 15.3, 15.11, 16.1, 16.4, 17.4, 19.1, 19.2, 19.3, 19.4, 19.7, 19.8, 19.9, 19.10, 19.11, 20.5, 20.10_
     - Commit on `feat/on-device-v2`.
@@ -340,23 +340,23 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - **Validates: Requirements 18.1, 18.6, 18.7, 24.1, 24.2, 24.3**
     - Commit on `feat/on-device-v2`.
 
-- [ ] 11. UI
-  - [ ] 11.1 Build the reference picker flow
+- [x] 11. UI
+  - [x] 11.1 Build the reference picker flow
     - Create `mobile/lib/features/style/reference_picker_flow.dart`: length/file/no-links note, saved styles list above "Pick a new reference video", `file_picker` (video), probe-based length checks (5 to 180 s), free-storage check (100 MB), Rights_Confirmation, progress with stage and percentage updated each second, Cancel, Try again, and every Problem_Message from the design's error table (including battery below 15% and phone too warm).
     - _Requirements: 1.2, 1.3, 1.4, 2.1, 2.2, 2.3, 2.4, 2.5, 2.11, 3.1, 3.2, 18.3, 18.4, 19.1, 19.2, 19.3, 19.4, 20.5, 20.9, 20.10_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 11.2 Build the shared-video entry screens
+  - [x] 11.2 Build the shared-video entry screens
     - Create `mobile/lib/features/style/share_project_picker.dart` (projects with at least one video clip, newest first) and the Problem_Message screens for several videos, no eligible project and Link_Share, hooked to the routing from 9.3. After a project is chosen, continue in the picker flow from the length/file note, then the Rights_Confirmation.
     - _Requirements: 1.9, 1.10, 1.12, 1.13, 2.12_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 11.3 Build the Style_Summary sheet
+  - [x] 11.3 Build the Style_Summary sheet
     - Create `mobile/lib/features/style/style_summary_sheet.dart`: one Plain_Language_Line per dimension (all ten) with status, reference and applied values, colour swatches, per-dimension switches (measured on, Not_Measured off and disabled), Not matched list, fixed note, duration comparison, copy-nothing statement, opening-habit statement, Beta label, Apply, Save style (name field), Remove style, Choose music action, Try again for Structure, waiting states (clip analysis, connection, busy with seconds, daily limit with reset time), transition kind shares.
     - _Requirements: 2.9, 3.5, 11.6, 11.7, 12.17, 13.9, 13.10, 13.13, 13.14, 14.8, 14.9, 14.10, 14.11, 15.3, 15.11, 16.1, 16.2, 16.3, 16.8, 16.9, 17.2, 19.7, 20.19, 21.3, 21.9_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 11.4 Add the editor entry point and new controls
+  - [x] 11.4 Add the editor entry point and new controls
     - Modify `mobile/lib/features/edit/editor_v2_screen.dart`: "Match a reference" chip (shown when the project has a video clip) with a Beta badge via `const bool kReferenceStyleBeta = true`, replaced by an applied-style chip that opens the summary in one tap. Add controls in the existing sheets for subtitle colours, Uppercase, words per chunk, punch-in strength, ducking depth, colour adjustment strength, transition mix and duration, a per-transition switch at each Shot_Boundary, the Hook_Line move switch and per-trim switches with the trimmed words.
     - _Requirements: 1.1, 12.16, 13.11, 15.4, 15.8, 16.4, 16.9, 26.3_
     - Commit on `feat/on-device-v2`.
@@ -366,27 +366,27 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - _Requirements: 1.1, 2.1, 2.2, 2.3, 2.4, 2.5, 3.2, 14.8, 16.2, 16.3, 16.9_
     - Commit on `feat/on-device-v2`.
 
-- [ ] 12. Checkpoint - full app
+- [x] 12. Checkpoint - full app
   - Mobile: `D:\flutter\bin\flutter.bat test --timeout 120s`, `dart format --output=none --set-exit-if-changed lib test integration_test test_driver`, `D:\flutter\bin\flutter.bat analyze` (no issues, infos count).
   - Backend: `cmd /c ".venv\Scripts\python.exe -m pytest -q --no-header -p no:warnings"`, `.venv\Scripts\ruff.exe format --check .`, `.venv\Scripts\ruff.exe check .`, `.venv\Scripts\python.exe -m mypy app` in `backend`.
   - Build: `D:\flutter\bin\flutter.bat build apk --debug --dart-define=SF_API_BASE_URL=http://127.0.0.1:8000`.
   - Ensure all tests pass, ask the user if questions arise.
   - Commit any fixes on `feat/on-device-v2`.
 
-- [ ] 13. Deployment
-  - [ ] 13.1 Deploy the server code and migration to AWS Lightsail
+- [x] 13. Deployment
+  - [x] 13.1 Deploy the server code and migration to AWS Lightsail
     - Read `scripts/deploy-aws.ps1` and `docs` for the AWS deployment. Add `MAX_LINE_PRIORITIES_PER_DAY=5`, `AI_DAILY_SPEND_CAP_USD` and the Gemini cost setting to the server `.env` (owner sets the cap value before testers start). Run `scripts\deploy-aws.ps1` to ship the backend and apply migration `0009`. Verify `https://13-235-199-65.sslip.io/health/ready` answers and `POST /line-priorities-jobs` is reachable with a test user.
     - Needs owner: the owner's server access and the spend-cap value. If the script cannot run from this machine, record the exact command the owner must run and mark this task as handed off. Do not block other tasks.
     - _Requirements: 20.16, 20.20, 21.1, 21.2_
     - Commit any script or docs fixes on `feat/on-device-v2`.
 
-  - [ ] 13.2 Build the release APK for the production server
+  - [x] 13.2 Build the release APK for the production server
     - Build: `D:\flutter\bin\flutter.bat build apk --release --dart-define=SF_API_BASE_URL=https://13-235-199-65.sslip.io` in `mobile`. Confirm the APK path and size, and that `kReferenceStyleBeta` is still `true`. Install on the Z Flip 4 with `adb -s R3CW30GYB4E install -r` when the phone is connected.
     - _Requirements: 26.1, 26.3_
     - Commit any fixes on `feat/on-device-v2`.
 
 - [ ] 14. Load test, device accuracy, timing, battery and thermal
-  - [ ] 14.1 Create the load test harness
+  - [x] 14.1 Create the load test harness
     - Create `scripts/run-line-priorities-load-test.py` (modelled on `scripts/smoke_project_ai.py`): 100 dev-login test users with seeded finished clip jobs, 300 `POST /line-priorities-jobs` requests over one simulated day including a burst of 30 within 60 s, at least 30 real-Gemini requests and the rest on the stand-in provider with the measured latencies, polling for completion, sampling `docker stats` memory and `/health/ready` latency every 5 s. Output a JSON result and a markdown block for `docs/AI_EVALUATION.md`. It must refuse to run against the production host.
     - _Requirements: 21.4, 21.5, 21.6, 21.7, 21.8, 21.11_
     - Commit on `feat/on-device-v2`.
@@ -397,12 +397,12 @@ Tasks that need the owner (the Reference_Low_End_Phone, the owner's 20 real vide
     - _Requirements: 21.4, 21.5, 21.6, 21.7, 21.8, 21.11, 26.1_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 14.3 Create the synthetic reference fixture script
+  - [x] 14.3 Create the synthetic reference fixture script
     - Create `scripts/make-style-fixtures.ps1` (ffmpeg): synthetic references with known cuts per second, punch-in zoom steps, drawtext subtitles for each of the 19 style categories (Uppercase, English and Hindi), headline, pictures, music bed (ducked and steady), known colour grades, Vertical and Landscape shapes, one fixture per Transition_Kind (dissolve, fade through black/white, zoom, slide/push, flash), a mixed-transition fixture, a hard-cuts-only fixture, and variants with another transition kind, animated text, a camera move and a sound effect. Write a `known.json` per fixture with the expected values.
     - _Requirements: 23.1, 23.2, 23.3, 23.17_
     - Commit on `feat/on-device-v2`.
 
-  - [ ] 14.4 Create the device accuracy test and run script
+  - [-] 14.4 Create the device accuracy test and run script
     - Create `mobile/integration_test/style_accuracy_test.dart` that calls `analyzeReference` on each fixture and compares with `known.json` using the Requirement 23 tolerances (shot length ±20%, Pace equal, punch-in ±0.15/±0.05, framing and face centre, every Subtitle_Feature and chosen style, subtitle position/size/colours, headline, picture rate and layout, music class and level, look measures, shape and duration, transition kind at least 90% and at most 5% of hard cuts misread, transition rates ±0.15 and durations ±0.1 s, Not_Matched_Items). Add the apply-and-export check: at least 5 references on 2 clip sets, export, re-measure, Matched dimensions within tolerance, existing export checks pass.
     - Create `scripts/run-style-accuracy.ps1` following the `scripts\run-*.ps1` pattern: install the debug APK on the Z Flip 4 (`adb -s R3CW30GYB4E`), push fixtures, run the test, pull results. Run it and record results in `docs/AI_EVALUATION.md`. Phone not connected: record "not run".
     - _Requirements: 23.4, 23.5, 23.6, 23.7, 23.8, 23.9, 23.10, 23.11, 23.12, 23.13, 23.14, 23.15, 23.16, 23.17, 24.7, 22.4_
